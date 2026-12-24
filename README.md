@@ -1,4 +1,4 @@
-# CRADL: Conformal Relief and Direct Contact Layout
+# CRADL: Conformal Relief and Direct-contact Layout
 
 A way of making a board and its 3D-printed case together, and the tools that do it: the case is
 generated from a KiCad board, touches the board directly (solder mask against resin), is relieved
