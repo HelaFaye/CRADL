@@ -225,6 +225,12 @@ there is no room for that, a rib in its place.
   contact used as a support. Solved by contact iteration at the chosen resin's modulus. Checked on
   the cantilever: a stop 1 mm under its tip holds it at 1.000 mm and takes its root stress from
   21.0 to 3.1 MPa.
+- **Lip joints** (`lip`): at each parting plane the lower piece's wall goes on up over the inner
+  half of its thickness and the upper piece's wall is rebated to take it, so the upper wall's
+  bottom edge cannot swing in when the case is squeezed (the touch carrier's front wall hung
+  from its cap and swung in below the screen), and the pieces align as they go together. The
+  upper piece's reliefs carve the lip round what stands at the edge. `cradl_strength.py` counts
+  the lip as a stop on the rebate, at the lip's clearance.
 - **Contact pads** (`pads`): a block on a wall's inside standing within a small gap of the board's
   edge (its outline), so the board stops the wall almost at once rather than after the whole edge
   clearance; built after the reliefs are cut (they would carve it back), and counted as a stop

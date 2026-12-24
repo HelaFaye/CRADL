@@ -57,6 +57,11 @@ DEFAULTS = {
     #                          material only where it carries); False: a solid block less the reliefs
     'recess': 'shape',       # 'shape': each part's own shape, grown and swept to the parting plane;
     #                          'box': its bounding box (quicker, looser)
+    'lip': None,             # {"height": 1.5, "clear": 0.1}: a lip joint at each parting plane: the lower
+    #                          piece's wall goes on up by height over the inner half of its thickness
+    #                          (less clear), the upper piece's wall is rebated to take it, so the upper
+    #                          wall's bottom edge cannot swing in (it rests on the lip, the lip on the
+    #                          wall below) and the pieces align as they go together
     'print_scale': None,     # [sx, sy, sz]: also export each piece scaled by these for printing
     #                          (NAME_print.step), from cradl_calibrate.py's measurements
     'pads': [],              # contact pads: {"piece": "front", "edge": "top"|"bottom"|"left"|"right",
@@ -471,7 +476,23 @@ def main():
             return slab
         skin = envs[i][0].multiFuse(envs[i][1:]) if len(envs[i]) > 1 else envs[i][0]
         return slab.common(skin).removeSplitter()
+    lips = []
+    if cfg.get('lip') and nl > 1:
+        lh, lc = cfg['lip']['height'], cfg['lip'].get('clear', 0.1)
+        ix0, ix1, iy0, iy1 = X0 - ec, X1 + ec, Y0 - ec, Y1 + ec          # the walls' inner faces
+        half = w / 2
+        for k in range(1, nl):                             # the plane between piece k-1 and piece k
+            zp = bounds[k]
+            # the rebate in the upper piece: the inner half of its wall, from the plane up past the lip
+            cuts[k].append(box(ix0 - half, ix1 + half, iy0 - half, iy1 + half, zp - 1, zp + lh + lc)
+                           .cut(box(ix0, ix1, iy0, iy1, zp - 2, zp + lh + lc + 1)))
+            ring = box(ix0 - half + lc, ix1 + half - lc, iy0 - half + lc, iy1 + half - lc, zp, zp + lh) \
+                .cut(box(ix0, ix1, iy0, iy1, zp - 1, zp + lh + 1))
+            lips.append((k - 1, ring, k))
     pieces = [cut_all(body_of(i), cuts[i]) for i in range(nl)]
+    for i, ring, k in lips:                                # the upper piece's reliefs carve the lip
+        tools = [t for t in cuts[k] if t.BoundBox.ZMin < ring.BoundBox.ZMax]
+        pieces[i] = pieces[i].fuse(cut_all(ring, tools)).removeSplitter()
     for pd in cfg.get('pads', []):                         # after the reliefs: they stand in the clearance
         i = names.index(pd['piece'])
         g, hw, at = pd['gap'], pd['width'] / 2, pd['at']
@@ -514,7 +535,7 @@ def main():
                  '' if shape.isValid() else ', NOT VALID'))
     report.update({'parts': len(parts), 'solids': len(solids), 'files': names, 'cuts': [len(x) for x in cuts],
                    'recess': cfg['recess'], 'boxed_solids': boxed, 'tolerated_solids': tolerated,
-                   'shaped_openings': shaped, 'module_boards': modules, 'ribs': len(cfg.get('ribs', [])), 'pads': len(cfg.get('pads', [])),
+                   'shaped_openings': shaped, 'module_boards': modules, 'ribs': len(cfg.get('ribs', [])), 'lips': len(lips), 'pads': len(cfg.get('pads', [])),
                    'pockets': len(spec['pockets']), 'windows': len(spec['windows']),
                    'openings': len(spec['openings']), 'holes': len(spec['holes'])})
     json.dump(report, open(os.path.join(out, 'report.json'), 'w'), indent=1)

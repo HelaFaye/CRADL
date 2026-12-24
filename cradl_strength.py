@@ -38,6 +38,8 @@ CONFIG is the case's cradl.json, read for:
              no further (CRADL's direct contact, used as a support). Solved by contact iteration,
              with the chosen resin's modulus (contact is not linear: --all then scales the others
              from it, a fair guide but not a solve each)
+  lip        a lip joint (cradl_case.py's 'lip'): the upper piece's rebated wall is a stop on the lip
+             of the piece below, at the lip's clearance, over its height (the lip taken as rigid)
   pads       contact pads (cradl_case.py's 'pads'): each is a stop at its own gap, over its own face
   loads[].rib_along  "x" or "y": the rib's direction across a back or front panel (default: the
              board's shorter side, the shorter span)
@@ -415,7 +417,13 @@ def main(argv):
         ec = cfg.get('edge_clear', 0.3)
         bverts = np.zeros(m.p.shape[1], dtype=bool)
         bverts[np.unique(m.facets[:, m.boundary_facets()])] = True
-        for st in cfg.get('stops', []):
+        stop_list = list(cfg.get('stops', []))
+        if cfg.get('lip') and piece != report['files'][0] and zlo > -1e-6:
+            # a lip joint: this piece's rebated wall rests on the lip of the piece below, its clearance away
+            stop_list.append({'piece': piece, 'z': [zlo + 0.05, zlo + cfg['lip']['height']],
+                              'gap': cfg['lip'].get('clear', 0.1), 'lip': True})
+        reach = max(1.0, ec + cfg.get('wall', 1.6) + 0.3)
+        for st in stop_list:
             if st['piece'] != piece:
                 continue
             inz = bverts & (m.p[2] >= st['z'][0] - 1e-6) & (m.p[2] <= st['z'][1] + 1e-6)
@@ -426,7 +434,7 @@ def main(argv):
                 d = (edge - m.p[ax]) * sign                # > 0: outside the board on this side
                 other = 1 - ax
                 lo, hi = (ox0, ox1) if other == 0 else (-oy1, -oy0)
-                side = inz & (d > -1e-6) & (d < 1.0) & (m.p[other] > lo + 3) & (m.p[other] < hi - 3)
+                side = inz & (d > -1e-6) & (d < reach) & (m.p[other] > lo + 3) & (m.p[other] < hi - 3)
                 if not side.any():
                     continue
                 near = d[side].min()
