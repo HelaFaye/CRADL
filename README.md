@@ -10,7 +10,7 @@ the loads it meets, with ribs where there is no room.
 
 Needs KiCad (10; its Python and kicad-cli), FreeCAD (its freecadcmd; OpenCASCADE), and for
 `cradl_strength.py` a Python with gmsh, scikit-fem, meshio, scipy, numpy and pyamg. Tests:
-`python3 test/test_cradl_strength.py` (its mesh checks skip without gmsh and scikit-fem);
+`python3 test/test_cradl_strength.py`, `python3 test/test_cradl_calibrate.py` (its mesh checks skip without gmsh and scikit-fem);
 mutation checks: `FEM_PYTHON=<a Python with gmsh> python3 tools/mutants.py test/mutants/cradl_strength.json`.
 
 First made for the touch carrier of [gbagate](https://github.com/HelaFaye/gbagate)
@@ -176,6 +176,18 @@ case that is 1.35-1.8 mm, far more than any clearance here, so a case is printed
 1 / (1 - s) per axis (the slicer's scale). The sheet's spread alone (0.5 % of 90 mm, +/- 0.2 mm) is
 wider than a precise fit's gap: before a fit tighter than that, print one calibration part on the
 printer and settings to be used, measure it cured, and set the scale from it.
+
+### The calibration print (`cradl_calibrate.py`)
+
+Made from the case's own board and config: a tray the board drops into (its walls the config's
+edge clearance off the outline, the board resting on corner tabs), the board's mounting holes
+where the board has them (insert holes along one long edge, screw clearance along the other), two
+pillars as tall as the case's front piece, a comb of slots for the board's edge (its thickness plus
+0-0.3 mm) and fins 0.6-1.6 mm thick. Print it unscaled, oriented and cured as the case will be;
+measure it; `cradl_calibrate.py measure` fits each axis's shrinkage (least squares, the tray's
+sizes and the holes' spans), gives the print scale, the holes' and fins' error beyond it and the
+tightest slot the real board entered, and `--apply` writes `print_scale` into the config, so
+`cradl_case.py` also exports each piece scaled for printing (`NAME_print.step`).
 
 ## Wall thickness from the material
 

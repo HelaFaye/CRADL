@@ -57,6 +57,8 @@ DEFAULTS = {
     #                          material only where it carries); False: a solid block less the reliefs
     'recess': 'shape',       # 'shape': each part's own shape, grown and swept to the parting plane;
     #                          'box': its bounding box (quicker, looser)
+    'print_scale': None,     # [sx, sy, sz]: also export each piece scaled by these for printing
+    #                          (NAME_print.step), from cradl_calibrate.py's measurements
     'pads': [],              # contact pads: {"piece": "front", "edge": "top"|"bottom"|"left"|"right",
     #                          "at": mm along that edge, "width": mm, "z": [z0, z1] (mm above the board's
     #                          front), "gap": mm}: a block on the wall's inside standing within gap of the
@@ -486,6 +488,16 @@ def main():
         text = open(path).read()
         text = re.sub(r"(FILE_NAME\('[^']*',)'[^']*'", r"\1'2026-12-24T00:00:00'", text, count=1)
         open(path, 'w').write(text)
+        if cfg.get('print_scale'):                         # scaled for the resin's shrinkage (cradl_calibrate.py)
+            sx, sy, sz = cfg['print_scale']
+            mtx = App.Matrix()
+            mtx.scale(sx, sy, sz)
+            scaled = shape.transformGeometry(mtx)
+            ppath = os.path.join(out, name + '_print.step')
+            scaled.exportStep(ppath)
+            ptext = open(ppath).read()
+            ptext = re.sub(r"(FILE_NAME\('[^']*',)'[^']*'", r"\1'2026-12-24T00:00:00'", ptext, count=1)
+            open(ppath, 'w').write(ptext)
         b = shape.BoundBox
         report[name] = {'size_mm': [round(b.XLength, 2), round(b.YLength, 2), round(b.ZLength, 2)],
                         'z_mm': [round(b.ZMin, 2), round(b.ZMax, 2)], 'volume_cm3': round(shape.Volume / 1000, 2),

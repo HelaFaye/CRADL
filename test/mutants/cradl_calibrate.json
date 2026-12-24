@@ -1,0 +1,35 @@
+{
+ "command": "python3 -I test/test_cradl_calibrate.py",
+ "mutants": [
+  {
+   "name": "the print scale as 1 + s, not 1 / (1 - s)",
+   "file": "cradl_calibrate.py",
+   "old": "        scale[ax] = 1 / (1 - s[ax])",
+   "new": "        scale[ax] = 1 + s[ax]"
+  },
+  {
+   "name": "shrinkage from the first reading alone",
+   "file": "cradl_calibrate.py",
+   "old": "    num = sum(m * n for n, m in pairs)\n    den = sum(n * n for n, m in pairs)",
+   "new": "    num = pairs[0][1] * pairs[0][0]\n    den = pairs[0][0] ** 2 * 1.001"
+  },
+  {
+   "name": "holes' offset without taking shrinkage out",
+   "file": "cradl_calibrate.py",
+   "old": "        hole_off = sum(m - n * (1 - sxy) for n, m in holes) / len(holes)",
+   "new": "        hole_off = sum(m - n for n, m in holes) / len(holes)"
+  },
+  {
+   "name": "an unmeasured feature read as zero",
+   "file": "cradl_calibrate.py",
+   "old": "    done = [f for f in cal['features'] if f.get('measured') is not None]",
+   "new": "    done = [dict(f, measured=f.get('measured') or 0) for f in cal['features']]"
+  },
+  {
+   "name": "the comb's gaps off by one slot",
+   "file": "cradl_calibrate.py",
+   "old": "        fit_gap = GAPS[k]",
+   "new": "        fit_gap = GAPS[min(k + 1, len(GAPS) - 1)]"
+  }
+ ]
+}
