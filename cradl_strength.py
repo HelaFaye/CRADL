@@ -38,6 +38,7 @@ CONFIG is the case's cradl.json, read for:
              no further (CRADL's direct contact, used as a support). Solved by contact iteration,
              with the chosen resin's modulus (contact is not linear: --all then scales the others
              from it, a fair guide but not a solve each)
+  pads       contact pads (cradl_case.py's 'pads'): each is a stop at its own gap, over its own face
   loads[].rib_along  "x" or "y": the rib's direction across a back or front panel (default: the
              board's shorter side, the shorter span)
   loads      a list of {name, piece, governs, at, push, force, radius, limit}:
@@ -422,6 +423,20 @@ def main(argv):
                 mask = inz & (np.abs(m.p[ax] - at) < 0.05)
                 if mask.any():
                     stops.append((mask, ax, sign, gap))
+        for pd in cfg.get('pads', []):                     # contact pads: a stop at their own gap
+            if pd['piece'] != piece:
+                continue
+            g, hw, at, e = pd['gap'], pd['width'] / 2, pd['at'], pd['edge']
+            inz = bverts & (m.p[2] >= pd['z'][0] - 1e-6) & (m.p[2] <= pd['z'][1] + 1e-6)
+            if e in ('top', 'bottom'):                     # along X; the face at Y = edge -/+ gap (case y = -Y)
+                ax, face, sign = 1, (-(oy0 - g), -1) if e == 'top' else (-(oy1 + g), +1), None
+                along = np.abs(m.p[0] - at) <= hw + 1e-6
+            else:
+                ax, face, sign = 0, (ox0 - g, +1) if e == 'left' else (ox1 + g, -1), None
+                along = np.abs(-m.p[1] - at) <= hw + 1e-6
+            mask = inz & along & (np.abs(m.p[ax] - face[0]) < 0.05)
+            if mask.any():
+                stops.append((mask, ax, face[1], g))
         E = chosen['modulus'] if stops else 1.0
         if stops:
             say('%s: %d stop faces (a board %.2f mm behind its walls); solved at E %.0f MPa'

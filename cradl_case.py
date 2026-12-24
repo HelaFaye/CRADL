@@ -57,6 +57,12 @@ DEFAULTS = {
     #                          material only where it carries); False: a solid block less the reliefs
     'recess': 'shape',       # 'shape': each part's own shape, grown and swept to the parting plane;
     #                          'box': its bounding box (quicker, looser)
+    'pads': [],              # contact pads: {"piece": "front", "edge": "top"|"bottom"|"left"|"right",
+    #                          "at": mm along that edge, "width": mm, "z": [z0, z1] (mm above the board's
+    #                          front), "gap": mm}: a block on the wall's inside standing within gap of the
+    #                          board's edge (its outline) over z, so the board stops the wall at once
+    #                          (cradl_strength.py counts it as a stop); added after the reliefs are cut,
+    #                          which would carve it back to the clearance
     'window_radius': 1.5,    # a window's corners rounded (mm): each covers r(sqrt2 - 1) of the window
     #                          along its diagonal, and spreads the stress a sharp corner gathers
     'ribs': [],              # stiffening ribs (cradl_strength.py --apply sizes and places them):
@@ -457,6 +463,20 @@ def main():
         skin = envs[i][0].multiFuse(envs[i][1:]) if len(envs[i]) > 1 else envs[i][0]
         return slab.common(skin).removeSplitter()
     pieces = [cut_all(body_of(i), cuts[i]) for i in range(nl)]
+    for pd in cfg.get('pads', []):                         # after the reliefs: they stand in the clearance
+        i = names.index(pd['piece'])
+        g, hw, at = pd['gap'], pd['width'] / 2, pd['at']
+        z0, z1 = zf + pd['z'][0], zf + pd['z'][1]
+        e = pd['edge']
+        if e == 'top':          # the board's Y min (its top in KiCad's view)
+            b = box(X(at - hw), X(at + hw), Y(oy0 - g), Y(oy0 - ec - 0.2), z0, z1)
+        elif e == 'bottom':
+            b = box(X(at - hw), X(at + hw), Y(oy1 + ec + 0.2), Y(oy1 + g), z0, z1)
+        elif e == 'left':
+            b = box(X(ox0 - ec - 0.2), X(ox0 - g), Y(at + hw), Y(at - hw), z0, z1)
+        else:
+            b = box(X(ox1 + g), X(ox1 + ec + 0.2), Y(at + hw), Y(at - hw), z0, z1)
+        pieces[i] = pieces[i].fuse(b).removeSplitter()
     move = App.Vector(-dx, -dy, -zf)                               # to KiCad's model frame
     report = {}
     for name, shape in zip(names, pieces):
@@ -475,7 +495,7 @@ def main():
                  '' if shape.isValid() else ', NOT VALID'))
     report.update({'parts': len(parts), 'solids': len(solids), 'files': names, 'cuts': [len(x) for x in cuts],
                    'recess': cfg['recess'], 'boxed_solids': boxed, 'tolerated_solids': tolerated,
-                   'shaped_openings': shaped, 'ribs': len(cfg.get('ribs', [])),
+                   'shaped_openings': shaped, 'ribs': len(cfg.get('ribs', [])), 'pads': len(cfg.get('pads', [])),
                    'pockets': len(spec['pockets']), 'windows': len(spec['windows']),
                    'openings': len(spec['openings']), 'holes': len(spec['holes'])})
     json.dump(report, open(os.path.join(out, 'report.json'), 'w'), indent=1)

@@ -204,6 +204,10 @@ there is no room for that, a rib in its place.
   contact used as a support. Solved by contact iteration at the chosen resin's modulus. Checked on
   the cantilever: a stop 1 mm under its tip holds it at 1.000 mm and takes its root stress from
   21.0 to 3.1 MPa.
+- **Contact pads** (`pads`): a block on a wall's inside standing within a small gap of the board's
+  edge (its outline), so the board stops the wall almost at once rather than after the whole edge
+  clearance; built after the reliefs are cut (they would carve it back), and counted as a stop
+  at its own gap. Mind the printer's accuracy: a gap under it is a press fit.
 - **Rounded window corners** (`window_radius`, 1.5 mm): a window's inside corners are filleted;
   a sharp one gathers stress (the touch carrier's squeezed front peaked at its screen window's
   corner). Each rounded corner covers r(sqrt2 - 1) of the window along its diagonal.
