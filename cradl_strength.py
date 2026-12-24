@@ -155,6 +155,11 @@ def rib_height(t, t_need, spacing, width, h_max):
     return None, None
 
 
+def say(*words):
+    """progress, as it goes: a case takes minutes"""
+    print(*words, file=sys.stderr, flush=True)
+
+
 def mesh_step(path, size):
     import gmsh
     gmsh.initialize(['', '-noenv'])
@@ -226,6 +231,7 @@ def solve_piece(m, fixed_fn, planes, loads, poisson):
         def traction(v, w):
             return t[0] * v.value[0] + t[1] * v.value[1] + t[2] * v.value[2]
         f = asm(traction, fb)
+        say('  a load: %d dofs' % K.shape[0])
         A, b, x, I = condense(K, f, D=D)
         sol = None
         if pyamg is not None:                              # elasticity's near-nullspace: the rigid modes
@@ -327,7 +333,9 @@ def main(argv):
         lds = by_piece.get(piece, [])
         if not lds:
             continue
+        say('%s: meshing (%.1f mm)' % (piece, a.size))
         m = mesh_step(os.path.join(a.out, piece + '.step'), a.size)
+        say('%s: %d tets; solving %d load(s)' % (piece, m.t.shape[1], len(lds)))
         zlo, zhi = m.p[2].min(), m.p[2].max()
         planes = [z for z in (-t, 0.0) if zlo - 1e-6 <= z <= zhi + 1e-6]
         wanted = []
