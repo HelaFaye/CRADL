@@ -32,9 +32,9 @@ CONFIG is the case's cradl.json, read for:
              cradl_case.py builds them into the skin before the reliefs are cut, so a rib steps round
              every part. A rib never takes the case past its own extent.
   rib        {"width": wall's thickness, "max": 4.0}: a rib's width and the most it may stand
-  stops      [{"piece": "front", "z": [11.1, 12.7], "gap": 0.3}]: a board inside the piece, a gap from
-             its walls (the edge clearance unless given), over that height (mm above the board's
-             front): a wall pushed in by more than the gap rests on the board's edge there and goes
+  stops      [{"piece": "front", "z": [11.1, 12.7]}]: a board inside the piece, over that height (mm
+             above the board's front); each wall's inner face is found where it is, its gap to the
+             board's edge measured (or "gap" given): a wall pushed in by more than the gap rests on the board's edge there and goes
              no further (CRADL's direct contact, used as a support). Solved by contact iteration,
              with the chosen resin's modulus (contact is not linear: --all then scales the others
              from it, a fair guide but not a solve each)
@@ -245,8 +245,10 @@ def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
             for mask, ax, sign, gap in stops:
                 nodes = np.where(mask)[0]
                 dofs = ib.nodal_dofs[ax, nodes]
-                over = dofs[sign * u[dofs] > gap + 1e-9]
-                xfix[over] = sign * gap
+                gap = np.broadcast_to(np.asarray(gap, dtype=float), dofs.shape)
+                hit = sign * u[dofs] > gap + 1e-9
+                over = dofs[hit]
+                xfix[over] = sign * gap[hit]
                 new.append(over)
             new = np.setdiff1d(np.concatenate(new) if new else np.zeros(0, dtype=int), active)
             if len(new) == 0:
@@ -416,13 +418,21 @@ def main(argv):
         for st in cfg.get('stops', []):
             if st['piece'] != piece:
                 continue
-            gap = st.get('gap', ec)
             inz = bverts & (m.p[2] >= st['z'][0] - 1e-6) & (m.p[2] <= st['z'][1] + 1e-6)
-            # the walls' inner faces round the board (case frame: y = -Y), each pushed in along its normal
-            for ax, at, sign in ((0, ox0 - ec, +1), (0, ox1 + ec, -1), (1, -oy1 - ec, +1), (1, -oy0 + ec, -1)):
-                mask = inz & (np.abs(m.p[ax] - at) < 0.05)
-                if mask.any():
-                    stops.append((mask, ax, sign, gap))
+            # each wall's inner face round the board, found where it is (not assumed): the faces
+            # nearest the board's edge from outside, within 1 mm; each node's gap is its distance to
+            # the edge (the outline), or the config's 'gap' if given
+            for ax, edge, sign in ((0, ox0, +1), (0, ox1, -1), (1, -oy1, +1), (1, -oy0, -1)):
+                d = (edge - m.p[ax]) * sign                # > 0: outside the board on this side
+                other = 1 - ax
+                lo, hi = (ox0, ox1) if other == 0 else (-oy1, -oy0)
+                side = inz & (d > -1e-6) & (d < 1.0) & (m.p[other] > lo + 3) & (m.p[other] < hi - 3)
+                if not side.any():
+                    continue
+                near = d[side].min()
+                mask = side & (d <= near + 0.05)
+                gaps = np.where(mask, d, 0.0)[mask] if 'gap' not in st else np.full(int(mask.sum()), st['gap'])
+                stops.append((mask, ax, sign, gaps))
         for pd in cfg.get('pads', []):                     # contact pads: a stop at their own gap
             if pd['piece'] != piece:
                 continue
@@ -439,8 +449,8 @@ def main(argv):
                 stops.append((mask, ax, face[1], g))
         E = chosen['modulus'] if stops else 1.0
         if stops:
-            say('%s: %d stop faces (a board %.2f mm behind its walls); solved at E %.0f MPa'
-                % (piece, len(stops), stops[0][3], E))
+            say('%s: %d stop faces, gaps %s mm; solved at E %.0f MPa'
+                % (piece, len(stops), ', '.join('%.2f' % float(np.min(st[3])) for st in stops), E))
         sols, nfixed, ndof = solve_piece(m, at_holes, planes, [(f, d, ld['force']) for ld, f, d, _ in wanted], nu,
                                          modulus=E, stops=stops)
         cen = m.p[:, m.t].mean(axis=1)

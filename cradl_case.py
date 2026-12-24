@@ -335,7 +335,7 @@ def main():
                 return tl
         return None
     solids = [(name, s, tolerance_of(name, sh)) for name, sh in parts for s in sh.Solids]
-    boxed = tolerated = shaped = 0
+    boxed = tolerated = shaped = modules = 0
     for _, s, tol in solids:
         b = s.BoundBox
         if tol and s.Volume < 0.5:          # a pad or a sliver: its neighbours' room covers it
@@ -344,8 +344,15 @@ def main():
         tolerated += bool(tol)
         x0, x1, y0, y1 = b.XMin - c - tx, b.XMax + c + tx, b.YMin - c - ty, b.YMax + c + ty
         z0, z1 = b.ZMin - c - tz, b.ZMax + c + tz
-        g = grown(s, c) if cfg['recess'] == 'shape' else None
-        boxed += g is None and cfg['recess'] == 'shape'
+        # a board stacked on the board (a module's PCB, the outline's size and shape): its edge gets
+        # the board's edge clearance, not a part's, so the walls hold it as closely as the board
+        module = (abs(b.XLength - (ox1 - ox0)) < 0.6 and abs(b.YLength - (oy1 - oy0)) < 0.6
+                  and b.ZLength < 2.5)
+        if module:
+            x0, x1, y0, y1 = X0 - ec, X1 + ec, Y0 - ec, Y1 + ec
+            modules += 1
+        g = grown(s, c) if cfg['recess'] == 'shape' and not module else None
+        boxed += g is None and cfg['recess'] == 'shape' and not module
         for i in layers_of(z0, z1):
             up = toward(i, b.ZMax)
             target = bounds[i + 1] if up else bounds[i]
@@ -507,7 +514,7 @@ def main():
                  '' if shape.isValid() else ', NOT VALID'))
     report.update({'parts': len(parts), 'solids': len(solids), 'files': names, 'cuts': [len(x) for x in cuts],
                    'recess': cfg['recess'], 'boxed_solids': boxed, 'tolerated_solids': tolerated,
-                   'shaped_openings': shaped, 'ribs': len(cfg.get('ribs', [])), 'pads': len(cfg.get('pads', [])),
+                   'shaped_openings': shaped, 'module_boards': modules, 'ribs': len(cfg.get('ribs', [])), 'pads': len(cfg.get('pads', [])),
                    'pockets': len(spec['pockets']), 'windows': len(spec['windows']),
                    'openings': len(spec['openings']), 'holes': len(spec['holes'])})
     json.dump(report, open(os.path.join(out, 'report.json'), 'w'), indent=1)
