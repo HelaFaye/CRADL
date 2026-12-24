@@ -484,15 +484,17 @@ def main():
         for k in range(1, nl):                             # the plane between piece k-1 and piece k
             zp = bounds[k]
             # the rebate in the upper piece: the inner half of its wall, from the plane up past the lip
-            cuts[k].append(box(ix0 - half, ix1 + half, iy0 - half, iy1 + half, zp - 1, zp + lh + lc)
-                           .cut(box(ix0, ix1, iy0, iy1, zp - 2, zp + lh + lc + 1)))
+            rebate = box(ix0 - half, ix1 + half, iy0 - half, iy1 + half, zp - 1, zp + lh + lc) \
+                .cut(box(ix0, ix1, iy0, iy1, zp - 2, zp + lh + lc + 1))
             ring = box(ix0 - half + lc, ix1 + half - lc, iy0 - half + lc, iy1 + half - lc, zp, zp + lh) \
                 .cut(box(ix0, ix1, iy0, iy1, zp - 1, zp + lh + 1))
-            lips.append((k - 1, ring, k))
+            # the upper piece's reliefs carve the lip (not the rebate, which holds it)
+            tools = [t for t in cuts[k] if t.BoundBox.ZMin < ring.BoundBox.ZMax]
+            lips.append((k - 1, cut_all(ring, tools) if tools else ring))
+            cuts[k].append(rebate)
     pieces = [cut_all(body_of(i), cuts[i]) for i in range(nl)]
-    for i, ring, k in lips:                                # the upper piece's reliefs carve the lip
-        tools = [t for t in cuts[k] if t.BoundBox.ZMin < ring.BoundBox.ZMax]
-        pieces[i] = pieces[i].fuse(cut_all(ring, tools)).removeSplitter()
+    for i, ring in lips:
+        pieces[i] = pieces[i].fuse(ring).removeSplitter()
     for pd in cfg.get('pads', []):                         # after the reliefs: they stand in the clearance
         i = names.index(pd['piece'])
         g, hw, at = pd['gap'], pd['width'] / 2, pd['at']
