@@ -49,6 +49,13 @@ check('a rib 2 x 1 on a 10 x 1 strip: I 5.25, Z 2.333 (centroid 0.75, by hand)',
 check('a rib in place of twice the wall: 3.8 x 1.2 mm', cs.rib_height(1.0, 2.0, 10.0, 1.0, 4.0) == (3.8, 1.2))
 check('no rib when it would stand too tall', cs.rib_height(1.0, 3.0, 10.0, 1.0, 2.0) == (None, None))
 
+# snap fits: the strain they may bend to, and the length that keeps them to it
+eps = cs.snap_strain(51.0, 1800.0, 0.6)
+check('a snap may bend to 0.6 of the yield strain (Blu: 1.70 %)', abs(eps - 0.6 * 51 / 1800) < 1e-12, '%.4f' % eps)
+L = cs.snap_length(1.8, 0.4, eps)
+check('its length puts exactly that strain at the root (1.5 t y / L^2)', abs(1.5 * 1.8 * 0.4 / L ** 2 - eps) < 1e-12, '%.2f mm' % L)
+check('a deeper hook needs a longer tongue (sqrt)', abs(cs.snap_length(1.8, 1.6, eps) / L - 2.0) < 1e-9)
+
 try:
     import gmsh  # noqa: F401
     import skfem  # noqa: F401

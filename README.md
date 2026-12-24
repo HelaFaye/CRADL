@@ -225,6 +225,13 @@ there is no room for that, a rib in its place.
   contact used as a support. Solved by contact iteration at the chosen resin's modulus. Checked on
   the cantilever: a stop 1 mm under its tip holds it at 1.000 mm and takes its root stress from
   21.0 to 3.1 MPa.
+- **Snap together, no extra parts** (`fasten: "snap"`): pegs on the back piece rise through the
+  boards' mounting holes, a collar between boards standing in for spacers and a pin through each
+  board; bosses on the front press the top board onto them; tongues slit in the front's walls
+  carry wedge hooks that drop into windows in the back's lip. A tongue's length comes from the
+  resin: the hook bends it by its depth less the lip's clearance, and the root may strain to 0.6
+  of the resin's yield strain (`snap.factor`) by 1.5 t y / L^2, so it opens and closes again. The
+  report lists any part a peg runs into. No screws, inserts or spacers.
 - **Lip joints** (`lip`): at each parting plane the lower piece's wall goes on up over the inner
   half of its thickness and the upper piece's wall is rebated to take it, so the upper wall's
   bottom edge cannot swing in when the case is squeezed (the touch carrier's front wall hung

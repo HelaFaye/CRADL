@@ -48,6 +48,12 @@
    "file": "cradl_strength.py",
    "old": "        for it in range(8 if stops else 1):",
    "new": "        for it in range(1):"
+  },
+  {
+   "name": "a snap's length from 1.5 t y / strain without the root",
+   "file": "cradl_strength.py",
+   "old": "    return (1.5 * t * y / strain) ** 0.5",
+   "new": "    return 1.5 * t * y / strain"
   }
  ]
 }

@@ -112,6 +112,19 @@ def modulus_of(mech):
     return None, None
 
 
+def snap_strain(strength_mpa, modulus_mpa, factor=0.6):
+    """the strain a snap may bend to, again and again: a fraction of the yield strain (yield over
+    modulus). 0.6 is the usual figure for a snap meant to be opened as well as closed"""
+    return factor * strength_mpa / modulus_mpa
+
+
+def snap_length(t, y, strain):
+    """a cantilever snap's length (mm) for a hook that deflects it y, its root t thick, bending to
+    no more than strain at the root: from strain = 1.5 t y / L^2 (a beam of constant section,
+    loaded at its free end)"""
+    return (1.5 * t * y / strain) ** 0.5
+
+
 def resins(catalog):
     data = json.load(open(catalog))
     out = []

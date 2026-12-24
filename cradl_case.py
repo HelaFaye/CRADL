@@ -57,6 +57,17 @@ DEFAULTS = {
     #                          material only where it carries); False: a solid block less the reliefs
     'recess': 'shape',       # 'shape': each part's own shape, grown and swept to the parting plane;
     #                          'box': its bounding box (quicker, looser)
+    'fasten': 'screws',      # 'screws': screws through the front into inserts in the back (screw, insert);
+    #                          'snap': no extra parts: pegs from the back through the boards' holes
+    #                          (a collar between boards stands in for spacers), bosses on the front that
+    #                          press the top board onto them, and snap tongues in the front's walls whose
+    #                          hooks catch windows in the back's lip (needs 'lip')
+    'peg': {'clear': 0.1, 'collar': 5.6, 'tip': 0.8, 'boss': 5.6},   # mm: in the hole, the collar's and
+    #                          the front boss's diameters, the pin's length past the top board
+    'snap': {'width': 6.0, 'hook': 0.5, 'slit': 0.6, 'factor': 0.6, 'per_long_side': 2, 'per_short_side': 1},
+    #                          a tongue's width, its hook's depth, the slits' width, the fraction of the
+    #                          resin's yield strain it may bend to (repeatedly); its length is sized from
+    #                          the resin (cradl_strength.snap_length)
     'lip': None,             # {"height": 1.5, "clear": 0.1}: a lip joint at each parting plane: the lower
     #                          piece's wall goes on up by height over the inner half of its thickness
     #                          (less clear), the upper piece's wall is rebated to take it, so the upper
@@ -341,6 +352,7 @@ def main():
         return None
     solids = [(name, s, tolerance_of(name, sh)) for name, sh in parts for s in sh.Solids]
     boxed = tolerated = shaped = modules = 0
+    module_z = []                                          # stacked boards: (bottom, top)
     for _, s, tol in solids:
         b = s.BoundBox
         if tol and s.Volume < 0.5:          # a pad or a sliver: its neighbours' room covers it
@@ -356,6 +368,7 @@ def main():
         if module:
             x0, x1, y0, y1 = X0 - ec, X1 + ec, Y0 - ec, Y1 + ec
             modules += 1
+            module_z.append((b.ZMin, b.ZMax))
         g = grown(s, c) if cfg['recess'] == 'shape' and not module else None
         boxed += g is None and cfg['recess'] == 'shape' and not module
         for i in layers_of(z0, z1):
@@ -441,7 +454,48 @@ def main():
     # screws from the front through every layer above the board into heat-set inserts under it
     sd, cbd, cbh = cfg['screw']
     idia, idep = cfg['insert']
-    for h in spec['holes']:
+    snap = cfg.get('fasten') == 'snap'
+    if snap and not (cfg.get('lip') and nl > 1):
+        raise SystemExit("cradl_case.py: fasten 'snap' needs a 'lip' and two pieces or more")
+    pegs, peg_clashes = [], []
+    if snap:
+        pg = dict(DEFAULTS['peg'], **cfg.get('peg', {}))
+        boards = sorted(module_z)                          # the stacked boards above the carrier
+        for h in spec['holes']:
+            hx, hy = X(h['x']), Y(h['y'])
+            pin = h['drill'] - 2 * pg['clear']
+            # the peg (part of the back): from inside the back's skin through the carrier, a collar to
+            # the next board (the spacer), a pin through it, and so on; a chamfered tip past the top one
+            parts_ = [cyl(hx, hy, zb - bw, zf, pin)]
+            z = zf
+            for (b0, b1) in boards:
+                parts_.append(cyl(hx, hy, z, b0, pg['collar']))
+                parts_.append(cyl(hx, hy, b0, b1, pin))
+                z = b1
+            tip_top = z + pg['tip']
+            parts_.append(Part.makeCone(pin / 2, pin / 2 - 0.4, tip_top - z, App.Vector(hx, hy, z)))
+            peg = parts_[0].fuse(parts_[1:]).removeSplitter()
+            pegs.append(peg)
+            # the front: clear of the peg everywhere, and a boss pressing the top board round its pin
+            for i in range(1, nl):
+                cuts[i].append(cyl(hx, hy, bounds[i] - 1, (boards[-1][0] if boards else zf + 0.5), pg['collar'] + 0.5))
+                cuts[i].append(cyl(hx, hy, bounds[i] - 1, tip_top + 0.2, pin + 0.3))
+            top_board = boards[-1][1] if boards else zf
+            envs[nl - 1].append(cyl(hx, hy, top_board, top, pg['boss']))
+            # a peg must not run into a part (a collar against a part by a mounting hole): say so
+            for name_, s_, _ in solids:
+                bb_ = s_.BoundBox
+                mod_ = (abs(bb_.XLength - (ox1 - ox0)) < 0.6 and abs(bb_.YLength - (oy1 - oy0)) < 0.6
+                        and bb_.ZLength < 2.5)
+                if mod_ or not bb_.intersect(peg.BoundBox):
+                    continue
+                try:
+                    v_ = peg.common(s_).Volume
+                except Exception:
+                    v_ = 0.0
+                if v_ > 0.01:
+                    peg_clashes.append({'hole': h.get('ref'), 'part': name_, 'mm3': round(v_, 3)})
+    for h in ([] if snap else spec['holes']):
         hx, hy = X(h['x']), Y(h['y'])
         for i in range(nl):
             if bounds[i + 1] > zf + 1e-6:
@@ -492,9 +546,109 @@ def main():
             tools = [t for t in cuts[k] if t.BoundBox.ZMin < ring.BoundBox.ZMax]
             lips.append((k - 1, cut_all(ring, tools) if tools else ring))
             cuts[k].append(rebate)
+    tongues = []
+    if snap and lips:
+        sp = dict(DEFAULTS['snap'], **cfg.get('snap', {}))
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import cradl_strength as cs
+        mat = cfg.get('material', {})
+        catalog = mat.get('catalog', 'materials/resins.json')
+        if not os.path.exists(catalog):
+            catalog = os.path.join(os.path.dirname(os.path.abspath(__file__)), catalog)
+        resin = next((r for r in cs.resins(catalog) if mat.get('name', 'Blu').lower() in r['name'].lower()), None)
+        strain = cs.snap_strain(resin['strength'], resin['modulus'], sp['factor']) if resin else 0.01
+        lh, lc = cfg['lip']['height'], cfg['lip'].get('clear', 0.1)
+        defl = sp['hook'] - lc                              # how far the tongue bends going over the lip
+        L = cs.snap_length(w, defl, strain)
+        zp = bounds[1]
+        L = min(max(L, lh + 2.0), top - zp - cfg['top_wall'] - 1.0)
+        half = w / 2
+        hb = sp['width'] / 2
+        # where: along each wall, clear of its corners' pegs and of openings in that wall
+        busy = {'top': [], 'bottom': [], 'left': [], 'right': []}
+        for o in spec['openings']:
+            cx0, cy0, cx1, cy1 = o['courtyard']
+            if o['wall'] in ('top', 'bottom'):
+                busy[o['wall']].append((cx0 - 2, cx1 + 2))
+            elif o['wall'] in ('left', 'right'):
+                busy[o['wall']].append((cy0 - 2, cy1 + 2))
+        def spots(lo, hi, n, taken):
+            out_ = []
+            for k in range(n):
+                want = lo + (hi - lo) * (k + 1) / (n + 1)
+                for shift in [0] + [d * s_ for s_ in range(1, 40) for d in (1, -1)]:
+                    p_ = want + shift * 0.5
+                    if lo + 12 < p_ < hi - 12 and all(not (a - hb - 1 < p_ < b + hb + 1) for a, b in taken):
+                        out_.append(p_)
+                        break
+            return out_
+        walls = [('top', spots(ox0, ox1, sp['per_long_side'], busy['top'])),
+                 ('bottom', spots(ox0, ox1, sp['per_long_side'], busy['bottom'])),
+                 ('left', spots(oy0, oy1, sp['per_short_side'], busy['left'])),
+                 ('right', spots(oy0, oy1, sp['per_short_side'], busy['right']))]
+        ix0, ix1, iy0, iy1 = X0 - ec, X1 + ec, Y0 - ec, Y1 + ec
+        for wall, at_list in walls:
+            for at in at_list:
+                # in KiCad's view: top = Y min (export y max), bottom = Y max, left = X min, right = X max
+                if wall in ('top', 'bottom'):
+                    face = iy1 if wall == 'top' else iy0           # the wall's inner face (export y)
+                    out_dir = 1 if wall == 'top' else -1           # outward, export y
+                    a0, a1 = X(at - hb), X(at + hb)
+                    def slab_(n0, n1, z0, z1, a0=a0, a1=a1, face=face, out_dir=out_dir):
+                        y0_, y1_ = sorted((face + out_dir * n0, face + out_dir * n1))
+                        return box(a0, a1, y0_, y1_, z0, z1)
+                else:
+                    face = ix0 if wall == 'left' else ix1
+                    out_dir = -1 if wall == 'left' else 1
+                    a0, a1 = sorted((Y(at + hb), Y(at - hb)))
+                    def slab_(n0, n1, z0, z1, a0=a0, a1=a1, face=face, out_dir=out_dir):
+                        x0_, x1_ = sorted((face + out_dir * n0, face + out_dir * n1))
+                        return box(x0_, x1_, a0, a1, z0, z1)
+                sl = sp['slit']
+                # the slits either side of the tongue, through the wall, from below the plane up L
+                if wall in ('top', 'bottom'):
+                    for e0, e1 in ((a0 - sl, a0), (a1, a1 + sl)):
+                        y0_, y1_ = sorted((face - out_dir * 0.5, face + out_dir * (w + 1)))
+                        cuts[nl - 1].append(box(e0, e1, y0_, y1_, zp - 1, zp + L))
+                else:
+                    for e0, e1 in ((a0 - sl, a0), (a1, a1 + sl)):
+                        x0_, x1_ = sorted((face - out_dir * 0.5, face + out_dir * (w + 1)))
+                        cuts[nl - 1].append(box(x0_, x1_, e0, e1, zp - 1, zp + L))
+                # the hook: a wedge on the tongue's inner face, in the rebate, at the lip's height:
+                # square on top (it holds), sloped below (the lead-in that pushes the tongue out)
+                zh0, zh1 = zp + 0.15, zp + min(lh - 0.2, 1.2)
+                nf = half                                   # the rebate's face: half a wall out from the inner face
+                pts = []
+                if wall in ('top', 'bottom'):
+                    yf = face + out_dir * nf
+                    yi = yf - out_dir * sp['hook']
+                    pts = [App.Vector(a0, yf, zh0), App.Vector(a0, yf, zh1), App.Vector(a0, yi, zh1)]
+                    wedge = Part.Face(Part.makePolygon(pts + [pts[0]])).extrude(App.Vector(a1 - a0, 0, 0))
+                else:
+                    xf = face + out_dir * nf
+                    xi = xf - out_dir * sp['hook']
+                    pts = [App.Vector(xf, a0, zh0), App.Vector(xf, a0, zh1), App.Vector(xi, a0, zh1)]
+                    wedge = Part.Face(Part.makePolygon(pts + [pts[0]])).extrude(App.Vector(0, a1 - a0, 0))
+                tongues.append(wedge)
+                # the window in the lip the hook drops into (through the lip, a little wider and taller)
+                win = slab_(-0.3, half + 0.3, zh0 - 0.1, zh1 + 0.15)          # through the lip
+                if wall in ('top', 'bottom'):
+                    win = box(a0 - 0.3, a1 + 0.3, win.BoundBox.YMin, win.BoundBox.YMax, win.BoundBox.ZMin, win.BoundBox.ZMax)
+                else:
+                    win = box(win.BoundBox.XMin, win.BoundBox.XMax, a0 - 0.3, a1 + 0.3, win.BoundBox.ZMin, win.BoundBox.ZMax)
+                lips = [(i_, r_.cut(win)) for i_, r_ in lips]
+        snap_report = {'tongues': len(tongues), 'length_mm': round(L, 2), 'deflection_mm': round(defl, 2),
+                       'strain_allowed': round(strain, 4), 'strain_at_root': round(1.5 * w * defl / L ** 2, 4),
+                       'resin': resin['name'] if resin else None}
+    else:
+        snap_report = None
     pieces = [cut_all(body_of(i), cuts[i]) for i in range(nl)]
     for i, ring in lips:
         pieces[i] = pieces[i].fuse(ring).removeSplitter()
+    for peg in pegs:                                       # the pegs: part of the lowest piece
+        pieces[0] = pieces[0].fuse(peg).removeSplitter()
+    for wg in tongues:                                     # the hooks: part of the top piece's tongues
+        pieces[nl - 1] = pieces[nl - 1].fuse(wg).removeSplitter()
     for pd in cfg.get('pads', []):                         # after the reliefs: they stand in the clearance
         i = names.index(pd['piece'])
         g, hw, at = pd['gap'], pd['width'] / 2, pd['at']
@@ -537,7 +691,8 @@ def main():
                  '' if shape.isValid() else ', NOT VALID'))
     report.update({'parts': len(parts), 'solids': len(solids), 'files': names, 'cuts': [len(x) for x in cuts],
                    'recess': cfg['recess'], 'boxed_solids': boxed, 'tolerated_solids': tolerated,
-                   'shaped_openings': shaped, 'module_boards': modules, 'ribs': len(cfg.get('ribs', [])), 'lips': len(lips), 'pads': len(cfg.get('pads', [])),
+                   'shaped_openings': shaped, 'module_boards': modules, 'ribs': len(cfg.get('ribs', [])), 'lips': len(lips),
+                   'fasten': cfg.get('fasten', 'screws'), 'pegs': len(pegs), 'peg_clashes': peg_clashes, 'snaps': snap_report, 'pads': len(cfg.get('pads', [])),
                    'pockets': len(spec['pockets']), 'windows': len(spec['windows']),
                    'openings': len(spec['openings']), 'holes': len(spec['holes'])})
     json.dump(report, open(os.path.join(out, 'report.json'), 'w'), indent=1)
