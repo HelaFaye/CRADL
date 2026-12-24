@@ -1,29 +1,53 @@
 {
-  "command": "python3 -I test/test_cradl_strength.py",
-  "mutants": [
-    {"name": "deflection taken as going with 1/t^2, not 1/t^3",
-     "file": "cradl_strength.py",
-     "old": "(deflection / limit) ** (1 / 3)",
-     "new": "(deflection / limit) ** (1 / 2)"},
-    {"name": "min_wall ignored",
-     "file": "cradl_strength.py",
-     "old": "    return max(t0 * max(ks, kd), min_wall), ('stress' if ks >= kd else 'deflection')",
-     "new": "    return t0 * max(ks, kd), ('stress' if ks >= kd else 'deflection')"},
-    {"name": "the rib's own second moment left out",
-     "file": "cradl_strength.py",
-     "old": "+ width * h ** 3 / 12 + a2",
-     "new": "+ a2"},
-    {"name": "a rib's strength not checked (stiffness alone)",
-     "file": "cradl_strength.py",
-     "old": "            if i >= i_need and z >= z_need:",
-     "new": "            if i >= i_need:"},
-    {"name": "strength from the break stress before the yield",
-     "file": "cradl_strength.py",
-     "old": "    for k in ('tensile_yield_mpa', 'tensile_mpa', 'tensile_break_mpa'):",
-     "new": "    for k in ('tensile_break_mpa', 'tensile_yield_mpa', 'tensile_mpa'):"},
-    {"name": "a range's upper end",
-     "file": "cradl_strength.py",
-     "old": "    m = re.match(r'\\s*([0-9.]+)', str(v))",
-     "new": "    m = re.match(r'.*?([0-9.]+)\\s*$', str(v))"}
-  ]
+ "command": "sh -c 'python3 -I test/test_cradl_strength.py && ${FEM_PYTHON:-python3} test/test_cradl_strength.py'",
+ "mutants": [
+  {
+   "name": "deflection taken as going with 1/t^2, not 1/t^3",
+   "file": "cradl_strength.py",
+   "old": "(deflection / limit) ** (1 / 3)",
+   "new": "(deflection / limit) ** (1 / 2)"
+  },
+  {
+   "name": "min_wall ignored",
+   "file": "cradl_strength.py",
+   "old": "    return max(t0 * max(ks, kd), min_wall), ('stress' if ks >= kd else 'deflection')",
+   "new": "    return t0 * max(ks, kd), ('stress' if ks >= kd else 'deflection')"
+  },
+  {
+   "name": "the rib's own second moment left out",
+   "file": "cradl_strength.py",
+   "old": "+ width * h ** 3 / 12 + a2",
+   "new": "+ a2"
+  },
+  {
+   "name": "a rib's strength not checked (stiffness alone)",
+   "file": "cradl_strength.py",
+   "old": "            if i >= i_need and z >= z_need:",
+   "new": "            if i >= i_need:"
+  },
+  {
+   "name": "strength from the break stress before the yield",
+   "file": "cradl_strength.py",
+   "old": "    for k in ('tensile_yield_mpa', 'tensile_mpa', 'tensile_break_mpa'):",
+   "new": "    for k in ('tensile_break_mpa', 'tensile_yield_mpa', 'tensile_mpa'):"
+  },
+  {
+   "name": "a range's upper end",
+   "file": "cradl_strength.py",
+   "old": "    m = re.match(r'\\s*([0-9.]+)', str(v))",
+   "new": "    m = re.match(r'.*?([0-9.]+)\\s*$', str(v))"
+  },
+  {
+   "name": "a stop that does not hold (contact found, nothing fixed)",
+   "file": "cradl_strength.py",
+   "old": "                xfix[over] = sign * gap\n",
+   "new": "                xfix[over] = 0.0 * gap\n"
+  },
+  {
+   "name": "contact never iterated",
+   "file": "cradl_strength.py",
+   "old": "        for it in range(8 if stops else 1):",
+   "new": "        for it in range(1):"
+  }
+ ]
 }

@@ -11,7 +11,7 @@ the loads it meets, with ribs where there is no room.
 Needs KiCad (10; its Python and kicad-cli), FreeCAD (its freecadcmd; OpenCASCADE), and for
 `cradl_strength.py` a Python with gmsh, scikit-fem, meshio, scipy, numpy and pyamg. Tests:
 `python3 test/test_cradl_strength.py` (its mesh checks skip without gmsh and scikit-fem);
-mutation checks: `python3 tools/mutants.py test/mutants/cradl_strength.json`.
+mutation checks: `FEM_PYTHON=<a Python with gmsh> python3 tools/mutants.py test/mutants/cradl_strength.json`.
 
 First made for the touch carrier of [gbagate](https://github.com/HelaFaye/gbagate)
 (`hw/carrier-touch`, `doc/CARRIER.md`), which pins this repository as `tools/cradl` and holds its
@@ -199,6 +199,14 @@ there is no room for that, a rib in its place.
   says), or stand in from a side wall; `cradl_case.py` builds them into the skin before the reliefs
   are cut, so a rib steps round every part with its clearance, and never takes the case past its
   own extent.
+- **Boards as stops** (`stops`): a board inside a piece sits a gap (the edge clearance) from its
+  walls; a wall pushed in further rests on the board's edge and goes no further, CRADL's direct
+  contact used as a support. Solved by contact iteration at the chosen resin's modulus. Checked on
+  the cantilever: a stop 1 mm under its tip holds it at 1.000 mm and takes its root stress from
+  21.0 to 3.1 MPa.
+- **Rounded window corners** (`window_radius`, 1.5 mm): a window's inside corners are filleted;
+  a sharp one gathers stress (the touch carrier's squeezed front peaked at its screen window's
+  corner). Each rounded corner covers r(sqrt2 - 1) of the window along its diagonal.
 - **One solve serves every resin**: stress does not depend on the modulus and deflection goes as 1/E,
   so `--all` gives each resin in the catalog its walls.
 - **The loop**: `cradl_strength.py CONFIG OUT --apply` writes the walls (rounded up to 0.1 mm) and

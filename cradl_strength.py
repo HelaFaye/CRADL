@@ -32,6 +32,12 @@ CONFIG is the case's cradl.json, read for:
              cradl_case.py builds them into the skin before the reliefs are cut, so a rib steps round
              every part. A rib never takes the case past its own extent.
   rib        {"width": wall's thickness, "max": 4.0}: a rib's width and the most it may stand
+  stops      [{"piece": "front", "z": [11.1, 12.7], "gap": 0.3}]: a board inside the piece, a gap from
+             its walls (the edge clearance unless given), over that height (mm above the board's
+             front): a wall pushed in by more than the gap rests on the board's edge there and goes
+             no further (CRADL's direct contact, used as a support). Solved by contact iteration,
+             with the chosen resin's modulus (contact is not linear: --all then scales the others
+             from it, a fair guide but not a solve each)
   loads[].rib_along  "x" or "y": the rib's direction across a back or front panel (default: the
              board's shorter side, the shorter span)
   loads      a list of {name, piece, governs, at, push, force, radius, limit}:
@@ -198,14 +204,16 @@ def facet_geometry(m, facets):
     return c, n
 
 
-def solve_piece(m, fixed_fn, planes, loads, poisson):
-    """loads: [(facets, direction vector, force)]; returns per load (u, basis, vm per element)"""
+def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
+    """loads: [(facets, direction vector, force)]; returns per load (u, basis, vm per element).
+    stops: [(node mask over the mesh's vertices, axis, inward sign, gap)]: those nodes may move
+    inward along axis by gap at most (contact with what is behind them), found by iteration"""
     from skfem import Basis, ElementTetP2, ElementVector, FacetBasis, asm, condense, LinearForm
     from skfem.models.elasticity import linear_elasticity, lame_parameters
     from scipy.sparse.linalg import spsolve
     e = ElementVector(ElementTetP2())
     ib = Basis(m, e)
-    lam, mu = lame_parameters(1.0, poisson)               # E = 1: stresses hold for any E, u scales 1/E
+    lam, mu = lame_parameters(modulus, poisson)           # E = 1: stresses hold for any E, u scales 1/E
     K = asm(linear_elasticity(lam, mu), ib)
     bf = m.boundary_facets()
     c, n = facet_geometry(m, bf)
@@ -216,12 +224,8 @@ def solve_piece(m, fixed_fn, planes, loads, poisson):
         if on.any():
             dofs.append(ib.get_dofs(bf[on]).all('u^3'))
     D = np.unique(np.concatenate(dofs)) if dofs else np.array([], dtype=int)
-    try:
-        import pyamg
-    except ImportError:
-        pyamg = None
+    cache = {}
     out = []
-    rigid = None
     for facets, direction, force in loads:
         fb = FacetBasis(m, e, facets=facets)
         area = asm(LinearForm(lambda v, w: v + 0 * w.x[0]), FacetBasis(m, ElementTetP2(), facets=facets)).sum()
@@ -232,34 +236,24 @@ def solve_piece(m, fixed_fn, planes, loads, poisson):
             return t[0] * v.value[0] + t[1] * v.value[1] + t[2] * v.value[2]
         f = asm(traction, fb)
         say('  a load: %d dofs' % K.shape[0])
-        A, b, x, I = condense(K, f, D=D)
-        sol = None
-        if pyamg is not None:                              # elasticity's near-nullspace: the rigid modes
-            if rigid is None:
-                xyz = ib.doflocs                           # 3 x dofs: each dof's point
-                B = np.zeros((ib.N, 6))
-                d0 = np.zeros(ib.N, dtype=int)             # each dof's component
-                for k, name in enumerate(('u^1', 'u^2', 'u^3')):
-                    d0[ib.get_dofs().all(name)] = k
-                for k in range(3):
-                    B[d0 == k, k] = 1.0                    # translations
-                X, Y, Z = xyz
-                # rotations about x, y, z: (0, -z, y), (z, 0, -x), (-y, x, 0)
-                B[d0 == 1, 3] = -Z[d0 == 1]; B[d0 == 2, 3] = Y[d0 == 2]
-                B[d0 == 0, 4] = Z[d0 == 0];  B[d0 == 2, 4] = -X[d0 == 2]
-                B[d0 == 0, 5] = -Y[d0 == 0]; B[d0 == 1, 5] = X[d0 == 1]
-                rigid = pyamg.smoothed_aggregation_solver(A.tocsr(), B=B[I], symmetry='symmetric',
-                                                          strength='symmetric', max_coarse=3000)
-            resid = []
-            s1 = rigid.solve(b, tol=1e-10, accel='cg', maxiter=600, residuals=resid)
-            if resid and resid[-1] <= 1e-8 * resid[0]:
-                sol = s1
-        if sol is None:
-            sol = spsolve(A.tocsc(), b)
-        u = x.copy()
-        u[I] = sol
+        active = np.zeros(0, dtype=int)
+        xfix = np.zeros(K.shape[0])
+        for it in range(8 if stops else 1):              # contact: fix what went through, solve again
+            u = solve_once(K, f, np.union1d(D, active), xfix, ib, cache)
+            new = []
+            for mask, ax, sign, gap in stops:
+                nodes = np.where(mask)[0]
+                dofs = ib.nodal_dofs[ax, nodes]
+                over = dofs[sign * u[dofs] > gap + 1e-9]
+                xfix[over] = sign * gap
+                new.append(over)
+            new = np.setdiff1d(np.concatenate(new) if new else np.zeros(0, dtype=int), active)
+            if len(new) == 0:
+                break
+            active = np.union1d(active, new)
+            say('    contact: %d dofs resting' % len(active))
         w = ib.interpolate(u)
-        G = w.grad                                         # 3 x 3 x elements x points
+        G = w.grad
         eps = 0.5 * (G + G.transpose(1, 0, 2, 3))
         tr = eps[0, 0] + eps[1, 1] + eps[2, 2]
         s = 2 * mu * eps
@@ -269,6 +263,47 @@ def solve_piece(m, fixed_fn, planes, loads, poisson):
                      + 3 * (s[0, 1] ** 2 + s[1, 2] ** 2 + s[2, 0] ** 2))
         out.append((u, ib, vm.max(axis=1), area))
     return out, int(fixed.sum()), int(K.shape[0])
+
+
+def solve_once(K, f, D, xfix, ib, cache):
+    """K u = f with u[D] = xfix[D]: algebraic multigrid (pyamg, with elasticity's rigid-body modes
+    as its near-nullspace; built once per set of fixed dofs) else a direct solve"""
+    from skfem import condense
+    from scipy.sparse.linalg import spsolve
+    try:
+        import pyamg
+    except ImportError:
+        pyamg = None
+    A, b, x, I = condense(K, f, x=xfix, D=D)
+    sol = None
+    if pyamg is not None:
+        key = len(D)
+        if cache.get('key') != key:
+            xyz = ib.doflocs
+            B = np.zeros((ib.N, 6))
+            d0 = np.zeros(ib.N, dtype=int)
+            for k, name in enumerate(('u^1', 'u^2', 'u^3')):
+                d0[ib.get_dofs().all(name)] = k
+            for k in range(3):
+                B[d0 == k, k] = 1.0
+            X, Y, Z = xyz
+            B[d0 == 1, 3] = -Z[d0 == 1]; B[d0 == 2, 3] = Y[d0 == 2]
+            B[d0 == 0, 4] = Z[d0 == 0];  B[d0 == 2, 4] = -X[d0 == 2]
+            B[d0 == 0, 5] = -Y[d0 == 0]; B[d0 == 1, 5] = X[d0 == 1]
+            cache['ml'] = pyamg.smoothed_aggregation_solver(A.tocsr(), B=B[I], symmetry='symmetric',
+                                                            strength='symmetric', max_coarse=3000)
+            cache['key'] = key
+        resid = []
+        s1 = cache['ml'].solve(b, tol=1e-8, accel='cg', maxiter=1500, residuals=resid)
+        if resid and resid[-1] <= 1e-6 * resid[0]:
+            sol = s1
+        else:
+            say('    multigrid stalled (%.1e): a direct solve' % (resid[-1] / resid[0] if resid else -1))
+    if sol is None:
+        sol = spsolve(A.tocsc(), b)
+    u = x.copy()
+    u[I] = sol
+    return u
 
 
 def patch(m, point, push, radius):
@@ -372,7 +407,27 @@ def main(argv):
             for hx, hy in holes:
                 fixed |= np.hypot(c[0] - hx, c[1] - hy) < hole_r + 0.3
             return fixed
-        sols, nfixed, ndof = solve_piece(m, at_holes, planes, [(f, d, ld['force']) for ld, f, d, _ in wanted], nu)
+        stops = []
+        ox0, oy0, ox1, oy1 = spec['board']['outline']
+        ec = cfg.get('edge_clear', 0.3)
+        bverts = np.zeros(m.p.shape[1], dtype=bool)
+        bverts[np.unique(m.facets[:, m.boundary_facets()])] = True
+        for st in cfg.get('stops', []):
+            if st['piece'] != piece:
+                continue
+            gap = st.get('gap', ec)
+            inz = bverts & (m.p[2] >= st['z'][0] - 1e-6) & (m.p[2] <= st['z'][1] + 1e-6)
+            # the walls' inner faces round the board (case frame: y = -Y), each pushed in along its normal
+            for ax, at, sign in ((0, ox0 - ec, +1), (0, ox1 + ec, -1), (1, -oy1 - ec, +1), (1, -oy0 + ec, -1)):
+                mask = inz & (np.abs(m.p[ax] - at) < 0.05)
+                if mask.any():
+                    stops.append((mask, ax, sign, gap))
+        E = chosen['modulus'] if stops else 1.0
+        if stops:
+            say('%s: %d stop faces (a board %.2f mm behind its walls); solved at E %.0f MPa'
+                % (piece, len(stops), stops[0][3], E))
+        sols, nfixed, ndof = solve_piece(m, at_holes, planes, [(f, d, ld['force']) for ld, f, d, _ in wanted], nu,
+                                         modulus=E, stops=stops)
         cen = m.p[:, m.t].mean(axis=1)
         away = np.ones(m.t.shape[1], dtype=bool)
         for hx, hy in holes:
@@ -380,7 +435,7 @@ def main(argv):
         for (ld, fac, d, pt_b), (u, ib, vm, area) in zip(wanted, sols):
             nodes = np.unique(m.facets[:, fac])
             ux = u[ib.nodal_dofs]                          # 3 x vertices (E = 1)
-            defl1 = np.abs(ux[AXES[ld['push'][1]], nodes]).max()
+            defl1 = np.abs(ux[AXES[ld['push'][1]], nodes]).max() * E   # as at E = 1
             k = int(np.argmax(np.where(away, vm, 0)))
             res = {'load': ld['name'], 'piece': piece, 'governs': ld['governs'], 't0_mm': cfg[ld['governs']],
                    'push': ld['push'], 'at_board': [round(float(pt_b[0]), 2), round(float(-pt_b[1]), 2)],
@@ -390,7 +445,8 @@ def main(argv):
                    'max_von_mises_mpa': round(float(vm[away].max()), 2),
                    'at_mm': [round(float(v), 1) for v in (cen[0, k], -cen[1, k], cen[2, k])],
                    'deflection_e1': float(defl1), 'limit_mm': ld.get('limit', clear),
-                   'mesh': {'tets': int(m.t.shape[1]), 'dofs': ndof, 'fixed_faces': nfixed}}
+                   'mesh': {'tets': int(m.t.shape[1]), 'dofs': ndof, 'fixed_faces': nfixed},
+                   'contact': bool(stops)}
             results.append(res)
     min_wall = cfg.get('min_wall', 0.8)
     wall_max = cfg.get('wall_max', {})

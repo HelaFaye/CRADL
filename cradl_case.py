@@ -57,6 +57,8 @@ DEFAULTS = {
     #                          material only where it carries); False: a solid block less the reliefs
     'recess': 'shape',       # 'shape': each part's own shape, grown and swept to the parting plane;
     #                          'box': its bounding box (quicker, looser)
+    'window_radius': 1.5,    # a window's corners rounded (mm): each covers r(sqrt2 - 1) of the window
+    #                          along its diagonal, and spreads the stress a sharp corner gathers
     'ribs': [],              # stiffening ribs (cradl_strength.py --apply sizes and places them):
     #                          {"piece": "back", "from": [X, Y], "to": [X, Y], "width": mm, "height": mm}
     #                          on the board's coordinates, standing in from the piece's outer face
@@ -187,6 +189,18 @@ def env(name):
 
 def box(x0, x1, y0, y1, z0, z1):
     return Part.makeBox(x1 - x0, y1 - y0, z1 - z0, App.Vector(x0, y0, z0))
+
+
+def rbox(x0, x1, y0, y1, z0, z1, r):
+    """A box with its four vertical edges rounded to r: cut, it leaves an opening with filleted
+    inside corners (a sharp inside corner concentrates stress; cradl_strength.py found the
+    peak of a squeezed case at its window's corner)"""
+    b = box(x0, x1, y0, y1, z0, z1)
+    r = min(r, (x1 - x0) / 2 - 0.01, (y1 - y0) / 2 - 0.01)
+    if r <= 0:
+        return b
+    edges = [e for e in b.Edges if abs(e.Vertexes[0].Point.z - e.Vertexes[-1].Point.z) > 1e-6]
+    return b.makeFillet(r, edges)
 
 
 def cyl(x, y, z0, z1, d):
@@ -346,9 +360,9 @@ def main():
     for wdw in spec['windows']:
         px0, py0, px1, py1 = wdw['box']
         if wdw['side'] in ('front', 'both'):
-            cuts[nl - 1].append(box(X(px0), X(px1), Y(py1), Y(py0), bounds[nl - 1] - 1, top + 1))
+            cuts[nl - 1].append(rbox(X(px0), X(px1), Y(py1), Y(py0), bounds[nl - 1] - 1, top + 1, cfg['window_radius']))
         if wdw['side'] in ('back', 'both'):
-            cuts[0].append(box(X(px0), X(px1), Y(py1), Y(py0), floor - 1, zb))
+            cuts[0].append(rbox(X(px0), X(px1), Y(py1), Y(py0), floor - 1, zb, cfg['window_radius']))
     for o in spec['openings']:
         cx0, cy0, cx1, cy1 = o['courtyard']
         near = (X(cx0) - 3, X(cx1) + 3, Y(cy1) - 3, Y(cy0) + 3)

@@ -135,4 +135,18 @@ cen = m.p[:, m.t].mean(axis=1)
 sr = vm[(cen[0] > 2) & (cen[0] < 6)].max()
 check('ribbed: no more deflection than the thicker wall (10 %)', dr <= d2 * 1.10, '%.3f mm, 2 mm plate %.3f' % (dr, d2))
 check('ribbed: no more stress than the thicker wall (15 %)', sr <= s2 * 1.15, '%.2f MPa, 2 mm plate %.2f' % (sr, s2))
+
+# a stop: the cantilever with something 1 mm under its tip (its last 2 mm, the bottom face):
+# free it falls 13.7 mm; stopped, its tip rests at 1 mm and its root carries far less
+m, end, _, _, _ = cantilever(t)
+under = (m.p[0] > L - 2 - 1e-6) & (np.abs(m.p[2]) < 1e-6)
+sols = cs.solve_piece(m, lambda c, n: np.abs(c[0]) < 1e-6, [], [(end, [0, 0, -1], P)], 0.38,
+                      modulus=E, stops=[(under, 2, -1, 1.0)])[0]
+u, ib, vm, _ = sols[0]
+uz = u[ib.nodal_dofs][2]
+cen = m.p[:, m.t].mean(axis=1)
+check('stopped: the tip rests on the stop (1 mm)', abs(-uz[under].min() - 1.0) < 1e-6, '%.4f mm' % -uz[under].min())
+check('stopped: nothing goes through it', (-uz[under] <= 1.0 + 1e-6).all())
+sr = vm[(cen[0] > 2) & (cen[0] < 6)].max()
+check('stopped: the root carries a fraction of the free stress', sr < 0.25 * s_fe, '%.2f MPa, free %.2f' % (sr, s_fe))
 sys.exit(1 if fails else 0)
