@@ -168,6 +168,15 @@ batches of 150: one cut of thousands of tools ran out of memory.
 - Its wall thickness and ribs come from the material (Wall thickness from the material, below);
   heat, bosses, snap fits and fillets do not yet.
 
+## Shrinkage: print it scaled, calibrate it once
+
+Cured resin is smaller than its model: Siraya Tech gives about 6 % by volume, 1.5-2 % per axis,
+for all its UV resins but Sculpt Ultra (`materials/resins.json` records it per resin). On a 90 mm
+case that is 1.35-1.8 mm, far more than any clearance here, so a case is printed scaled up by
+1 / (1 - s) per axis (the slicer's scale). The sheet's spread alone (0.5 % of 90 mm, +/- 0.2 mm) is
+wider than a precise fit's gap: before a fit tighter than that, print one calibration part on the
+printer and settings to be used, measure it cured, and set the scale from it.
+
 ## Wall thickness from the material
 
 `cradl_strength.py` answers how thick a case's walls must be: for its resin (from

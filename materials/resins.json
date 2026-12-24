@@ -30,13 +30,21 @@
    },
    "missing": [
     "flexural strength",
-    "post-cure",
-    "shrinkage"
+    "post-cure"
    ],
    "note": "full record: materials/siraya-blu-clear-v2.json; units inferred (the sheet prints none)",
    "rf": {
     "permittivity": null,
     "loss_tangent": null
+   },
+   "shrinkage": {
+    "volumetric_pct": 6,
+    "linear_pct_per_axis": [
+     1.5,
+     2.0
+    ],
+    "source": "Siraya Tech's FAQ (siraya.tech/pages/faqs) and its blog 'Understanding Resin Shrinkage' (read 24 December 2026): 'All our resins have about 6% shrinkage per volume (1.5-2 % per axis) when fully cured. The only exception is Sculpt Ultra resin.'",
+    "note": "a figure for all of Siraya's UV resins, not measured for this one; fully cured"
    }
   },
   {
@@ -60,13 +68,21 @@
    },
    "missing": [
     "flexural strength",
-    "post-cure",
-    "shrinkage"
+    "post-cure"
    ],
    "note": "the sheet labels tensile at break '(%)': read as MPa (60, beside 64 at yield); Izod labelled 'J', ASTM D256 reports J/m",
    "rf": {
     "permittivity": null,
     "loss_tangent": null
+   },
+   "shrinkage": {
+    "volumetric_pct": 6,
+    "linear_pct_per_axis": [
+     1.5,
+     2.0
+    ],
+    "source": "Siraya Tech's FAQ (siraya.tech/pages/faqs) and its blog 'Understanding Resin Shrinkage' (read 24 December 2026): 'All our resins have about 6% shrinkage per volume (1.5-2 % per axis) when fully cured. The only exception is Sculpt Ultra resin.'",
+    "note": "a figure for all of Siraya's UV resins, not measured for this one; fully cured"
    }
   },
   {
@@ -90,13 +106,21 @@
    },
    "missing": [
     "flexural strength",
-    "post-cure",
-    "shrinkage"
+    "post-cure"
    ],
    "note": "flexible: for parts that bend, not for a skin that must stay put; units inferred",
    "rf": {
     "permittivity": null,
     "loss_tangent": null
+   },
+   "shrinkage": {
+    "volumetric_pct": 6,
+    "linear_pct_per_axis": [
+     1.5,
+     2.0
+    ],
+    "source": "Siraya Tech's FAQ (siraya.tech/pages/faqs) and its blog 'Understanding Resin Shrinkage' (read 24 December 2026): 'All our resins have about 6% shrinkage per volume (1.5-2 % per axis) when fully cured. The only exception is Sculpt Ultra resin.'",
+    "note": "a figure for all of Siraya's UV resins, not measured for this one; fully cured"
    }
   },
   {
