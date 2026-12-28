@@ -622,8 +622,19 @@ def main():
             # clearance off the nearest part anywhere under it (a taller part beside the button)
             under = [s_ for _, s_, _ in solids if s_.BoundBox.XMin <= px <= s_.BoundBox.XMax
                      and s_.BoundBox.YMin <= py <= s_.BoundBox.YMax]
-            near_ = [s_ for _, s_, _ in solids if s_.BoundBox.XMin < fb.XMax and s_.BoundBox.XMax > fb.XMin
-                     and s_.BoundBox.YMin < fb.YMax and s_.BoundBox.YMax > fb.YMin]
+            # the parts under the flap itself (its outline, not its bounding box: a tall part beside it
+            # must not sink it)
+            column = prism(big_pts, zb - 50, zf + 50)
+            near_ = []
+            for _, s_, _ in solids:
+                bb_ = s_.BoundBox
+                if not (bb_.XMin < fb.XMax and bb_.XMax > fb.XMin and bb_.YMin < fb.YMax and bb_.YMax > fb.YMin):
+                    continue
+                try:
+                    if s_.common(column).Volume > 1e-4:
+                        near_.append(s_)
+                except Exception:
+                    near_.append(s_)
             if down:
                 under = [s_ for s_ in under if s_.BoundBox.ZMax <= zb + 1e-3]
                 near_ = [s_ for s_ in near_ if s_.BoundBox.ZMax <= zb + 1e-3]
