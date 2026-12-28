@@ -232,6 +232,17 @@ there is no room for that, a rib in its place.
   resin: the hook bends it by its depth less the lip's clearance, and the root may strain to 0.6
   of the resin's yield strain (`snap.factor`) by 1.5 t y / L^2, so it opens and closes again. The
   report lists any part a peg runs into. No screws, inserts or spacers.
+- **Button flaps** (`buttons`): a button under the case (a module's tactile switch) gets a
+  trapezoidal flexure: slotted on three sides, hinged at its short end, its long free end towards
+  the other button, thinned from outside in a dish to `flap` thick, with a clear space inside so it
+  moves freely, and a doughnut cup on its inside that sits over the button, keeping the flap aligned
+  and in touch when pressed. Its length comes from the resin (the hinge may strain to 0.4 of the
+  yield strain, for frequent presses); its inside sits a clearance off the nearest part under it,
+  and the cup reaches to just short of the button.
+- **No standoffs**: with `peg.collar` unset, the pegs are locating pins only (the back's through
+  the carrier, the front's down through the top board), and each board's height is its own.
+- **Flush, solid pieces** (`skin: {"back": false}`): a piece solid with a flat outside, flush on
+  the board's solder mask everywhere but each raised part's recess.
 - **Lip joints** (`lip`): at each parting plane the lower piece's wall goes on up over the inner
   half of its thickness and the upper piece's wall is rebated to take it, so the upper wall's
   bottom edge cannot swing in when the case is squeezed (the touch carrier's front wall hung

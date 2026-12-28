@@ -54,6 +54,8 @@ DEFAULTS = {
     'insert': [4.0, 4.6],        # heat-set insert's hole: diameter, depth
     'tolerance': {},         # extra per-axis tolerance by reference, as a CRADL_TOLERANCE field: {"U1": "z 0.4"}
     'skin': True,            # True: each piece a skin a wall thick round what it holds (a thin profile,
+    #                          or per piece: {"back": false}: that piece solid, flat outside, flush on
+    #                          the board but for each part's recess),
     #                          material only where it carries); False: a solid block less the reliefs
     'recess': 'shape',       # 'shape': each part's own shape, grown and swept to the parting plane;
     #                          'box': its bounding box (quicker, looser)
@@ -62,12 +64,24 @@ DEFAULTS = {
     #                          (a collar between boards stands in for spacers), bosses on the front that
     #                          press the top board onto them, and snap tongues in the front's walls whose
     #                          hooks catch windows in the back's lip (needs 'lip')
-    'peg': {'clear': 0.1, 'collar': 5.6, 'tip': 0.8, 'boss': 5.6},   # mm: in the hole, the collar's and
-    #                          the front boss's diameters, the pin's length past the top board
+    'peg': {'clear': 0.1, 'collar': None, 'tip': 0.8, 'boss': 5.6},  # mm: in the hole; a collar's diameter
+    #                          (None: no standoffs, locating pins only: the back's through the carrier,
+    #                          the front boss's through the top board); the front boss's diameter; how
+    #                          far a pin's chamfered tip goes past its board
     'snap': {'width': 6.0, 'hook': 0.5, 'slit': 0.6, 'factor': 0.6, 'per_long_side': 2, 'per_short_side': 1},
     #                          a tongue's width, its hook's depth, the slits' width, the fraction of the
     #                          resin's yield strain it may bend to (repeatedly); its length is sized from
     #                          the resin (cradl_strength.snap_length)
+    'buttons': [],           # flexure flaps over buttons under the case: {"piece": "back", "at": [X, Y],
+    #                          "free_toward": [X, Y]} (the board's coordinates: the button, and where the
+    #                          flap's free end points; its hinge is the other end), and optionally
+    #                          "travel" (0.25 mm), "width" ([hinge, free end]: [3.0, 5.0], a trapezoid,
+    #                          its long side the free end), "flap" (0.8 mm thick), "slot" (0.5), "gap"
+    #                          (0.05, the cup off the button at rest), "cup" ([1.8, 0.9]: a doughnut on
+    #                          the flap's inside that sits over the button, keeping it aligned and in
+    #                          touch when pressed), "factor" (0.4 of the resin's yield strain at the
+    #                          hinge: pressed often). The flap's length comes from the resin; a dish in
+    #                          the outer face brings it to its thickness, a clear space inside lets it move
     'lip': None,             # {"height": 1.5, "clear": 0.1}: a lip joint at each parting plane: the lower
     #                          piece's wall goes on up by height over the inner half of its thickness
     #                          (less clear), the upper piece's wall is rebated to take it, so the upper
@@ -457,7 +471,7 @@ def main():
     snap = cfg.get('fasten') == 'snap'
     if snap and not (cfg.get('lip') and nl > 1):
         raise SystemExit("cradl_case.py: fasten 'snap' needs a 'lip' and two pieces or more")
-    pegs, peg_clashes = [], []
+    pegs, peg_clashes, front_pins = [], [], []
     if snap:
         pg = dict(DEFAULTS['peg'], **cfg.get('peg', {}))
         boards = sorted(module_z)                          # the stacked boards above the carrier
@@ -466,22 +480,39 @@ def main():
             pin = h['drill'] - 2 * pg['clear']
             # the peg (part of the back): from inside the back's skin through the carrier, a collar to
             # the next board (the spacer), a pin through it, and so on; a chamfered tip past the top one
-            parts_ = [cyl(hx, hy, zb - bw, zf, pin)]
-            z = zf
-            for (b0, b1) in boards:
-                parts_.append(cyl(hx, hy, z, b0, pg['collar']))
-                parts_.append(cyl(hx, hy, b0, b1, pin))
-                z = b1
-            tip_top = z + pg['tip']
-            parts_.append(Part.makeCone(pin / 2, pin / 2 - 0.4, tip_top - z, App.Vector(hx, hy, z)))
-            peg = parts_[0].fuse(parts_[1:]).removeSplitter()
-            pegs.append(peg)
-            # the front: clear of the peg everywhere, and a boss pressing the top board round its pin
-            for i in range(1, nl):
-                cuts[i].append(cyl(hx, hy, bounds[i] - 1, (boards[-1][0] if boards else zf + 0.5), pg['collar'] + 0.5))
-                cuts[i].append(cyl(hx, hy, bounds[i] - 1, tip_top + 0.2, pin + 0.3))
             top_board = boards[-1][1] if boards else zf
+            if pg.get('collar'):
+                # a peg with collars: the back's, through the carrier, a collar to each next board
+                # (the spacer), a pin through it; a chamfered tip past the top one
+                parts_ = [cyl(hx, hy, zb - bw, zf, pin)]
+                z = zf
+                for (b0, b1) in boards:
+                    parts_.append(cyl(hx, hy, z, b0, pg['collar']))
+                    parts_.append(cyl(hx, hy, b0, b1, pin))
+                    z = b1
+                tip_top = z + pg['tip']
+                parts_.append(Part.makeCone(pin / 2, pin / 2 - 0.4, tip_top - z, App.Vector(hx, hy, z)))
+                pegs.append(parts_[0].fuse(parts_[1:]).removeSplitter())
+                for i in range(1, nl):
+                    cuts[i].append(cyl(hx, hy, bounds[i] - 1, (boards[-1][0] if boards else zf + 0.5), pg['collar'] + 0.5))
+                    cuts[i].append(cyl(hx, hy, bounds[i] - 1, tip_top + 0.2, pin + 0.3))
+            else:
+                # no standoffs: a locating pin from the back up through the carrier (a chamfered tip
+                # just past it), and one from the front's boss down through the top board; each
+                # board's height is its own (its headers), the case only locates and holds it
+                tip_top = zf + pg['tip']
+                pegs.append(cyl(hx, hy, zb - bw, zf, pin).fuse(
+                    Part.makeCone(pin / 2, pin / 2 - 0.4, tip_top - zf, App.Vector(hx, hy, zf))).removeSplitter())
+                for i in range(1, nl):
+                    cuts[i].append(cyl(hx, hy, bounds[i] - 1, tip_top + 0.3, pin + 0.6))
+                if boards:
+                    b0, b1 = boards[-1]
+                    tip_bot = b0 - pg['tip']
+                    front_pins.append(cyl(hx, hy, b0, top_board + 0.5, pin).fuse(
+                        Part.makeCone(pin / 2 - 0.4, pin / 2, b0 - tip_bot, App.Vector(hx, hy, tip_bot))).removeSplitter())
+            # the front's boss presses the top board round its hole
             envs[nl - 1].append(cyl(hx, hy, top_board, top, pg['boss']))
+            peg = pegs[-1] if not front_pins else pegs[-1].fuse(front_pins[-1])
             # a peg must not run into a part (a collar against a part by a mounting hole): say so
             for name_, s_, _ in solids:
                 bb_ = s_.BoundBox
@@ -526,7 +557,10 @@ def main():
         envs[i].append(bar(X(fx), Y(fy), X(tx), Y(ty), r['width'], z0, z1))
     def body_of(i):
         slab = box(ex0, ex1, ey0, ey1, bounds[i], bounds[i + 1])
-        if not cfg['skin']:
+        sk = cfg['skin']
+        if isinstance(sk, dict):                           # per piece: {"back": false, "front": true}
+            sk = sk.get(names[i], True)
+        if not sk:
             return slab
         skin = envs[i][0].multiFuse(envs[i][1:]) if len(envs[i]) > 1 else envs[i][0]
         return slab.common(skin).removeSplitter()
@@ -546,6 +580,82 @@ def main():
             tools = [t for t in cuts[k] if t.BoundBox.ZMin < ring.BoundBox.ZMax]
             lips.append((k - 1, cut_all(ring, tools) if tools else ring))
             cuts[k].append(rebate)
+    # button flaps
+    flap_cups, button_report = [], []
+    if cfg.get('buttons'):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import cradl_strength as cs
+        mat = cfg.get('material', {})
+        catalog = mat.get('catalog', 'materials/resins.json')
+        if not os.path.exists(catalog):
+            catalog = os.path.join(os.path.dirname(os.path.abspath(__file__)), catalog)
+        resin = next((r for r in cs.resins(catalog) if mat.get('name', 'Blu').lower() in r['name'].lower()), None)
+        for bt in cfg['buttons']:
+            i = names.index(bt.get('piece', names[0]))
+            down = (i == 0)                                # the back: its outside is below
+            travel, t_f = bt.get('travel', 0.25), bt.get('flap', 0.8)
+            wr, wf = bt.get('width', [3.0, 5.0])
+            sl, gap = bt.get('slot', 0.5), bt.get('gap', 0.05)
+            cup_o, cup_i = bt.get('cup', [1.8, 0.9])
+            strain = cs.snap_strain(resin['strength'], resin['modulus'], bt.get('factor', 0.4)) if resin else 0.008
+            defl = travel + gap
+            L = cs.snap_length(t_f, defl, strain)
+            px, py = X(bt['at'][0]), Y(bt['at'][1])
+            qx, qy = X(bt['free_toward'][0]), Y(bt['free_toward'][1])
+            dl = ((qx - px) ** 2 + (qy - py) ** 2) ** 0.5
+            dx_, dy_ = (qx - px) / dl, (qy - py) / dl          # towards the free end
+            nx_, ny_ = -dy_, dx_
+            reach = bt.get('reach', 2.0)                       # the free end past the button's centre
+            def trap(r_len, f_len, w_r, w_f):
+                rx, ry = px - dx_ * r_len, py - dy_ * r_len
+                fx, fy = px + dx_ * f_len, py + dy_ * f_len
+                return [(rx + nx_ * w_r / 2, ry + ny_ * w_r / 2), (fx + nx_ * w_f / 2, fy + ny_ * w_f / 2),
+                        (fx - nx_ * w_f / 2, fy - ny_ * w_f / 2), (rx - nx_ * w_r / 2, ry - ny_ * w_r / 2)]
+            def prism(pts, z0, z1):
+                vs = [App.Vector(x_, y_, z0) for x_, y_ in pts]
+                return Part.Face(Part.makePolygon(vs + [vs[0]])).extrude(App.Vector(0, 0, z1 - z0))
+            flap_pts = trap(L, reach, wr, wf)
+            big_pts = trap(L, reach + sl, wr + 2 * sl, wf + 2 * sl)
+            dish_pts = trap(L + 1.0, reach + sl + 1.0, wr + 2 * sl + 2.0, wf + 2 * sl + 2.0)
+            fb = prism(big_pts, -1e3, 1e3).BoundBox
+            # the button's face: the part under its centre nearest the outside; the flap's inside sits a
+            # clearance off the nearest part anywhere under it (a taller part beside the button)
+            under = [s_ for _, s_, _ in solids if s_.BoundBox.XMin <= px <= s_.BoundBox.XMax
+                     and s_.BoundBox.YMin <= py <= s_.BoundBox.YMax]
+            near_ = [s_ for _, s_, _ in solids if s_.BoundBox.XMin < fb.XMax and s_.BoundBox.XMax > fb.XMin
+                     and s_.BoundBox.YMin < fb.YMax and s_.BoundBox.YMax > fb.YMin]
+            if down:
+                under = [s_ for s_ in under if s_.BoundBox.ZMax <= zb + 1e-3]
+                near_ = [s_ for s_ in near_ if s_.BoundBox.ZMax <= zb + 1e-3]
+                if not under:
+                    raise SystemExit('cradl_case.py: no part under the button at %s' % (bt['at'],))
+                face_ = min(s_.BoundBox.ZMin for s_ in under)
+                z_in = min([face_] + [s_.BoundBox.ZMin for s_ in near_]) - c
+                z_out = z_in - t_f
+                cuts[i].append(prism(dish_pts, floor - 1, z_out))         # the dish outside
+                cuts[i].append(prism(big_pts, z_out - 1, z_in + 0.01).cut(prism(flap_pts, z_out - 2, z_in + 1)))
+                cuts[i].append(prism(big_pts, z_in, zb + 0.01))          # free to move inside
+                flap_cups.append((i, cyl(px, py, z_in - 0.01, face_ - gap, cup_o).cut(
+                    cyl(px, py, z_in - 1, face_ + 1, cup_i))))
+            else:
+                under = [s_ for s_ in under if s_.BoundBox.ZMin >= zf - 1e-3]
+                near_ = [s_ for s_ in near_ if s_.BoundBox.ZMin >= zf - 1e-3]
+                if not under:
+                    raise SystemExit('cradl_case.py: no part under the button at %s' % (bt['at'],))
+                face_ = max(s_.BoundBox.ZMax for s_ in under)
+                z_in = max([face_] + [s_.BoundBox.ZMax for s_ in near_]) + c
+                z_out = z_in + t_f
+                cuts[i].append(prism(dish_pts, z_out, top + 1))
+                cuts[i].append(prism(big_pts, z_in - 0.01, z_out + 1).cut(prism(flap_pts, z_in - 1, z_out + 2)))
+                cuts[i].append(prism(big_pts, zf, z_in))
+                flap_cups.append((i, cyl(px, py, face_ + gap, z_in + 0.01, cup_o).cut(
+                    cyl(px, py, face_ - 1, z_in + 1, cup_i))))
+            E_ = resin['modulus'] if resin else 1800.0
+            I_ = (wr + wf) / 2 * t_f ** 3 / 12
+            button_report.append({'at': bt['at'], 'piece': names[i], 'flap_length_mm': round(L, 2),
+                                  'flap_mm': t_f, 'travel_mm': travel, 'strain_at_hinge': round(1.5 * t_f * defl / L ** 2, 4),
+                                  'strain_allowed': round(strain, 4), 'cup_height_mm': round(abs(face_ - z_in) - gap, 2),
+                                  'flap_force_n': round(3 * E_ * I_ * defl / L ** 3, 2)})
     tongues = []
     if snap and lips:
         sp = dict(DEFAULTS['snap'], **cfg.get('snap', {}))
@@ -647,6 +757,10 @@ def main():
         pieces[i] = pieces[i].fuse(ring).removeSplitter()
     for peg in pegs:                                       # the pegs: part of the lowest piece
         pieces[0] = pieces[0].fuse(peg).removeSplitter()
+    for fp_ in front_pins:                                 # the front's pins: part of the top piece
+        pieces[nl - 1] = pieces[nl - 1].fuse(fp_).removeSplitter()
+    for i, cup in flap_cups:                               # the buttons' cups, on their flaps
+        pieces[i] = pieces[i].fuse(cup).removeSplitter()
     for wg in tongues:                                     # the hooks: part of the top piece's tongues
         pieces[nl - 1] = pieces[nl - 1].fuse(wg).removeSplitter()
     for pd in cfg.get('pads', []):                         # after the reliefs: they stand in the clearance
@@ -692,7 +806,8 @@ def main():
     report.update({'parts': len(parts), 'solids': len(solids), 'files': names, 'cuts': [len(x) for x in cuts],
                    'recess': cfg['recess'], 'boxed_solids': boxed, 'tolerated_solids': tolerated,
                    'shaped_openings': shaped, 'module_boards': modules, 'ribs': len(cfg.get('ribs', [])), 'lips': len(lips),
-                   'fasten': cfg.get('fasten', 'screws'), 'pegs': len(pegs), 'peg_clashes': peg_clashes, 'snaps': snap_report, 'pads': len(cfg.get('pads', [])),
+                   'fasten': cfg.get('fasten', 'screws'), 'pegs': len(pegs), 'front_pins': len(front_pins),
+                   'buttons': button_report, 'peg_clashes': peg_clashes, 'snaps': snap_report, 'pads': len(cfg.get('pads', [])),
                    'pockets': len(spec['pockets']), 'windows': len(spec['windows']),
                    'openings': len(spec['openings']), 'holes': len(spec['holes'])})
     json.dump(report, open(os.path.join(out, 'report.json'), 'w'), indent=1)
