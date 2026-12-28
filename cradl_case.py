@@ -68,7 +68,11 @@ DEFAULTS = {
     #                          (None: no standoffs, locating pins only: the back's through the carrier,
     #                          the front boss's through the top board); the front boss's diameter; how
     #                          far a pin's chamfered tip goes past its board
-    'snap': {'width': 6.0, 'hook': 0.5, 'slit': 0.6, 'factor': 0.6, 'per_long_side': 2, 'per_short_side': 1},
+    'snap': {'width': 6.0, 'hook': 0.5, 'slit': 0.6, 'factor': 0.6, 'per_long_side': 2, 'per_short_side': 1,
+             'relief': 1.0, 'keep_middle': 0.25},
+    #                          'relief': a round end (mm across) to each slit, not a square notch;
+    #                          'keep_middle': the middle fraction of each wall kept whole (where a grip
+    #                          squeezes); a wall that cannot fit its tongues elsewhere takes fewer
     #                          a tongue's width, its hook's depth, the slits' width, the fraction of the
     #                          resin's yield strain it may bend to (repeatedly); its length is sized from
     #                          the resin (cradl_strength.snap_length)
@@ -616,7 +620,13 @@ def main():
                 return Part.Face(Part.makePolygon(vs + [vs[0]])).extrude(App.Vector(0, 0, z1 - z0))
             flap_pts = trap(L, reach, wr, wf)
             big_pts = trap(L, reach + sl, wr + 2 * sl, wf + 2 * sl)
-            dish_pts = trap(L + 1.0, reach + sl + 1.0, wr + 2 * sl + 2.0, wf + 2 * sl + 2.0)
+            dm = bt.get('dish_margin', 0.5)
+            dish_pts = trap(L + dm, reach + sl + dm, wr + 2 * (sl + dm), wf + 2 * (sl + dm))
+            pad_pts = trap(L + dm + 2.5, reach + sl + dm + 2.5, wr + 2 * (sl + dm + 2.5), wf + 2 * (sl + dm + 2.5))
+            def loft(inner, z_in_, outer, z_out_):
+                w0 = Part.makePolygon([App.Vector(x_, y_, z_in_) for x_, y_ in inner] + [App.Vector(inner[0][0], inner[0][1], z_in_)])
+                w1 = Part.makePolygon([App.Vector(x_, y_, z_out_) for x_, y_ in outer] + [App.Vector(outer[0][0], outer[0][1], z_out_)])
+                return Part.makeLoft([w0, w1], True)
             fb = prism(big_pts, -1e3, 1e3).BoundBox
             # the button's face: the part under its centre nearest the outside; the flap's inside sits a
             # clearance off the nearest part anywhere under it (a taller part beside the button)
@@ -643,7 +653,15 @@ def main():
                 face_ = min(s_.BoundBox.ZMin for s_ in under)
                 z_in = min([face_] + [s_.BoundBox.ZMin for s_ in near_]) - c
                 z_out = z_in - t_f
-                cuts[i].append(prism(dish_pts, floor - 1, z_out))         # the dish outside
+                # round the buttons, the skin as deep as the case already goes (the lowest part's level):
+                # stiff where a thumb rests between them, no thicker overall
+                if bt.get('pad', True):
+                    envs[i].append(prism(pad_pts, floor, zb))
+                depth = z_out - floor
+                wide = trap(L + dm + depth, reach + sl + dm + depth, wr + 2 * (sl + dm + depth), wf + 2 * (sl + dm + depth))
+                cuts[i].append(prism(dish_pts, z_out - 0.01, z_out + 0.0) if depth <= 0.01 else
+                               loft(dish_pts, z_out, wide, floor - 0.01))  # the dish: tapered out, 45 degrees
+                cuts[i].append(prism(wide, floor - 1, floor))
                 cuts[i].append(prism(big_pts, z_out - 1, z_in + 0.01).cut(prism(flap_pts, z_out - 2, z_in + 1)))
                 cuts[i].append(prism(big_pts, z_in, zb + 0.01))          # free to move inside
                 flap_cups.append((i, cyl(px, py, z_in - 0.01, face_ - gap, cup_o).cut(
@@ -694,12 +712,17 @@ def main():
             elif o['wall'] in ('left', 'right'):
                 busy[o['wall']].append((cy0 - 2, cy1 + 2))
         def spots(lo, hi, n, taken):
+            km = sp.get('keep_middle', 0.25)
+            if km:
+                mid = (lo + hi) / 2
+                taken = list(taken) + [(mid - (hi - lo) * km / 2, mid + (hi - lo) * km / 2)]
             out_ = []
             for k in range(n):
                 want = lo + (hi - lo) * (k + 1) / (n + 1)
                 for shift in [0] + [d * s_ for s_ in range(1, 40) for d in (1, -1)]:
                     p_ = want + shift * 0.5
-                    if lo + 12 < p_ < hi - 12 and all(not (a - hb - 1 < p_ < b + hb + 1) for a, b in taken):
+                    if lo + 12 < p_ < hi - 12 and all(not (a - hb - sp['slit'] - 1 < p_ < b + hb + sp['slit'] + 1)
+                                                      for a, b in taken):
                         out_.append(p_)
                         break
             return out_
@@ -727,14 +750,19 @@ def main():
                         return box(x0_, x1_, a0, a1, z0, z1)
                 sl = sp['slit']
                 # the slits either side of the tongue, through the wall, from below the plane up L
+                rr = max(sp.get('relief', 1.0), sl) / 2              # each slit ends in a round relief
                 if wall in ('top', 'bottom'):
                     for e0, e1 in ((a0 - sl, a0), (a1, a1 + sl)):
                         y0_, y1_ = sorted((face - out_dir * 0.5, face + out_dir * (w + 1)))
                         cuts[nl - 1].append(box(e0, e1, y0_, y1_, zp - 1, zp + L))
+                        cuts[nl - 1].append(Part.makeCylinder(rr, y1_ - y0_, App.Vector((e0 + e1) / 2, y0_, zp + L),
+                                                              App.Vector(0, 1, 0)))
                 else:
                     for e0, e1 in ((a0 - sl, a0), (a1, a1 + sl)):
                         x0_, x1_ = sorted((face - out_dir * 0.5, face + out_dir * (w + 1)))
                         cuts[nl - 1].append(box(x0_, x1_, e0, e1, zp - 1, zp + L))
+                        cuts[nl - 1].append(Part.makeCylinder(rr, x1_ - x0_, App.Vector(x0_, (e0 + e1) / 2, zp + L),
+                                                              App.Vector(1, 0, 0)))
                 # the hook: a wedge on the tongue's inner face, in the rebate, at the lip's height:
                 # square on top (it holds), sloped below (the lead-in that pushes the tongue out)
                 zh0, zh1 = zp + 0.15, zp + min(lh - 0.2, 1.2)
