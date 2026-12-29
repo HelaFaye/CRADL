@@ -8,6 +8,8 @@ the loads it meets, with ribs where there is no room.
     cradl build BOARD.kicad_pcb CRADL.json OUTDIR      # the case: OUTDIR/back.step, front.step
     cradl strength CRADL.json OUTDIR [--all] [--apply] [--fine 0.6]   # its walls, from its resin
     cradl calibrate make|measure ...                   # the shrinkage calibration print
+    cradl render BOARD.kicad_pcb OUTDIR OUT.png --view front|back|exploded   # the case on the board
+    cradl export OUTDIR CRADL.json PRINTDIR            # STL and STEP to print, scaled once calibrated
     cradl board BOARD.kicad_pcb OUT.json               # what CRADL reads from a board
     cradl tools                                        # the kicad-cli, FreeCAD and FEM Python it found
 
@@ -19,7 +21,7 @@ for comparison). `cradl.sh` does the build's steps from a shell.
 
 Needs KiCad (10; its Python and kicad-cli), FreeCAD (its freecadcmd; OpenCASCADE), and for
 `cradl_strength.py` a Python with gmsh, scikit-fem, meshio, scipy, numpy and pyamg. Tests:
-`python3 test/test_cradl_strength.py`, `python3 test/test_cradl_calibrate.py`, `python3 test/test_cradl_kicad.py` (its mesh checks skip without gmsh and scikit-fem);
+`python3 test/test_cradl_strength.py`, `python3 test/test_cradl_calibrate.py`, `python3 test/test_cradl_kicad.py`, `python3 test/test_cradl_render.py` (its mesh checks skip without gmsh and scikit-fem);
 mutation checks: `FEM_PYTHON=<a Python with gmsh> python3 tools/mutants.py test/mutants/cradl_strength.json`.
 
 First made for the touch carrier of [gbagate](https://github.com/HelaFaye/gbagate)

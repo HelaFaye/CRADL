@@ -170,7 +170,11 @@ def field(fp, name):
 
 
 def read_board(path):
-    tree = parse(open(path, encoding='utf-8').read())
+    return read_board_text(open(path, encoding='utf-8').read(), path)
+
+
+def read_board_text(text, path='(board)'):
+    tree = parse(text)
     if not tree or tree[0] != 'kicad_pcb':
         raise SystemExit('cradl_kicad.py: %s is not a KiCad board' % path)
     gen = kid(tree, 'general')

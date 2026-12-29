@@ -1,0 +1,14 @@
+{
+ "command": "python3 -I test/test_cradl_render.py",
+ "mutants": [
+  {"name": "pieces apart by the explode, not twice it, with two", "file": "cradl_render.py",
+   "old": "    gap = explode * (2 if len(order) == 2 else 1)", "new": "    gap = explode"},
+  {"name": "the scaled print copies taken as pieces", "file": "cradl_render.py",
+   "old": "                                    and not f.endswith('_print.step')) + ['front.step'])",
+   "new": "                                    ) + ['front.step'] + [f for f in files if f.endswith('_print.step')])"},
+  {"name": "the case in the BOM", "file": "cradl_render.py",
+   "old": "(attr board_only exclude_from_pos_files exclude_from_bom)", "new": "(attr board_only exclude_from_pos_files)"},
+  {"name": "the footprint after the board's closing parenthesis", "file": "cradl_render.py",
+   "old": "    return board_text[:end] + footprint + board_text[end:]", "new": "    return board_text + footprint"}
+ ]
+}

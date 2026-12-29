@@ -6,6 +6,9 @@
     cradl strength CRADL.json OUTDIR [--all] [--apply] [--size MM] [--fine MM] [--resin NAME]
     cradl calibrate make OUTDIR/board.json CRADL.json CALDIR
     cradl calibrate measure CALDIR/calibration.json [--apply CRADL.json]
+    cradl render BOARD.kicad_pcb OUTDIR OUT.png [--view front|back|exploded] [--explode MM]
+                 [--opacity 0.55] [--size 1800x1200] [--keep]   the case on the board, by kicad-cli
+    cradl export OUTDIR CRADL.json PRINTDIR            the files to print (STL, STEP), scaled if calibrated
     cradl tools                                        what it found: kicad-cli, FreeCAD, the FEM Python
 
     --json  (before the command) progress as JSON lines on stdout, for the KiCad plugin:
@@ -171,6 +174,55 @@ def cmd_calibrate(args):
     raise SystemExit('cradl calibrate make BOARD.json CRADL.json CALDIR | measure CALIBRATION.json [--apply CRADL.json]')
 
 
+VIEWS = {   # kicad-cli pcb render: side, rotation, zoom (the views gbagate's case renders used)
+    'front': ('top', '-45,0,25', '0.95'),
+    'back': ('bottom', '50,0,-25', '0.95'),
+    'exploded': ('top', '-70,0,30', '0.65'),
+}
+
+
+def cmd_render(args):
+    import argparse
+    ap = argparse.ArgumentParser(prog='cradl render')
+    ap.add_argument('board')
+    ap.add_argument('case_dir')
+    ap.add_argument('png')
+    ap.add_argument('--view', choices=sorted(VIEWS), default='front')
+    ap.add_argument('--explode', type=float, default=None, help='mm apart along z (exploded: 20)')
+    ap.add_argument('--opacity', type=float, default=0.55)
+    ap.add_argument('--size', default='1800x1200')
+    ap.add_argument('--keep', action='store_true', help='keep the board with the case on it (open it in KiCad)')
+    a = ap.parse_args(args)
+    kc = need('kicad-cli', find_kicad_cli(), 'Install KiCad 9 or 10, or set CRADL_KICAD_CLI.')
+    explode = a.explode if a.explode is not None else (20.0 if a.view == 'exploded' else 0.0)
+    png = os.path.abspath(a.png)
+    with_case = os.path.splitext(png)[0] + '.kicad_pcb'
+    code = run('case on board', [sys.executable, '-I', os.path.join(HERE, 'cradl_render.py'), a.board, a.case_dir,
+                                 with_case, '--explode', str(explode), '--opacity', str(a.opacity)])
+    if code:
+        return code
+    side, rot, zoom = VIEWS[a.view]
+    w, h = a.size.lower().split('x')
+    code = run('render', [kc, 'pcb', 'render', '--side', side, '--rotate', rot, '--zoom', zoom, '--perspective',
+                          '--quality', 'high', '--width', w, '--height', h, '-o', png, with_case])
+    if not a.keep:
+        try:
+            os.remove(with_case)
+        except OSError:
+            pass
+    return code
+
+
+def cmd_export(args):
+    if len(args) != 3:
+        raise SystemExit('cradl export OUTDIR CRADL.json PRINTDIR')
+    fc = need('FreeCAD (freecadcmd)', find_freecadcmd(),
+              'Install FreeCAD (freecad.org), or set CRADL_FREECADCMD to its freecadcmd.')
+    env = dict(os.environ, CRADL_CASE=os.path.abspath(args[0]), CRADL_CONFIG=os.path.abspath(args[1]),
+               CRADL_OUT=os.path.abspath(args[2]))
+    return run('export', fc + [os.path.join(HERE, 'cradl_export.py')], env=env)
+
+
 def cmd_tools(args):
     found = {'kicad-cli': find_kicad_cli(), 'freecadcmd': find_freecadcmd(), 'fem python': find_fem_python()}
     if JSON:
@@ -182,7 +234,7 @@ def cmd_tools(args):
 
 
 COMMANDS = {'build': cmd_build, 'board': cmd_board, 'strength': cmd_strength, 'calibrate': cmd_calibrate,
-            'tools': cmd_tools}
+            'render': cmd_render, 'export': cmd_export, 'tools': cmd_tools}
 
 
 def main(argv):
