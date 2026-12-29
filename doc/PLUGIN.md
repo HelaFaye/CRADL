@@ -101,7 +101,10 @@ out-of-memory killer may stop it.
 
 ## Steps
 
-1. **The command line and a SWIG-free board reader** (started 29 December 2026: `cradl`, `cradl_kicad.py`), with tests on gbagate's touch carrier (its
+1. **The command line and a SWIG-free board reader** (29 December 2026: `cradl`, `cradl_kicad.py`; on
+   gbagate's touch carrier `cradl build` made the same case as the pcbnew path: the same sizes,
+   volumes, cuts, pins, lip, snaps and buttons, both pieces valid; still to come: `cradl render`
+   and `cradl export`), with tests on gbagate's touch carrier (its
    board.json today as the reference), and JSON progress. Useful on its own; nothing else waits on
    KiCad.
 2. **The plugin's skeleton**: `plugin.json`, the toolbar action, the window, reading the open
