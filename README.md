@@ -17,6 +17,8 @@ First made for the touch carrier of [gbagate](https://github.com/HelaFaye/gbagat
 (`hw/carrier-touch`, `doc/CARRIER.md`), which pins this repository as `tools/cradl` and holds its
 own case's numbers in `hw/carrier-touch/cradl.json`. Licensed GPL-3.0, as gbagate.
 
+A KiCad plugin and window for CRADL are planned: `doc/PLUGIN.md`.
+
 ## The method
 
 The name (24 December 2026) for how gbagate's touch carrier and its case
