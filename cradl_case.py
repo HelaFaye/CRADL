@@ -428,8 +428,12 @@ def main():
             if d_ <= 0.05:
                 continue
             za, zt_ = zb - bw - d_, zb - bw
-            r0 = [(gx0, gy0), (gx1, gy0), (gx1, gy1), (gx0, gy1)]
-            r1 = [(gx0 - d_, gy0 - d_), (gx1 + d_, gy0 - d_), (gx1 + d_, gy1 + d_), (gx0 - d_, gy1 + d_)]
+            # within the case's outline: a bulge by the edge must not push its skirt past the walls
+            cx_ = lambda v: min(max(v, ex0), ex1)
+            cy_ = lambda v: min(max(v, ey0), ey1)
+            r0 = [(cx_(gx0), cy_(gy0)), (cx_(gx1), cy_(gy0)), (cx_(gx1), cy_(gy1)), (cx_(gx0), cy_(gy1))]
+            r1 = [(cx_(gx0 - d_), cy_(gy0 - d_)), (cx_(gx1 + d_), cy_(gy0 - d_)), (cx_(gx1 + d_), cy_(gy1 + d_)),
+                  (cx_(gx0 - d_), cy_(gy1 + d_))]
             try:
                 w0_ = Part.makePolygon([App.Vector(x_, y_, za) for x_, y_ in r0] + [App.Vector(r0[0][0], r0[0][1], za)])
                 w1_ = Part.makePolygon([App.Vector(x_, y_, zt_) for x_, y_ in r1] + [App.Vector(r1[0][0], r1[0][1], zt_)])
