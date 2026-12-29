@@ -91,7 +91,9 @@ DEFAULTS = {
     #                          hinge: pressed often). The flap's length comes from the resin; a dish in
     #                          the outer face brings it to its thickness, a clear space inside lets it move
     'skin_blend': 1.5,       # mm: a 45-degree skirt blending each skin bulge into the plate (0: none)
-    'lip': None,             # {"height": 1.5, "clear": 0.1, "radius": 0.6}: a lip joint at each parting plane: the lower
+    'lip': None,             # {"height": 1.5, "clear": 0.1, "radius": 0.6, "thickness": 0.6}: a lip joint at each parting
+    #                          plane (thickness: the lip's, of the wall; unset, half the wall less the clearance;
+    #                          a thinner lip leaves the upper wall's strip outside it thicker): the lower
     #                          piece's wall goes on up by height over the inner half of its thickness
     #                          (less clear), the upper piece's wall is rebated to take it, so the upper
     #                          wall's bottom edge cannot swing in (it rests on the lip, the lip on the
@@ -614,7 +616,7 @@ def main():
     if cfg.get('lip') and nl > 1:
         lh, lc = cfg['lip']['height'], cfg['lip'].get('clear', 0.1)
         ix0, ix1, iy0, iy1 = X0 - ec, X1 + ec, Y0 - ec, Y1 + ec          # the walls' inner faces
-        half = w / 2
+        half = (cfg['lip']['thickness'] + cfg['lip'].get('clear', 0.1)) if cfg['lip'].get('thickness') else w / 2   # the rebate's depth: the lip's thickness and clearance
         for k in range(1, nl):                             # the plane between piece k-1 and piece k
             zp = bounds[k]
             # the rebate in the upper piece: the inner half of its wall, from the plane up past the lip
@@ -760,7 +762,7 @@ def main():
         strain = cs.snap_strain(resin['strength'], resin['modulus'], sp['factor']) if resin else 0.01
         lh, lc = cfg['lip']['height'], cfg['lip'].get('clear', 0.1)
         defl = sp['hook'] - lc                              # how far the tongue bends going over the lip
-        half = w / 2
+        half = (cfg['lip']['thickness'] + cfg['lip'].get('clear', 0.1)) if cfg['lip'].get('thickness') else w / 2   # the rebate's depth: the lip's thickness and clearance
         inside = sp.get('style', 'inside') == 'inside'
         t_snap = (half - lc) if inside else w              # a tab is the lip's thickness; a tongue the wall's
         L = cs.snap_length(t_snap, defl, strain)

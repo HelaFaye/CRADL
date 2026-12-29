@@ -437,7 +437,8 @@ def main(argv):
                               'gap': cfg['lip'].get('clear', 0.1), 'lip': True,
                               # the rebate's face: half a wall out from the walls' inner face (a rounded
                               # rebate corner leans nearer the board, and must not be taken for it)
-                              'at_d': ec + cfg.get('wall', 1.6) / 2})
+                              'at_d': ec + ((cfg['lip']['thickness'] + cfg['lip'].get('clear', 0.1))
+                                            if cfg['lip'].get('thickness') else cfg.get('wall', 1.6) / 2)})
         reach = max(1.0, ec + cfg.get('wall', 1.6) + 0.3)
         for st in stop_list:
             if st['piece'] != piece:
