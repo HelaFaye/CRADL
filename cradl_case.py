@@ -376,6 +376,7 @@ def main():
     solids = [(name, s, tolerance_of(name, sh)) for name, sh in parts for s in sh.Solids]
     boxed = tolerated = shaped = modules = 0
     blended = [0]                                          # skin bulges blended into the plate
+    bulges = []                                            # where the back's skin bulges past the plate
     module_z = []                                          # stacked boards: (bottom, top)
     for _, s, tol in solids:
         b = s.BoundBox
@@ -405,22 +406,37 @@ def main():
             # blends the bulge into the plate: no sharp inside corner where the two meet
             sk = cfg.get('skin_blend', 1.5)
             if up and sk and i == 0 and z0 - bw < zb - bw - 0.05:
-                d_ = min(sk, (zb - bw) - (z0 - bw))
-                za, zb_ = zb - bw - d_, zb - bw
-                r0 = [(x0 - w, y0 - w), (x1 + w, y0 - w), (x1 + w, y1 + w), (x0 - w, y1 + w)]
-                r1 = [(x0 - w - d_, y0 - w - d_), (x1 + w + d_, y0 - w - d_), (x1 + w + d_, y1 + w + d_), (x0 - w - d_, y1 + w + d_)]
-                try:
-                    w0_ = Part.makePolygon([App.Vector(x_, y_, za) for x_, y_ in r0] + [App.Vector(r0[0][0], r0[0][1], za)])
-                    w1_ = Part.makePolygon([App.Vector(x_, y_, zb_) for x_, y_ in r1] + [App.Vector(r1[0][0], r1[0][1], zb_)])
-                    envs[i].append(Part.makeLoft([w0_, w1_], True))
-                    blended[0] += 1
-                except Exception:
-                    pass
+                bulges.append([x0 - w, x1 + w, y0 - w, y1 + w, z0 - bw])     # blended per cluster, below
             if g is None:
                 cuts[i].append(box(x0, x1, y0, y1, z0, target) if up else box(x0, x1, y0, y1, target, z1))
                 continue
             for piece in (tolerance_pieces(g, tol, up) if tol else [g]):
                 cuts[i].extend(swept(piece, target, up))
+    # the bulges, merged where they touch (a module's parts make one), each blended into the plate by
+    # one 45-degree skirt round its extent: a few lofts, not one per part
+    sk = cfg.get('skin_blend', 1.5)
+    if bulges and sk:
+        groups = []
+        for b_ in bulges:
+            merged = [g_ for g_ in groups if b_[0] <= g_[1] and b_[1] >= g_[0] and b_[2] <= g_[3] and b_[3] >= g_[2]]
+            for g_ in merged:
+                groups.remove(g_)
+                b_ = [min(b_[0], g_[0]), max(b_[1], g_[1]), min(b_[2], g_[2]), max(b_[3], g_[3]), min(b_[4], g_[4])]
+            groups.append(b_)
+        for gx0, gx1, gy0, gy1, gz in groups:
+            d_ = min(sk, (zb - bw) - gz)
+            if d_ <= 0.05:
+                continue
+            za, zt_ = zb - bw - d_, zb - bw
+            r0 = [(gx0, gy0), (gx1, gy0), (gx1, gy1), (gx0, gy1)]
+            r1 = [(gx0 - d_, gy0 - d_), (gx1 + d_, gy0 - d_), (gx1 + d_, gy1 + d_), (gx0 - d_, gy1 + d_)]
+            try:
+                w0_ = Part.makePolygon([App.Vector(x_, y_, za) for x_, y_ in r0] + [App.Vector(r0[0][0], r0[0][1], za)])
+                w1_ = Part.makePolygon([App.Vector(x_, y_, zt_) for x_, y_ in r1] + [App.Vector(r1[0][0], r1[0][1], zt_)])
+                envs[0].append(Part.makeLoft([w0_, w1_], True))
+                blended[0] += 1
+            except Exception:
+                pass
     for p in spec['pockets']:
         px0, py0, px1, py1 = p['box']
         if p['side'] in ('back', 'both'):
