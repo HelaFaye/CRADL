@@ -405,6 +405,12 @@ def main(argv):
     screw = cfg.get('screw', [3.4, 6.2, 2.2])
     insert = cfg.get('insert', [4.0, 4.6])
     hole_r = max(screw[1], insert[0]) / 2
+    if cfg.get('fasten') == 'snap':
+        # snapped together: each piece is held at its pins and their sockets only (the pin's radius), not
+        # a screw's counterbore round the hole, which takes in the walls near a corner and clamps them
+        pg = cfg.get('peg', {})
+        drill = min((h['drill'] for h in spec['holes']), default=3.2)
+        hole_r = (drill - 2 * pg.get('clear', 0.1)) / 2
     clear = cfg.get('clear', 0.25)
     by_piece = {}
     for ld in cfg.get('loads', []):
