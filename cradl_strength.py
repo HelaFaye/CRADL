@@ -182,7 +182,10 @@ def say(*words):
     print(*words, file=sys.stderr, flush=True)
 
 
-def mesh_step(path, size):
+def mesh_step(path, size, regions_fn=None, fine=None):
+    """a piece's tetrahedra: size mm, or fine mm inside the regions regions_fn(bbox) returns
+    (('box', x0, x1, y0, y1, z0, z1) or ('ball', x, y, z, r)): small details resolved where the
+    stress gathers, coarse elsewhere"""
     import gmsh
     gmsh.initialize(['', '-noenv'])
     gmsh.option.setNumber('General.Terminal', 0)
@@ -191,8 +194,31 @@ def mesh_step(path, size):
     gmsh.model.occ.importShapes(path)
     gmsh.model.occ.synchronize()
     gmsh.option.setNumber('Mesh.MeshSizeMax', size)
-    gmsh.option.setNumber('Mesh.MeshSizeMin', size / 5)
-    gmsh.option.setNumber('Mesh.MeshSizeFromCurvature', 8)
+    regions = regions_fn(gmsh.model.getBoundingBox(-1, -1)) if (regions_fn and fine) else []
+    if regions:
+        ids = []
+        for r in regions:
+            if r[0] == 'box':
+                f = gmsh.model.mesh.field.add('Box')
+                for k_, v_ in zip(('XMin', 'XMax', 'YMin', 'YMax', 'ZMin', 'ZMax'), r[1:]):
+                    gmsh.model.mesh.field.setNumber(f, k_, v_)
+            else:
+                f = gmsh.model.mesh.field.add('Ball')
+                for k_, v_ in zip(('XCenter', 'YCenter', 'ZCenter', 'Radius'), r[1:]):
+                    gmsh.model.mesh.field.setNumber(f, k_, v_)
+            gmsh.model.mesh.field.setNumber(f, 'VIn', fine)
+            gmsh.model.mesh.field.setNumber(f, 'VOut', size)
+            ids.append(f)
+        mn = gmsh.model.mesh.field.add('Min')
+        gmsh.model.mesh.field.setNumbers(mn, 'FieldsList', ids)
+        gmsh.model.mesh.field.setAsBackgroundMesh(mn)
+        gmsh.option.setNumber('Mesh.MeshSizeExtendFromBoundary', 0)
+        gmsh.option.setNumber('Mesh.MeshSizeFromPoints', 0)
+        gmsh.option.setNumber('Mesh.MeshSizeFromCurvature', 0)
+        gmsh.option.setNumber('Mesh.MeshSizeMin', fine / 2)
+    else:
+        gmsh.option.setNumber('Mesh.MeshSizeMin', size / 5)
+        gmsh.option.setNumber('Mesh.MeshSizeFromCurvature', 8)
     gmsh.option.setNumber('Mesh.Algorithm3D', 10)            # HXT
     gmsh.option.setNumber('Mesh.ElementOrder', 1)
     gmsh.model.mesh.generate(3)
@@ -354,6 +380,8 @@ def main(argv):
     ap.add_argument('--resin')
     ap.add_argument('--catalog')
     ap.add_argument('--size', type=float, default=1.4)
+    ap.add_argument('--fine', type=float, help='element size (mm) in the fine regions: the lip joint along the '
+                    'walls, and round each load (unset: the size everywhere)')
     ap.add_argument('--all', action='store_true', help='every resin in the catalog')
     ap.add_argument('--apply', action='store_true', help="write the chosen resin's thicknesses into CONFIG")
     a = ap.parse_args(argv[1:])
@@ -386,8 +414,42 @@ def main(argv):
         lds = by_piece.get(piece, [])
         if not lds:
             continue
-        say('%s: meshing (%.1f mm)' % (piece, a.size))
-        m = mesh_step(os.path.join(a.out, piece + '.step'), a.size)
+        def regions_fn(bb, lds=lds):
+            xmn, ymn, zmn, xmx, ymx, zmx = bb
+            ec_ = cfg.get('edge_clear', 0.3)
+            w_ = cfg.get('wall', 1.6)
+            band = cfg.get('refine_band', 2.5)
+            out = []
+            if cfg.get('lip'):                              # the lip joint, all round, over its height
+                lh_ = cfg['lip']['height']
+                z0_, z1_ = -0.5, lh_ + cfg['lip'].get('clear', 0.1) + 1.5
+                x0w, x1w = spec['board']['outline'][0] - ec_, spec['board']['outline'][2] + ec_
+                y0w, y1w = -(spec['board']['outline'][3] + ec_), -(spec['board']['outline'][1] - ec_)
+                out += [('box', x0w - w_ - 0.5, x0w + band, y0w - w_ - 0.5, y1w + w_ + 0.5, z0_, z1_),
+                        ('box', x1w - band, x1w + w_ + 0.5, y0w - w_ - 0.5, y1w + w_ + 0.5, z0_, z1_),
+                        ('box', x0w - w_ - 0.5, x1w + w_ + 0.5, y0w - w_ - 0.5, y0w + band, z0_, z1_),
+                        ('box', x0w - w_ - 0.5, x1w + w_ + 0.5, y1w - band, y1w + w_ + 0.5, z0_, z1_)]
+            for ld in lds:                                  # round each load, generously
+                at = ld['at']
+                if isinstance(at, list):
+                    cx_, cy_ = at[0], -at[1]
+                elif 'ref' in at:
+                    fp_ = next(f for f in spec['footprints'] if f['ref'] == at['ref'])
+                    cx_, cy_ = fp_['pos'][0], -fp_['pos'][1]
+                elif 'pocket' in at:
+                    b_ = spec['pockets'][at['pocket']]['box']
+                    cx_, cy_ = (b_[0] + b_[2]) / 2, -(b_[1] + b_[3]) / 2
+                else:
+                    e_ = at['edge']
+                    cx_, cy_ = (xmn + xmx) / 2, (ymn + ymx) / 2
+                    if e_[1] == 'x':
+                        cx_ = xmx if e_[0] == '+' else xmn
+                    else:
+                        cy_ = ymx if e_[0] == '+' else ymn
+                out.append(('ball', cx_, cy_, (zmn + zmx) / 2, ld.get('radius', 4.0) + 6.0))
+            return out
+        say('%s: meshing (%.1f mm%s)' % (piece, a.size, ', %.2f mm at the lip and the loads' % a.fine if a.fine else ''))
+        m = mesh_step(os.path.join(a.out, piece + '.step'), a.size, regions_fn, a.fine)
         say('%s: %d tets; solving %d load(s)' % (piece, m.t.shape[1], len(lds)))
         zlo, zhi = m.p[2].min(), m.p[2].max()
         planes = [z for z in (-t, 0.0) if zlo - 1e-6 <= z <= zhi + 1e-6]
@@ -548,7 +610,7 @@ def main(argv):
         table.append({'resin': r['name'], 'strength_mpa': r['strength'], 'strength_from': r['strength_key'],
                       'modulus_mpa': r['modulus'], 'hdt_c': r['hdt'], 'rows': rows,
                       'walls_mm': {k: round(v, 2) for k, v in need.items()}, 'ribs': ribs})
-    out = {'material': chosen['name'], 'safety_factor': sf, 'poisson': nu, 'mesh_size_mm': a.size,
+    out = {'material': chosen['name'], 'safety_factor': sf, 'poisson': nu, 'mesh_size_mm': a.size, 'fine_mm': a.fine,
            'loads': results, 'resins': table}
     for res in results:
         res.pop('deflection_e1')
