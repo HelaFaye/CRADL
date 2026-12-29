@@ -113,13 +113,14 @@ out-of-memory killer may stop it.
    and a smoke test of the plugin against a KiCad in CI (the IPC API needs a running GUI: a virtual
    display, as the write-up above does).
 
-## Questions to settle
+## Decisions
 
 - KiCad versions: **9 and 10** (decided 29 December 2026). Both have the IPC API; the plugin uses
   only what KiCad 9 offers, or checks the version and degrades where 10 adds something, and its CI
   smoke test runs against both. Neither can export over IPC, so `kicad-cli` does all export.
 - The window: **a native Qt window** (PySide6, in the plugin's environment; decided 29 December
   2026).
-- Whether the per-part markers stay in the board (footprint fields, rule areas: they travel with
-  the board and show in KiCad) or move to the config file (one place, but off the board). The plan
-  keeps them in the board and the case-wide numbers in the config.
+- The per-part markers **stay on the board** (decided 29 December 2026): footprint fields
+  (`CRADL_OPENING`, `CRADL_TOLERANCE`) and named rule areas (`CRADL pocket`, `CRADL window`) move,
+  renumber and disappear with what they mark, and show in KiCad; the Parts and Features tabs list
+  them all in one table. Case-wide numbers stay in the config file beside the board.
