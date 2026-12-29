@@ -434,7 +434,10 @@ def main(argv):
         if cfg.get('lip') and piece != report['files'][0] and zlo > -1e-6:
             # a lip joint: this piece's rebated wall rests on the lip of the piece below, its clearance away
             stop_list.append({'piece': piece, 'z': [zlo + 0.05, zlo + cfg['lip']['height']],
-                              'gap': cfg['lip'].get('clear', 0.1), 'lip': True})
+                              'gap': cfg['lip'].get('clear', 0.1), 'lip': True,
+                              # the rebate's face: half a wall out from the walls' inner face (a rounded
+                              # rebate corner leans nearer the board, and must not be taken for it)
+                              'at_d': ec + cfg.get('wall', 1.6) / 2})
         reach = max(1.0, ec + cfg.get('wall', 1.6) + 0.3)
         for st in stop_list:
             if st['piece'] != piece:
@@ -450,8 +453,8 @@ def main(argv):
                 side = inz & (d > -1e-6) & (d < reach) & (m.p[other] > lo + 3) & (m.p[other] < hi - 3)
                 if not side.any():
                     continue
-                near = d[side].min()
-                mask = side & (d <= near + 0.05)
+                near = st['at_d'] if 'at_d' in st else d[side].min()
+                mask = side & (np.abs(d - near) <= 0.05) if 'at_d' in st else side & (d <= near + 0.05)
                 gaps = np.where(mask, d, 0.0)[mask] if 'gap' not in st else np.full(int(mask.sum()), st['gap'])
                 stops.append((mask, ax, sign, gaps))
         for pd in cfg.get('pads', []):                     # contact pads: a stop at their own gap
