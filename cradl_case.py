@@ -90,7 +90,8 @@ DEFAULTS = {
     #                          touch when pressed), "factor" (0.4 of the resin's yield strain at the
     #                          hinge: pressed often). The flap's length comes from the resin; a dish in
     #                          the outer face brings it to its thickness, a clear space inside lets it move
-    'lip': None,             # {"height": 1.5, "clear": 0.1}: a lip joint at each parting plane: the lower
+    'skin_blend': 1.5,       # mm: a 45-degree skirt blending each skin bulge into the plate (0: none)
+    'lip': None,             # {"height": 1.5, "clear": 0.1, "radius": 0.6}: a lip joint at each parting plane: the lower
     #                          piece's wall goes on up by height over the inner half of its thickness
     #                          (less clear), the upper piece's wall is rebated to take it, so the upper
     #                          wall's bottom edge cannot swing in (it rests on the lip, the lip on the
@@ -374,6 +375,7 @@ def main():
         return None
     solids = [(name, s, tolerance_of(name, sh)) for name, sh in parts for s in sh.Solids]
     boxed = tolerated = shaped = modules = 0
+    blended = [0]                                          # skin bulges blended into the plate
     module_z = []                                          # stacked boards: (bottom, top)
     for _, s, tol in solids:
         b = s.BoundBox
@@ -399,6 +401,21 @@ def main():
             # its skin: its box a wall thick all round, from beyond it to the plane it opens to
             envs[i].append(box(x0 - w, x1 + w, y0 - w, y1 + w, z0 - bw, target) if up
                            else box(x0 - w, x1 + w, y0 - w, y1 + w, target, z1 + tw))
+            # where the skin bulges out past the plate under the board round a part, a 45-degree skirt
+            # blends the bulge into the plate: no sharp inside corner where the two meet
+            sk = cfg.get('skin_blend', 1.5)
+            if up and sk and i == 0 and z0 - bw < zb - bw - 0.05:
+                d_ = min(sk, (zb - bw) - (z0 - bw))
+                za, zb_ = zb - bw - d_, zb - bw
+                r0 = [(x0 - w, y0 - w), (x1 + w, y0 - w), (x1 + w, y1 + w), (x0 - w, y1 + w)]
+                r1 = [(x0 - w - d_, y0 - w - d_), (x1 + w + d_, y0 - w - d_), (x1 + w + d_, y1 + w + d_), (x0 - w - d_, y1 + w + d_)]
+                try:
+                    w0_ = Part.makePolygon([App.Vector(x_, y_, za) for x_, y_ in r0] + [App.Vector(r0[0][0], r0[0][1], za)])
+                    w1_ = Part.makePolygon([App.Vector(x_, y_, zb_) for x_, y_ in r1] + [App.Vector(r1[0][0], r1[0][1], zb_)])
+                    envs[i].append(Part.makeLoft([w0_, w1_], True))
+                    blended[0] += 1
+                except Exception:
+                    pass
             if g is None:
                 cuts[i].append(box(x0, x1, y0, y1, z0, target) if up else box(x0, x1, y0, y1, target, z1))
                 continue
@@ -573,6 +590,7 @@ def main():
         skin = envs[i][0].multiFuse(envs[i][1:]) if len(envs[i]) > 1 else envs[i][0]
         return slab.common(skin).removeSplitter()
     lips = []
+    lip_rounded = [0.0]
     if cfg.get('lip') and nl > 1:
         lh, lc = cfg['lip']['height'], cfg['lip'].get('clear', 0.1)
         ix0, ix1, iy0, iy1 = X0 - ec, X1 + ec, Y0 - ec, Y1 + ec          # the walls' inner faces
@@ -584,6 +602,26 @@ def main():
                 .cut(box(ix0, ix1, iy0, iy1, zp - 2, zp + lh + lc + 1))
             ring = box(ix0 - half + lc, ix1 + half - lc, iy0 - half + lc, iy1 + half - lc, zp, zp + lh) \
                 .cut(box(ix0, ix1, iy0, iy1, zp - 1, zp + lh + 1))
+            # round the rebate's inside corner (the cut's top outer edges) and the lip's top outer edges
+            # to match: the corner the lip bears into was a sharp notch
+            rl = min(cfg['lip'].get('radius', 0.6), half - lc - 0.05, lh - 0.05)
+            def outer_top(sh, z_top, xo0, xo1, yo0, yo1):
+                out_ = []
+                for e_ in sh.Edges:
+                    a_, b_ = e_.Vertexes[0].Point, e_.Vertexes[-1].Point
+                    if abs(a_.z - z_top) < 1e-6 and abs(b_.z - z_top) < 1e-6 and (
+                            (abs(a_.x - xo0) < 1e-6 and abs(b_.x - xo0) < 1e-6) or (abs(a_.x - xo1) < 1e-6 and abs(b_.x - xo1) < 1e-6)
+                            or (abs(a_.y - yo0) < 1e-6 and abs(b_.y - yo0) < 1e-6) or (abs(a_.y - yo1) < 1e-6 and abs(b_.y - yo1) < 1e-6)):
+                        out_.append(e_)
+                return out_
+            if rl > 0.05:
+                try:
+                    rebate = rebate.makeFillet(rl, outer_top(rebate, zp + lh + lc, ix0 - half, ix1 + half, iy0 - half, iy1 + half))
+                    ring = ring.makeFillet(rl, outer_top(ring, zp + lh, ix0 - half + lc, ix1 + half - lc,
+                                                         iy0 - half + lc, iy1 + half - lc))
+                    lip_rounded[0] = rl
+                except Exception as ex:
+                    print('cradl_case.py: the lip joint not rounded (%s)' % ex)
             # the upper piece's reliefs carve the lip (not the rebate, which holds it)
             tools = [t for t in cuts[k] if t.BoundBox.ZMin < ring.BoundBox.ZMax]
             lips.append((k - 1, cut_all(ring, tools) if tools else ring))
@@ -890,6 +928,7 @@ def main():
     report.update({'parts': len(parts), 'solids': len(solids), 'files': names, 'cuts': [len(x) for x in cuts],
                    'recess': cfg['recess'], 'boxed_solids': boxed, 'tolerated_solids': tolerated,
                    'shaped_openings': shaped, 'module_boards': modules, 'ribs': len(cfg.get('ribs', [])), 'lips': len(lips),
+                   'lip_radius': lip_rounded[0], 'skin_blends': blended[0],
                    'fasten': cfg.get('fasten', 'screws'), 'pegs': len(pegs), 'front_pins': len(front_pins),
                    'buttons': button_report, 'peg_clashes': peg_clashes, 'snaps': snap_report, 'pads': len(cfg.get('pads', [])),
                    'pockets': len(spec['pockets']), 'windows': len(spec['windows']),
