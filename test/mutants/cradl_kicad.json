@@ -1,0 +1,20 @@
+{
+ "command": "python3 -I test/test_cradl_kicad.py",
+ "mutants": [
+  {"name": "rotation the wrong way", "file": "cradl_kicad.py",
+   "old": "        return (self.x + x * self.c + y * self.s, self.y - x * self.s + y * self.c)",
+   "new": "        return (self.x + x * self.c - y * self.s, self.y + x * self.s + y * self.c)"},
+  {"name": "the outline without half its line width", "file": "cradl_kicad.py",
+   "old": "    out['board'] = {'outline': bbox(edge_pts, edge_w / 2),",
+   "new": "    out['board'] = {'outline': bbox(edge_pts, 0.0),"},
+  {"name": "an arc by its three points only", "file": "cradl_kicad.py",
+   "old": "                if on_arc(a0, am, a1, ak):",
+   "new": "                if False:"},
+  {"name": "any CRADL-named zone taken, rule area or not", "file": "cradl_kicad.py",
+   "old": "        if not name.startswith('CRADL') or not kid(z, 'keepout'):",
+   "new": "        if not name.startswith('CRADL'):"},
+  {"name": "every footprint's graphics as its courtyard", "file": "cradl_kicad.py",
+   "old": "            if crt_layer in layers_of(g):",
+   "new": "            if True:"}
+ ]
+}

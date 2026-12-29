@@ -5,12 +5,21 @@ generated from a KiCad board, touches the board directly (solder mask against re
 conformally round everything that stands off it, and its walls are as thick as its resin needs for
 the loads it meets, with ribs where there is no room.
 
-    cradl.sh BOARD.kicad_pcb CRADL.json OUTDIR                    # the case: OUTDIR/back.step, front.step
-    python cradl_strength.py CRADL.json OUTDIR [--all] [--apply]  # its walls and ribs, from its resin
+    cradl build BOARD.kicad_pcb CRADL.json OUTDIR      # the case: OUTDIR/back.step, front.step
+    cradl strength CRADL.json OUTDIR [--all] [--apply] [--fine 0.6]   # its walls, from its resin
+    cradl calibrate make|measure ...                   # the shrinkage calibration print
+    cradl board BOARD.kicad_pcb OUT.json               # what CRADL reads from a board
+    cradl tools                                        # the kicad-cli, FreeCAD and FEM Python it found
+
+`cradl` finds an installed FreeCAD and kicad-cli itself (or CRADL_FREECADCMD, CRADL_KICAD_CLI) and
+a Python with gmsh and scikit-fem (CRADL_FEM_PYTHON); `--json` before the command gives progress
+as JSON lines (for the KiCad plugin, `doc/PLUGIN.md`). The board is read from the `.kicad_pcb`
+file (`cradl_kicad.py`): no KiCad Python needed (`cradl_board.py`, the older pcbnew reader, stays
+for comparison). `cradl.sh` does the build's steps from a shell.
 
 Needs KiCad (10; its Python and kicad-cli), FreeCAD (its freecadcmd; OpenCASCADE), and for
 `cradl_strength.py` a Python with gmsh, scikit-fem, meshio, scipy, numpy and pyamg. Tests:
-`python3 test/test_cradl_strength.py`, `python3 test/test_cradl_calibrate.py` (its mesh checks skip without gmsh and scikit-fem);
+`python3 test/test_cradl_strength.py`, `python3 test/test_cradl_calibrate.py`, `python3 test/test_cradl_kicad.py` (its mesh checks skip without gmsh and scikit-fem);
 mutation checks: `FEM_PYTHON=<a Python with gmsh> python3 tools/mutants.py test/mutants/cradl_strength.json`.
 
 First made for the touch carrier of [gbagate](https://github.com/HelaFaye/gbagate)

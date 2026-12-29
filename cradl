@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""cradl -- CRADL from one command (doc/PLUGIN.md, step 1).
+
+    cradl build BOARD.kicad_pcb CRADL.json OUTDIR      the case: OUTDIR/back.step, front.step, report.json
+    cradl board BOARD.kicad_pcb OUT.json               what CRADL reads from the board (no KiCad needed)
+    cradl strength CRADL.json OUTDIR [--all] [--apply] [--size MM] [--fine MM] [--resin NAME]
+    cradl calibrate make OUTDIR/board.json CRADL.json CALDIR
+    cradl calibrate measure CALDIR/calibration.json [--apply CRADL.json]
+    cradl tools                                        what it found: kicad-cli, FreeCAD, the FEM Python
+
+    --json  (before the command) progress as JSON lines on stdout, for the KiCad plugin:
+            {"event": "step", "name": ...}, {"event": "log", "line": ...},
+            {"event": "done", "name": ..., "code": ...}
+
+It finds what it needs (doc/PLUGIN.md, 'Setup it handles'): FreeCAD from an install already there
+(CRADL_FREECADCMD, then freecadcmd/FreeCADCmd on the PATH, then the usual places per system,
+Flatpak included); kicad-cli (CRADL_KICAD_CLI, the PATH, the usual places); a Python with gmsh and
+scikit-fem for strength (CRADL_FEM_PYTHON, then this Python if it has them). FreeCAD's and KiCad's
+settings folders follow FREECAD_USER_HOME / XDG_* / KICAD_CONFIG_HOME / KICAD_CACHE_HOME when set.
+"""
+import glob
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+JSON = False
+
+
+def emit(**ev):
+    if JSON:
+        print(json.dumps(ev), flush=True)
+    elif ev.get('event') == 'log':
+        print(ev['line'], flush=True)
+    elif ev.get('event') == 'step':
+        print('== %s' % ev['name'], flush=True)
+    elif ev.get('event') == 'done' and ev.get('code'):
+        print('== %s failed (%s)' % (ev['name'], ev['code']), file=sys.stderr, flush=True)
+
+
+def run(name, cmd, env=None):
+    """a step as a subprocess: its output as log events, its exit code returned"""
+    emit(event='step', name=name, cmd=cmd)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, bufsize=1)
+    for line in p.stdout:
+        line = line.rstrip('\n')
+        if line.strip() and 'memory leak' not in line:
+            emit(event='log', name=name, line=line)
+    p.wait()
+    emit(event='done', name=name, code=p.returncode)
+    return p.returncode
+
+
+def first(paths):
+    for p in paths:
+        if p and os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def find_freecadcmd():
+    """FreeCAD's command-line program, from an install already there (doc/PLUGIN.md)"""
+    if os.environ.get('CRADL_FREECADCMD'):
+        return os.environ['CRADL_FREECADCMD'].split()
+    for name in ('freecadcmd', 'FreeCADCmd', 'freecad.cmd'):
+        p = shutil.which(name)
+        if p:
+            return [p]
+    system = platform.system()
+    cands = []
+    if system == 'Linux':
+        cands += ['/usr/bin/freecadcmd', '/usr/bin/FreeCADCmd', '/usr/local/bin/freecadcmd', '/snap/bin/freecad.cmd']
+        cands += sorted(glob.glob('/usr/lib/freecad*/bin/FreeCADCmd')) + sorted(glob.glob('/usr/lib/freecad*/bin/freecadcmd'))
+        cands += sorted(glob.glob(os.path.expanduser('~/Applications/FreeCAD*/usr/bin/freecadcmd')))
+    elif system == 'Darwin':
+        cands += sorted(glob.glob('/Applications/FreeCAD*.app/Contents/Resources/bin/freecadcmd'))
+        cands += sorted(glob.glob('/Applications/FreeCAD*.app/Contents/Resources/bin/FreeCADCmd'))
+    elif system == 'Windows':
+        for root in (os.environ.get('ProgramFiles', r'C:\Program Files'), os.environ.get('LOCALAPPDATA', '')):
+            cands += sorted(glob.glob(os.path.join(root, 'FreeCAD*', 'bin', 'FreeCADCmd.exe')), reverse=True)
+            cands += sorted(glob.glob(os.path.join(root, 'Programs', 'FreeCAD*', 'bin', 'FreeCADCmd.exe')), reverse=True)
+    p = first(cands)
+    if p:
+        return [p]
+    if shutil.which('flatpak'):
+        try:
+            if subprocess.run(['flatpak', 'info', 'org.freecad.FreeCAD'], capture_output=True).returncode == 0:
+                return ['flatpak', 'run', '--command=FreeCADCmd', 'org.freecad.FreeCAD']
+        except OSError:
+            pass
+    return None
+
+
+def find_kicad_cli():
+    if os.environ.get('CRADL_KICAD_CLI'):
+        return os.environ['CRADL_KICAD_CLI']
+    p = shutil.which('kicad-cli')
+    if p:
+        return p
+    system = platform.system()
+    if system == 'Darwin':
+        return first(['/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli'])
+    if system == 'Windows':
+        root = os.environ.get('ProgramFiles', r'C:\Program Files')
+        return first(sorted(glob.glob(os.path.join(root, 'KiCad', '*', 'bin', 'kicad-cli.exe')), reverse=True))
+    return first(['/usr/bin/kicad-cli', '/usr/local/bin/kicad-cli'])
+
+
+def find_fem_python():
+    if os.environ.get('CRADL_FEM_PYTHON'):
+        return os.environ['CRADL_FEM_PYTHON']
+    try:
+        import gmsh  # noqa: F401
+        import skfem  # noqa: F401
+        return sys.executable
+    except ImportError:
+        return None
+
+
+def need(what, found, hint):
+    if not found:
+        raise SystemExit('cradl: %s not found. %s' % (what, hint))
+    return found
+
+
+def cmd_board(args):
+    if len(args) != 2:
+        raise SystemExit('cradl board BOARD.kicad_pcb OUT.json')
+    return run('board', [sys.executable, '-I', os.path.join(HERE, 'cradl_kicad.py')] + args)
+
+
+def cmd_build(args):
+    if len(args) != 3:
+        raise SystemExit('cradl build BOARD.kicad_pcb CRADL.json OUTDIR')
+    board, config, out = os.path.abspath(args[0]), os.path.abspath(args[1]), os.path.abspath(args[2])
+    os.makedirs(out, exist_ok=True)
+    kc = need('kicad-cli', find_kicad_cli(), 'Install KiCad 9 or 10, or set CRADL_KICAD_CLI.')
+    fc = need('FreeCAD (freecadcmd)', find_freecadcmd(),
+              'Install FreeCAD (freecad.org), or set CRADL_FREECADCMD to its freecadcmd.')
+    code = run('export STEP', [kc, 'pcb', 'export', 'step', '--no-dnp', '--subst-models', '-f',
+                               '-o', os.path.join(out, 'board.step'), board])
+    if code:
+        return code
+    code = run('read board', [sys.executable, '-I', os.path.join(HERE, 'cradl_kicad.py'), board,
+                              os.path.join(out, 'board.json')])
+    if code:
+        return code
+    env = dict(os.environ, CRADL_BOARD=os.path.join(out, 'board.json'), CRADL_STEP=os.path.join(out, 'board.step'),
+               CRADL_CONFIG=config, CRADL_OUT=out)
+    return run('case', fc + [os.path.join(HERE, 'cradl_case.py')], env=env)
+
+
+def cmd_strength(args):
+    py = need('a Python with gmsh and scikit-fem', find_fem_python(),
+              'pip install gmsh scikit-fem meshio scipy numpy pyamg, then set CRADL_FEM_PYTHON to that Python.')
+    return run('strength', [py, '-u', os.path.join(HERE, 'cradl_strength.py')] + args)
+
+
+def cmd_calibrate(args):
+    if args[:1] == ['make'] and len(args) == 4:
+        fc = need('FreeCAD (freecadcmd)', find_freecadcmd(),
+                  'Install FreeCAD (freecad.org), or set CRADL_FREECADCMD to its freecadcmd.')
+        env = dict(os.environ, CRADL_BOARD=os.path.abspath(args[1]), CRADL_CONFIG=os.path.abspath(args[2]),
+                   CRADL_OUT=os.path.abspath(args[3]))
+        return run('calibration print', fc + [os.path.join(HERE, 'cradl_calibrate.py')], env=env)
+    if args[:1] == ['measure']:
+        return run('calibration measure', [sys.executable, '-I', os.path.join(HERE, 'cradl_calibrate.py')] + args)
+    raise SystemExit('cradl calibrate make BOARD.json CRADL.json CALDIR | measure CALIBRATION.json [--apply CRADL.json]')
+
+
+def cmd_tools(args):
+    found = {'kicad-cli': find_kicad_cli(), 'freecadcmd': find_freecadcmd(), 'fem python': find_fem_python()}
+    if JSON:
+        print(json.dumps({'event': 'tools', **{k: v for k, v in found.items()}}))
+    else:
+        for k, v in found.items():
+            print('%-11s %s' % (k, ' '.join(v) if isinstance(v, list) else (v or 'not found')))
+    return 0 if all(found.values()) else 1
+
+
+COMMANDS = {'build': cmd_build, 'board': cmd_board, 'strength': cmd_strength, 'calibrate': cmd_calibrate,
+            'tools': cmd_tools}
+
+
+def main(argv):
+    global JSON
+    args = argv[1:]
+    if args[:1] == ['--json']:
+        JSON = True
+        args = args[1:]
+    if not args or args[0] not in COMMANDS:
+        print(__doc__)
+        return 2
+    return COMMANDS[args[0]](args[1:])
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))
