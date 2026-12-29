@@ -225,6 +225,12 @@ there is no room for that, a rib in its place.
   contact used as a support. Solved by contact iteration at the chosen resin's modulus. Checked on
   the cantilever: a stop 1 mm under its tip holds it at 1.000 mm and takes its root stress from
   21.0 to 3.1 MPa.
+- **Snaps inside** (`snap.style: "inside"`, the default): tabs rise from the lower piece's lip
+  inside the upper piece's wall, in a groove half the wall's thickness; each tab's hook (flat
+  below, sloped above) catches a small round-cornered window through the wall. The outer wall stays
+  whole but for the windows, which also let a pin release the hooks. A tab is the lip's thickness;
+  its length comes from the resin as a tongue's did. (`"wall"`: tongues slit in the upper wall,
+  which the touch carrier showed weakens it: 48 MPa where the unslit wall carried 20.)
 - **Snap together, no extra parts** (`fasten: "snap"`): pegs on the back piece rise through the
   boards' mounting holes, a collar between boards standing in for spacers and a pin through each
   board; bosses on the front press the top board onto them; tongues slit in the front's walls

@@ -69,7 +69,11 @@ DEFAULTS = {
     #                          the front boss's through the top board); the front boss's diameter; how
     #                          far a pin's chamfered tip goes past its board
     'snap': {'width': 6.0, 'hook': 0.5, 'slit': 0.6, 'factor': 0.6, 'per_long_side': 2, 'per_short_side': 1,
-             'relief': 1.0, 'keep_middle': 0.25},
+             'relief': 1.0, 'keep_middle': 0.25, 'style': 'inside'},
+    #                          'style': 'inside' (tabs rising from the lower piece's lip inside the upper
+    #                          piece's wall, in a groove half its thickness, each hook catching a small
+    #                          window through it: the outer wall unbroken but for the windows, which also
+    #                          let a pin release the hooks) or 'wall' (tongues slit in the upper wall)
     #                          'relief': a round end (mm across) to each slit, not a square notch;
     #                          'keep_middle': the middle fraction of each wall kept whole (where a grip
     #                          squeezes); a wall that cannot fit its tongues elsewhere takes fewer
@@ -685,7 +689,7 @@ def main():
                                   'flap_mm': t_f, 'travel_mm': travel, 'strain_at_hinge': round(1.5 * t_f * defl / L ** 2, 4),
                                   'strain_allowed': round(strain, 4), 'cup_height_mm': round(abs(face_ - z_in) - gap, 2),
                                   'flap_force_n': round(3 * E_ * I_ * defl / L ** 3, 2)})
-    tongues = []
+    tongues, tabs = [], []
     if snap and lips:
         sp = dict(DEFAULTS['snap'], **cfg.get('snap', {}))
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -698,10 +702,12 @@ def main():
         strain = cs.snap_strain(resin['strength'], resin['modulus'], sp['factor']) if resin else 0.01
         lh, lc = cfg['lip']['height'], cfg['lip'].get('clear', 0.1)
         defl = sp['hook'] - lc                              # how far the tongue bends going over the lip
-        L = cs.snap_length(w, defl, strain)
+        half = w / 2
+        inside = sp.get('style', 'inside') == 'inside'
+        t_snap = (half - lc) if inside else w              # a tab is the lip's thickness; a tongue the wall's
+        L = cs.snap_length(t_snap, defl, strain)
         zp = bounds[1]
         L = min(max(L, lh + 2.0), top - zp - cfg['top_wall'] - 1.0)
-        half = w / 2
         hb = sp['width'] / 2
         # where: along each wall, clear of its corners' pegs and of openings in that wall
         busy = {'top': [], 'bottom': [], 'left': [], 'right': []}
@@ -748,6 +754,42 @@ def main():
                     def slab_(n0, n1, z0, z1, a0=a0, a1=a1, face=face, out_dir=out_dir):
                         x0_, x1_ = sorted((face + out_dir * n0, face + out_dir * n1))
                         return box(x0_, x1_, a0, a1, z0, z1)
+                if inside:
+                    # the tab: the lip's footprint (the wall's inner half, less the clearance), from the
+                    # plane up L, part of the lower piece; the upper wall grooved to take it
+                    tab = slab_(0.0, half - lc, zp, zp + L)
+                    groove = slab_(-0.5, half, zp - 1, zp + L + lc)
+                    groove = (box(a0 - lc, a1 + lc, groove.BoundBox.YMin, groove.BoundBox.YMax, zp - 1, zp + L + lc)
+                              if wall in ('top', 'bottom') else
+                              box(groove.BoundBox.XMin, groove.BoundBox.XMax, a0 - lc, a1 + lc, zp - 1, zp + L + lc))
+                    cuts[nl - 1].append(groove)
+                    # its hook at the top, outward: flat below (it holds), sloped above (the front coming
+                    # down pushes the tab in); the window through the wall it catches, its corners rounded
+                    zh1 = zp + L
+                    zh0 = zh1 - min(1.2, L / 3)
+                    if wall in ('top', 'bottom'):
+                        nb = face + out_dir * (half - lc)
+                        no = nb + out_dir * sp['hook']
+                        pts = [App.Vector(a0, nb, zh0), App.Vector(a0, no, zh0), App.Vector(a0, nb, zh1)]
+                        wedge = Part.Face(Part.makePolygon(pts + [pts[0]])).extrude(App.Vector(a1 - a0, 0, 0))
+                        y0_, y1_ = sorted((face - 0.5, face + out_dir * (w + 1)))
+                        win = box(a0 - 0.2, a1 + 0.2, y0_, y1_, zh0 - lc, zh1 + 0.3)
+                        edges = [e_ for e_ in win.Edges if abs(e_.Vertexes[0].Point.y - e_.Vertexes[-1].Point.y) > 1e-6]
+                    else:
+                        nb = face + out_dir * (half - lc)
+                        no = nb + out_dir * sp['hook']
+                        pts = [App.Vector(nb, a0, zh0), App.Vector(no, a0, zh0), App.Vector(nb, a0, zh1)]
+                        wedge = Part.Face(Part.makePolygon(pts + [pts[0]])).extrude(App.Vector(0, a1 - a0, 0))
+                        x0_, x1_ = sorted((face - 0.5, face + out_dir * (w + 1)))
+                        win = box(x0_, x1_, a0 - 0.2, a1 + 0.2, zh0 - lc, zh1 + 0.3)
+                        edges = [e_ for e_ in win.Edges if abs(e_.Vertexes[0].Point.x - e_.Vertexes[-1].Point.x) > 1e-6]
+                    try:
+                        win = win.makeFillet(0.4, edges)
+                    except Exception:
+                        pass
+                    cuts[nl - 1].append(win)
+                    tabs.append(tab.fuse(wedge).removeSplitter())
+                    continue
                 sl = sp['slit']
                 # the slits either side of the tongue, through the wall, from below the plane up L
                 rr = max(sp.get('relief', 1.0), sl) / 2              # each slit ends in a round relief
@@ -786,8 +828,9 @@ def main():
                 else:
                     win = box(win.BoundBox.XMin, win.BoundBox.XMax, a0 - 0.3, a1 + 0.3, win.BoundBox.ZMin, win.BoundBox.ZMax)
                 lips = [(i_, r_.cut(win)) for i_, r_ in lips]
-        snap_report = {'tongues': len(tongues), 'length_mm': round(L, 2), 'deflection_mm': round(defl, 2),
-                       'strain_allowed': round(strain, 4), 'strain_at_root': round(1.5 * w * defl / L ** 2, 4),
+        snap_report = {'style': 'inside' if inside else 'wall', 'tabs': len(tabs),
+                       'tongues': len(tongues), 'length_mm': round(L, 2), 'deflection_mm': round(defl, 2),
+                       'strain_allowed': round(strain, 4), 'strain_at_root': round(1.5 * t_snap * defl / L ** 2, 4),
                        'resin': resin['name'] if resin else None}
     else:
         snap_report = None
@@ -802,6 +845,8 @@ def main():
         pieces[i] = pieces[i].fuse(cup).removeSplitter()
     for wg in tongues:                                     # the hooks: part of the top piece's tongues
         pieces[nl - 1] = pieces[nl - 1].fuse(wg).removeSplitter()
+    for tb in tabs:                                        # the inside snaps: part of the lowest piece
+        pieces[0] = pieces[0].fuse(tb).removeSplitter()
     for pd in cfg.get('pads', []):                         # after the reliefs: they stand in the clearance
         i = names.index(pd['piece'])
         g, hw, at = pd['gap'], pd['width'] / 2, pd['at']
