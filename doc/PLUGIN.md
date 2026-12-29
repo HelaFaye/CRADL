@@ -107,7 +107,9 @@ out-of-memory killer may stop it.
 
 ## Questions to settle
 
-- Which KiCad versions: 10 only, or 9 too (both have the IPC API; 9 lacks what 10 added).
+- KiCad versions: **9 and 10** (decided 29 December 2026). Both have the IPC API; the plugin uses
+  only what KiCad 9 offers, or checks the version and degrades where 10 adds something, and its CI
+  smoke test runs against both. Neither can export over IPC, so `kicad-cli` does all export.
 - A Qt window or a local browser page.
 - Whether the per-part markers stay in the board (footprint fields, rule areas: they travel with
   the board and show in KiCad) or move to the config file (one place, but off the board). The plan
