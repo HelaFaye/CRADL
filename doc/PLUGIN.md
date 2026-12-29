@@ -49,8 +49,7 @@ up, build it, see it, check its strength, make the calibration print, export wha
 
 ## The window
 
-A tool window from a PCB-editor toolbar button (Qt, PySide6, in the plugin's environment; a
-browser page served locally is the alternative if Qt in the managed environment proves awkward).
+A native Qt window (PySide6, in the plugin's environment) from a PCB-editor toolbar button.
 Tabs:
 
 1. **Case.** Pieces and parting planes; walls (wall, back, top) with their budgets; clearances
@@ -85,7 +84,16 @@ case is reviewable and versioned with the board, and the command line reads the 
 
 ## Setup it handles
 
-Finding `freecadcmd` and `kicad-cli`; making the FEM environment (`pip install gmsh scikit-fem
+**FreeCAD: an existing install wherever there is one** (decided 29 December 2026). CRADL needs
+FreeCAD only for its geometry (OpenCASCADE booleans, fillets, STEP), run as `freecadcmd`; the
+plugin never bundles or installs its own if one is there. It looks, in order: the path set in the
+plugin's settings; `freecadcmd` (or `FreeCADCmd`) on the PATH; the usual install places per system
+(Linux packages under `/usr/bin` and `/usr/lib/freecad*/bin`, the AppImage and Flatpak
+(`flatpak run --command=FreeCADCmd org.freecad.FreeCAD`), Snap; macOS `/Applications/FreeCAD.app/
+Contents/Resources/bin`; Windows `Program Files/FreeCAD */bin`, read from the registry where
+recorded); and checks the version it finds (CRADL was made on FreeCAD 26.3; the oldest it works
+with to be established). Only when none is found does it say so, with where to get FreeCAD, and
+offer to use a folder the user points at. Then `kicad-cli` (beside the running KiCad first); making the FEM environment (`pip install gmsh scikit-fem
 meshio scipy numpy pyamg`) on first use, with consent; the scratch and cache folders FreeCAD and
 KiCad need when a home directory is read-only (as on the machine CRADL was made on). Memory: a
 case build wanted about 10 GB free; the window says how much is free before a run, and that an
@@ -110,7 +118,8 @@ out-of-memory killer may stop it.
 - KiCad versions: **9 and 10** (decided 29 December 2026). Both have the IPC API; the plugin uses
   only what KiCad 9 offers, or checks the version and degrades where 10 adds something, and its CI
   smoke test runs against both. Neither can export over IPC, so `kicad-cli` does all export.
-- A Qt window or a local browser page.
+- The window: **a native Qt window** (PySide6, in the plugin's environment; decided 29 December
+  2026).
 - Whether the per-part markers stay in the board (footprint fields, rule areas: they travel with
   the board and show in KiCad) or move to the config file (one place, but off the board). The plan
   keeps them in the board and the case-wide numbers in the config.
