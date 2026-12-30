@@ -172,6 +172,14 @@ try:
           and port_frame_summary.get('points_checked') == 3
           and port_frame_summary.get('axes_checked') == 3,
           str((port_frame_check, port_frame_summary)))
+    fem_port_check = next((item for item in verify.get('checks', [])
+                           if item.get('id') == 'fem_port_provenance'), {})
+    fem_port_summary = verify.get('fem_port_provenance', {})
+    check('build with no FEM loads leaves FEM port provenance explicitly unverified',
+          not os.path.isfile(os.path.join(out, 'strength.json'))
+          and fem_port_check.get('status') == 'unverified'
+          and fem_port_summary.get('status') == 'unverified',
+          str((fem_port_check, fem_port_summary)))
 
     # The verifier must validate its own builder input, not just trust the builder's return code.
     frame_probe = os.path.join(T, 'port-frame-verifier-probe.py')
@@ -236,9 +244,9 @@ bad_strength = copy.deepcopy(strength_good)
 bad_strength['loads'][0]['port_outward_axis_step'] = [0.0, 1.0, 0.0]
 results['fem_axis_mismatch'] = cradl_verify.validate_strength_port_provenance(bad_strength, base)
 results['fem_no_strength'] = cradl_verify.validate_strength_port_provenance(None, base)
-results['fem_legacy_report'] = cradl_verify.validate_strength_port_provenance(strength_good, bad if 'connector_ports' not in bad else {
-    key: value for key, value in base.items() if key != 'connector_ports'
-})
+legacy_strength_report = {key: value for key, value in base.items() if key != 'connector_ports'}
+results['fem_legacy_report'] = cradl_verify.validate_strength_port_provenance(
+    strength_good, legacy_strength_report)
 results['fem_no_port_loads'] = cradl_verify.validate_strength_port_provenance({'loads': []}, base)
 json.dump(results, open(%r, 'w', encoding='utf-8'), indent=2)
 ''' % (ROOT, report_path, frame_probe_json))
