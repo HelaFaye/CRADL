@@ -229,7 +229,80 @@ def synthesize(board, config, auto_features=True):
             'action': action if accept else None,
         })
 
-    # Do not mutate user files; the derived board manifest/config are written under OUTDIR.
+    
+
+def strength_mesh_metrics(report):
+    """Extract per-load stress/deflection values from cradl_strength.py's JSON result."""
+    tables = report.get('resins')
+    if not isinstance(tables, list) or not tables or not isinstance(tables[0], dict):
+        raise ValueError('strength report has no selected-resin result table')
+    rows = tables[0].get('rows')
+    if not isinstance(rows, list) or not rows:
+        raise ValueError('strength report contains no solved load rows')
+    metrics = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError('strength report contains a malformed load row')
+        load = str(row.get('load') or '').strip()
+        governs = str(row.get('governs') or '').strip()
+        if not load:
+            raise ValueError('strength report contains a load row without a name')
+        key = '%s [%s]' % (load, governs) if governs else load
+        stress = row.get('stress_mpa')
+        deflection = row.get('deflection_mm')
+        if (not isinstance(stress, (int, float)) or isinstance(stress, bool) or
+                not isinstance(deflection, (int, float)) or isinstance(deflection, bool)):
+            raise ValueError('load %r is missing finite stress/deflection values' % key)
+        if not all(map(lambda x: __import__('math').isfinite(float(x)), (stress, deflection))):
+            raise ValueError('load %r has non-finite stress/deflection values' % key)
+        metrics[key] = {
+            'stress_mpa': float(stress),
+            'deflection_mm': float(deflection),
+        }
+    return metrics
+
+
+def compare_mesh_metrics(previous, current, tolerance_percent=10.0):
+    """Compare identical load cases on fixed geometry across two mesh resolutions."""
+    import math
+    if not isinstance(previous, dict) or not isinstance(current, dict):
+        raise ValueError('mesh metrics must be dictionaries')
+    if not math.isfinite(float(tolerance_percent)) or tolerance_percent <= 0:
+        raise ValueError('mesh tolerance must be a positive finite percentage')
+    old_keys, new_keys = set(previous), set(current)
+    if old_keys != new_keys:
+        missing = sorted(old_keys - new_keys)
+        added = sorted(new_keys - old_keys)
+        return {
+            'converged': False,
+            'worst_delta_percent': None,
+            'reason': 'the solved load set changed between mesh levels',
+            'missing_loads': missing,
+            'added_loads': added,
+            'by_load': {},
+        }
+    by_load = {}
+    worst = 0.0
+    for key in sorted(old_keys):
+        pair = {}
+        for metric in ('stress_mpa', 'deflection_mm'):
+            old = float(previous[key][metric])
+            new = float(current[key][metric])
+            if not math.isfinite(old) or not math.isfinite(new):
+                raise ValueError('load %r has a non-finite %s result' % (key, metric))
+            delta = abs(new - old) / max(abs(old), abs(new), 1e-9) * 100.0
+            pair[metric] = round(delta, 4)
+            worst = max(worst, delta)
+        by_load[key] = pair
+    return {
+        'converged': worst <= float(tolerance_percent),
+        'worst_delta_percent': round(worst, 4),
+        'tolerance_percent': float(tolerance_percent),
+        'reason': None if worst <= tolerance_percent else 'stress/deflection changed more than the mesh tolerance',
+        'by_load': by_load,
+    }
+
+# Do not mutate user files; the derived board manifest/config are written under OUTDIR.
     return {
         'board': source_board,
         'config': cfg,
