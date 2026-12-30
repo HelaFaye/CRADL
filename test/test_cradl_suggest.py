@@ -34,7 +34,9 @@ def fp(lib, ref, value, x, y, crt, layer='F.Cu', extra=''):
 BOARD = ('(kicad_pcb (version 20240108) (general (thickness 1.6))\n'
          '  (gr_rect (start 0 0) (end 60 40) (stroke (width 0.1)) (layer "Edge.Cuts"))\n'
          # a USB-C whose courtyard pokes 0.5 mm past the right edge
-         + fp('Connector_USB:USB_C_Receptacle_GCT_USB4105', 'J1', 'USB_C', 56, 20, (-4, -4.5, 4.5, 4.5))
+         + fp('Connector_USB:USB_C_Receptacle_GCT_USB4105', 'J1', 'USB_C', 56, 20, (-4, -4.5, 4.5, 4.5),
+               extra='    (property "CRADL_ACCESS_INTENT" "external")\n'
+                     '    (property "CRADL_CABLE_EXIT" "right")\n')
          # a vertical header well inside the board: no opening
          + fp('Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical', 'J2', 'Conn_01x04', 20, 20, (-1.3, -1.3, 1.3, 9))
          # a JST already marked through the bottom wall: covered
@@ -68,6 +70,35 @@ check('suggested: the USB-C opening, two paired flaps and the lone one, the ante
 j1 = by.get('opening:J1', {})
 check('J1: through the right wall, moulded to the USB-C shell',
       j1.get('change') == {'field': {'ref': 'J1', 'name': 'CRADL_OPENING', 'value': 'right shape+0.5'}}, str(j1.get('change')))
+
+# Classification alone must never create an exterior access hole. The access intent and
+# selected side are independent, explicit design inputs.
+unspecified_board_text = BOARD.replace(
+    '    (property "CRADL_ACCESS_INTENT" "external")\\n', '')
+unspecified_result = cs.suggest(ck.read_board_text(unspecified_board_text), {})
+check('connector with unspecified exterior-access intent gets no automatic opening or route',
+      'opening:J1' not in [s['id'] for s in unspecified_result['suggestions']]
+      and not [s for s in unspecified_result['suggestions'] if s.get('ref') == 'J1']
+      and any(c.get('ref') == 'J1' and 'unspecified' in c.get('what', '')
+              for c in unspecified_result['covered']))
+
+internal_board_text = BOARD.replace(
+    '(property "CRADL_ACCESS_INTENT" "external")',
+    '(property "CRADL_ACCESS_INTENT" "internal")')
+internal_result = cs.suggest(ck.read_board_text(internal_board_text), {})
+check('connector explicitly marked internal gets no exterior opening or cable route',
+      not [s for s in internal_result['suggestions'] if s.get('ref') == 'J1'])
+
+wrong_side_text = BOARD.replace(
+    '(property "CRADL_CABLE_EXIT" "right")',
+    '(property "CRADL_CABLE_EXIT" "left")')
+wrong_side_result = cs.suggest(ck.read_board_text(wrong_side_text), {})
+wrong_side = next((s for s in wrong_side_result['suggestions'] if s.get('ref') == 'J1'), {})
+check('nearby right edge does not override a connector explicitly facing left',
+      wrong_side.get('id') == 'cable-route:J1'
+      and wrong_side.get('change', {}).get('cable_route', {}).get('exit_direction') == 'left'
+      and 'opening:J1' not in [s['id'] for s in wrong_side_result['suggestions']],
+      str(wrong_side))
 sw1, sw2, sw3 = (by.get('button:SW%d' % i, {}).get('change', {}).get('config', {}).get('buttons') for i in (1, 2, 3))
 check('SW1 and SW2: on the back, free ends toward each other (not SW5, nearer but on the front)',
       sw1 == {'piece': 'back', 'at': [30, 10], 'free_toward': [38, 10], 'name': 'SW1'} and
@@ -94,8 +125,8 @@ check('every generated suggestion carries a versioned rule decision',
       all(s.get('rule') and s.get('rule_version') == 1 and s.get('confidence') in ('high', 'medium', 'low')
           and s.get('review_required') is True and s.get('evidence') and s.get('review_reason')
           for s in res['suggestions']))
-check('USB-C opening: reference, name and board-edge evidence; still needs mouth/plug review',
-      by['opening:J1'].get('rule') == 'connector.edge_opening.v1'
+check('USB-C mating aperture: explicit exterior intent, selected side and edge evidence; still needs plug review',
+      by['opening:J1'].get('rule') == 'connector.access_path.v1'
       and by['opening:J1'].get('confidence') == 'medium'
       and any('courtyard is' in e for e in by['opening:J1']['evidence'])
       and by['opening:J1']['review_required'])

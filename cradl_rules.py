@@ -89,10 +89,13 @@ RULES = {
         'kind': 'connector_access',
         'intent_values': ('external', 'internal'),
         'access_modes': ('mating_window', 'wall_mating_opening', 'cable_slot'),
+        'direct_mating_edge_reach_mm': 1.0,
         'selection_policy': (
-            'Use a mating-side aperture when the physical mating face and its insertion envelope '
-            'can meet an exterior case face directly. Otherwise route a cable slot to a suitable '
-            'case wall, sized from the selected cable profile plus fit clearance.'
+            'Do not infer exterior access from connector classification. Require explicit external '
+            'intent and a selected mating/cable-exit direction. If that direction is within '
+            'direct_mating_edge_reach_mm of its matching board edge, propose a model-derived wall '
+            'aperture; otherwise route a cable slot to a suitable wall. Cable OD sizes only the '
+            'remote cable passage, never the connector mating aperture.'
         ),
         'cable_route_constraints': (
             'The swept cable envelope must clear all assembled solids, supports, fasteners and '

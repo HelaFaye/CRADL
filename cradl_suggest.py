@@ -7,12 +7,11 @@ words, with the exact change each proposal makes. The KiCad window shows them wi
 
 It reads the board (cradl_kicad.py) and the config, and looks for:
 
-  - connectors reaching the board's edge: an opening candidate in the nearest wall.
-  - connectors explicitly marked CRADL_ACCESS_INTENT=external but recessed from every edge:
-    a cable-route candidate using CRADL_CABLE_PROFILE, CRADL_CABLE_EXIT and optional custom
-    cable diameter/bend-radius/clearance fields. The 2D route is only a candidate; FreeCAD swept
-    solid validation and the case slot cut are still required. CRADL_ACCESS_INTENT=internal
-    explicitly suppresses an exterior route.
+  - connectors explicitly marked CRADL_ACCESS_INTENT=external: when CRADL_CABLE_EXIT selects a
+    side within the direct-aperture edge threshold, an opening candidate is made on that matching
+    wall; otherwise a cable-route candidate uses CRADL_CABLE_PROFILE and the selected exit side.
+    Unspecified/internal connectors get no automatic exterior opening. A recessed route is only a
+    2D candidate until FreeCAD sweeps and verifies the cable solid through the case.
   - push switches (a reference SW, S, K or BTN, or a library naming a switch or button), not side-
     pressed ones: a flap in the case over each, on the switch's side; two within 12 mm get their free
     ends toward each other (their long sides facing, as on gbagate's carrier). The config's buttons.
@@ -54,7 +53,7 @@ SW_WORDS = cradl_rules.COMPILED[BUTTON_RULE]['name_pattern']
 SIDE_PRESSED = cradl_rules.COMPILED[BUTTON_RULE]['side_pressed_pattern']
 RADIO = cradl_rules.COMPILED[RADIO_RULE]['name_pattern']
 DISPLAY = cradl_rules.COMPILED[DISPLAY_RULE]['name_pattern']
-EDGE_REACH = cradl_rules.RULES[CONNECTOR_RULE]['edge_reach_mm']
+EDGE_REACH = cradl_rules.RULES[CONNECTOR_ACCESS_RULE]['direct_mating_edge_reach_mm']
 PAIR = cradl_rules.RULES[BUTTON_RULE]['pair_distance_mm']
 FLAP_DEFAULT_RUN = cradl_rules.RULES[BUTTON_RULE]['lone_run_mm']
 
@@ -135,89 +134,95 @@ def suggest(board, cfg):
             w += ' antenna'
         elif role == 'display':
             w += ' display'
-        # Connector access intent is separate from connector classification. An interior
-        # connector is routed only when the board explicitly marks it for external access.
-        access_intent, access_intent_error = cradl_rules.connector_access_intent(
-            fp.get('fields', {}).get('CRADL_ACCESS_INTENT'))
-        if access_intent_error:
-            covered.append({'kind': 'connector_access', 'ref': ref,
-                            'what': 'unsupported CRADL_ACCESS_INTENT %r; use external or internal'
-                                    % access_intent_error})
-            continue
+        # Connector classification does not imply exterior access. Only an explicit
+        # external-access request creates a mating aperture or cable-egress route.
         connector_candidate = (role == 'connector' or
                                (role == 'auto' and (CONN_REF.match(ref) or CONN_WORDS.search(w))))
-        if connector_candidate and access_intent == 'internal':
-            covered.append({'kind': 'connector_access', 'ref': ref,
-                            'what': 'connector explicitly marked internal; no case exterior access is required'})
-            continue
-        # connectors at an edge
-        if role == 'connector' or (role == 'auto' and (CONN_REF.match(ref) or CONN_WORDS.search(w))):
-            gaps = edge_gaps(box, outline)
-            wall = min(gaps, key=gaps.get)
-            if gaps[wall] <= EDGE_REACH:
-                shaped = bool(SHELLED.search(w))
-                value = wall + (' shape+0.5' if shaped else '')
-                ref_match = bool(CONN_REF.search(ref))
-                name_match = bool(CONN_WORDS.search(w))
-                confidence_key = 'reference_and_name' if ref_match and name_match else 'name_only' if name_match else 'reference_only'
-                confidence = 'high' if explicit_role else cradl_rules.RULES[CONNECTOR_RULE]['confidence'][confidence_key]
-                evidence = []
-                if explicit_role:
-                    evidence.append('CRADL_ROLE explicitly classifies this footprint as a connector')
-                else:
-                    if ref_match:
-                        evidence.append('reference %s matches the connector reference rule' % ref)
-                    if name_match:
-                        evidence.append('library/value/model names match connector terms')
-                evidence.append('courtyard is %.2f mm from the %s board edge' % (gaps[wall], wall))
-                if fp.get('models'):
-                    evidence.append('3D model references exist: %s' % ', '.join(fp['models']))
-                else:
-                    evidence.append('no 3D model reference is recorded for this footprint')
-                suggestion = {'id': 'opening:%s' % ref, 'kind': 'opening', 'ref': ref,
-                              'title': '%s (%s): an opening in the %s wall%s' % (
-                                  ref, fp.get('value') or 'connector', wall, ', moulded to the plug' if shaped else ''),
-                              'why': 'a connector reaching the board\'s %s edge (%.1f mm from it)' % (wall, gaps[wall]),
-                              'change': {'field': {'ref': ref, 'name': 'CRADL_OPENING', 'value': value}},
-                              'box': box, 'side': fp['side']}
-                geometry_confidence = 'medium' if fp.get('models') else 'low'
-                out.append(cradl_rules.annotate(suggestion, CONNECTOR_RULE, confidence, evidence,
-                                                geometry_confidence=geometry_confidence, explicit_role=explicit_role))
+        if connector_candidate:
+            if access_intent == 'internal':
+                covered.append({'kind': 'connector_access', 'ref': ref,
+                                'what': 'connector explicitly marked internal; no case exterior access is required'})
                 continue
-            if access_intent == 'external':
-                fields = fp.get('fields', {})
-                exit_direction = str(fields.get('CRADL_CABLE_EXIT') or '').strip().lower()
-                profile_id = str(fields.get('CRADL_CABLE_PROFILE') or '').strip()
+            if access_intent != 'external':
+                covered.append({'kind': 'connector_access', 'ref': ref,
+                                'what': 'exterior access is unspecified; no opening or cable route is inferred. Set CRADL_ACCESS_INTENT=external to expose it.'})
+                continue
+
+            fields = fp.get('fields', {})
+            exit_direction = str(fields.get('CRADL_CABLE_EXIT') or '').strip().lower()
+            profile_id = str(fields.get('CRADL_CABLE_PROFILE') or '').strip()
+            ref_match = bool(CONN_REF.search(ref))
+            name_match = bool(CONN_WORDS.search(w))
+            confidence_key = 'reference_and_name' if ref_match and name_match else 'name_only' if name_match else 'reference_only'
+            class_confidence = ('high' if explicit_role else
+                                cradl_rules.RULES[CONNECTOR_RULE]['confidence'][confidence_key])
+            gaps = edge_gaps(box, outline)
+
+            # A selected mating/cable-exit side near its matching board edge gets a direct
+            # aperture candidate. Cable OD is never used to size the connector/plug opening.
+            if exit_direction in cradl_access.DIRECTIONS and gaps[exit_direction] <= EDGE_REACH:
+                shaped = bool(fp.get('models') and SHELLED.search(w))
+                value = exit_direction + (' shape+0.5' if shaped else '')
                 evidence = [
                     'CRADL_ACCESS_INTENT explicitly requests exterior access.',
-                    'Connector is not within %.1f mm of a board edge; direct wall mating access is not assumed.'
-                    % EDGE_REACH,
-                    'Cable exit direction: %s.' % (exit_direction or 'not supplied'),
-                    'Cable profile: %s.' % (profile_id or 'not supplied'),
+                    'CRADL_CABLE_EXIT selects the %s mating side.' % exit_direction,
+                    'The footprint courtyard is %.2f mm from the selected %s board edge (direct-aperture candidate threshold %.2f mm).'
+                    % (gaps[exit_direction], exit_direction, EDGE_REACH),
                 ]
                 if fp.get('models'):
-                    evidence.append('3D model references exist: %s' % ', '.join(fp['models']))
+                    evidence.append('Aperture geometry will be derived from the referenced connector STEP model; physical mating-face orientation and plug insertion clearance remain verification gates.')
                 else:
-                    evidence.append('No connector STEP model reference is recorded.')
+                    evidence.append('No connector STEP model is recorded; physical aperture geometry is unresolved.')
                 suggestion = {
-                    'id': 'cable-route:%s' % ref,
-                    'kind': 'cable_route',
+                    'id': 'opening:%s' % ref,
+                    'kind': 'opening',
                     'ref': ref,
-                    'title': '%s (%s): route an exterior cable passage' % (ref, fp.get('value') or 'connector'),
-                    'why': 'the connector is explicitly intended for external access but is not adjacent to a case wall',
-                    'change': {'cable_route': {
-                        'ref': ref, 'exit_direction': exit_direction, 'profile_id': profile_id,
-                        'custom_diameter_mm': fields.get('CRADL_CABLE_DIAMETER'),
-                        'custom_bend_radius_mm': fields.get('CRADL_CABLE_BEND_RADIUS'),
-                        'radial_clearance_mm': fields.get('CRADL_CABLE_CLEARANCE'),
-                    }},
+                    'title': '%s (%s): an externally accessible mating aperture through the %s case wall'
+                            % (ref, fp.get('value') or 'connector', exit_direction),
+                    'why': 'exterior access is requested and the selected mating side is near its matching case wall',
+                    'change': {'field': {'ref': ref, 'name': 'CRADL_OPENING', 'value': value}},
                     'box': box, 'side': fp['side'],
                 }
                 out.append(cradl_rules.annotate(
-                    suggestion, CONNECTOR_ACCESS_RULE,
-                    'high' if explicit_role else 'medium', evidence,
-                    geometry_confidence='low', explicit_role=explicit_role))
+                    suggestion, CONNECTOR_ACCESS_RULE, class_confidence, evidence,
+                    geometry_confidence='medium' if fp.get('models') else 'low',
+                    explicit_role=explicit_role))
                 continue
+
+            evidence = [
+                'CRADL_ACCESS_INTENT explicitly requests exterior access.',
+                'A direct mating aperture is not selected because the chosen side is not within %.2f mm of its matching board edge.'
+                % EDGE_REACH,
+                'Mating/cable exit direction: %s.' % (exit_direction or 'not supplied'),
+                'Cable profile: %s.' % (profile_id or 'not supplied'),
+            ]
+            if exit_direction in cradl_access.DIRECTIONS:
+                evidence.append('The selected %s side is %.2f mm from its board edge.'
+                                % (exit_direction, gaps[exit_direction]))
+            else:
+                evidence.append('A valid CRADL_CABLE_EXIT direction is required before route planning.')
+            if fp.get('models'):
+                evidence.append('Connector STEP model references: %s.' % ', '.join(fp['models']))
+            else:
+                evidence.append('No connector STEP model reference is recorded.')
+            suggestion = {
+                'id': 'cable-route:%s' % ref,
+                'kind': 'cable_route',
+                'ref': ref,
+                'title': '%s (%s): route an exterior cable passage' % (ref, fp.get('value') or 'connector'),
+                'why': 'the selected mating side is recessed from its corresponding case wall',
+                'change': {'cable_route': {
+                    'ref': ref, 'exit_direction': exit_direction, 'profile_id': profile_id,
+                    'custom_diameter_mm': fields.get('CRADL_CABLE_DIAMETER'),
+                    'custom_bend_radius_mm': fields.get('CRADL_CABLE_BEND_RADIUS'),
+                    'radial_clearance_mm': fields.get('CRADL_CABLE_CLEARANCE'),
+                }},
+                'box': box, 'side': fp['side'],
+            }
+            out.append(cradl_rules.annotate(
+                suggestion, CONNECTOR_ACCESS_RULE, class_confidence, evidence,
+                geometry_confidence='low', explicit_role=explicit_role))
+            continue
         # push switches
         if role == 'button' or (role == 'auto' and (SW_REF.match(ref) or SW_WORDS.search(w)) and not SIDE_PRESSED.search(w)):
             near = [i for i, b in enumerate(cfg.get('buttons', [])) if inside(b['at'], box, 1.0)]

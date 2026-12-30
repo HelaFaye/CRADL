@@ -10,7 +10,9 @@ def fp(lib, ref, value, x, y, crt, layer='F.Cu', extra=''):
 
 BOARD = ('(kicad_pcb (version 20240108) (general (thickness 1.6))\n'
          '  (gr_rect (start 0 0) (end 60 40) (stroke (width 0.1)) (layer "Edge.Cuts"))\n'
-         + fp('Connector_USB:USB_C_Receptacle', 'J1', 'USB_C', 56, 20, (-4, -4.5, 4.5, 4.5))
+         + fp('Connector_USB:USB_C_Receptacle', 'J1', 'USB_C', 56, 20, (-4, -4.5, 4.5, 4.5),
+              extra='    (property "CRADL_ACCESS_INTENT" "external")\n'
+                    '    (property "CRADL_CABLE_EXIT" "right")\n')
          + fp('Connector_JST:JST_PH_B2B-PH-K_1x02', 'J3', 'BAT', 10, 37, (-2, -2, 4, 2.5),
               extra='    (property "CRADL_OPENING" "bottom 6x3")\n')
          + fp('Button_Switch_SMD:SW_Push_6x6mm', 'SW1', 'RESET', 30, 10, (-3, -3, 3, 3), 'B.Cu')

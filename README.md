@@ -178,8 +178,13 @@ are hidden.
 
 ### Connector mating access and cable egress
 
-Connector classification is not the same as an instruction to expose a connector. An externally
-accessible connector must be routed to the case exterior in one of two ways:
+Connector classification is not an instruction to expose a connector. An automatic exterior opening
+or cable route is proposed only when `CRADL_ACCESS_INTENT=external`; `internal` and an unset intent
+produce no automatic exterior cut. The selected `CRADL_CABLE_EXIT` direction determines which wall
+is eligible—CRADL never substitutes the nearest wall for the requested mating side. The current
+direct-aperture candidate threshold is 1.0 mm from the matching board edge, measured from the
+footprint courtyard; this is only a routing heuristic, not proof that the physical mating face reaches
+the case wall. An externally accessible connector is then handled in one of two ways:
 
 - If its actual mating face and plug-insertion envelope can meet an exterior face directly, create a
   local mating-side aperture whose boundary follows the resolved interface geometry.
@@ -211,8 +216,10 @@ Connector routing metadata is recorded on each footprint with these fields:
 These are independent of `CRADL_ACCESS`, which continues to mean jumper or service access holes.
 
 **Implementation status:** the KiCad editor captures these fields; the parser preserves
-them; and `cradl_access.py` produces a review-only 2D route candidate, displayed on the KiCad plan
-layer as UNVERIFIED. On build, FreeCAD resolves the connector's directional planar face from its
+them. Suggestions require explicit external intent and a selected exit side; a near-wall side gets a
+model-derived mating-opening candidate, while a recessed side gets a review-only 2D cable-route
+candidate displayed on the KiCad plan layer as UNVERIFIED. On build, FreeCAD resolves the connector's
+directional planar face from its
 actual STEP solid and replans from the measured face center and Z height. It then creates a solid,
 bend-radius-aware cable envelope, checks it against the other assembly solids, PCB, ribs, contact
 stops, button flaps, fasteners and snap features, and cuts it through the affected conformal case

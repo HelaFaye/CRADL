@@ -37,8 +37,10 @@ and iterate or ask for the missing information rather than silently invent it.
 - `cradl_rules.py` now provides a versioned v1 registry for connector, button, radio/antenna and
   display interpretation, with explicit `CRADL_ROLE` values (`connector`, `button`, `radio`,
   `display`, `ignore`; empty means automatic). Unknown role values block inference for that part.
-- `cradl_suggest.py` proposes connector openings, recessed-connector cable routes, button flaps,
-  antenna pockets and display windows with rule IDs, evidence, classification confidence, geometry
+- `cradl_suggest.py` proposes connector mating apertures only for explicit exterior-access intent and
+  the selected side near its matching board edge; recessed external connectors get cable-route
+  candidates. Unspecified/internal connectors receive no automatic exterior cut. Other proposals
+  include button flaps, antenna pockets and display windows with rule IDs, evidence, classification
   confidence, and review reasons. The Selected part panel captures connector exterior-access intent,
   cable profile, cable-exit direction and optional custom cable dimensions. Bulk acceptance is
   restricted to suggestions that do not require review; all current heuristics still require review.
@@ -68,8 +70,10 @@ and iterate or ask for the missing information rather than silently invent it.
 
 These are important building blocks, but they do not yet constitute a complete rule-driven design
 system. Interior cable egress now has a physical STEP-face-to-swept-gauge path and final case-piece
-clearance verification. Near-wall mating-side windows are not yet inferred automatically, and a
-clear cable tunnel is not by itself proof of adequate local wall thickness, strain relief, FEM strength
+clearance verification. Direct mating-aperture candidates now require explicit external intent and a
+selected side that matches a board edge; the actual mating-face normal, plug insertion envelope and
+clearance gauge are not yet verified. A clear cable tunnel is not by itself proof of adequate local
+wall thickness, strain relief, FEM strength
 or print readiness. The initial registry still centralizes only a small part of the mechanical and
 manufacturing rules. Some features intentionally start from courtyards and need measurements or
 trimming; load cases are entered by the designer; the build does not yet guarantee that every
@@ -222,7 +226,8 @@ high-confidence classification remains separate from confidence in resulting geo
 - [x] Convert the route into a 3D circular cable-envelope sweep with the selected minimum bend radius; exact-check the envelope against all other STEP component solids and the PCB.
 - [x] Protect ribs, contact stops, button flaps, locating/fastening pins, lips and snap features from cable cuts; reject structural-feature collisions.
 - [x] Cut the swept cable passage through all intersected conformal case piece(s), export a gauge STEP, and reimport it to verify clearance against every final case STEP piece.
-- [ ] Derive mating-side windows from the physical connector interface and plug insertion envelope when a connector mating face is near an exterior case face. Do not use cable OD as a substitute for plug/mating-envelope dimensions.
+- [x] Require explicit `CRADL_ACCESS_INTENT=external` and a selected `CRADL_CABLE_EXIT` side before proposing any automatic connector exterior access; select a direct wall-aperture candidate only when that side is within the versioned edge-reach threshold, otherwise propose a cable route. Unspecified/internal connectors receive no automatic cut.
+- [ ] Verify direct mating-aperture orientation from the actual STEP mating-face normal and generate a plug-insertion gauge/envelope; do not treat courtyard proximity or cable OD as proof of mating clearance.
 - [ ] Extend passage verification with local wall-thickness, edge-distance and stress-concentration checks, then include cable/plug insertion and strain-relief load cases in FEM.
 - [ ] Validate curved 3D routes and cable bend transitions on a representative obstructed-assembly regression; the current physical integration case verifies a straight route.
 - [ ] Extract contact stops/ribs and contact pads from actual module-PCB geometry, with geometric checks against component keep-outs and service openings.
