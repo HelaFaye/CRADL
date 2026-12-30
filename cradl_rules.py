@@ -12,6 +12,23 @@ import re
 
 RULE_VERSION = 1
 
+# Build defaults added only when the user's explicit assembly choice requires them. These are
+# versioned engineering starting points derived from the GBAGate touch-carrier iterations, not
+# universal values for every resin, printer, enclosure or load case.
+DESIGN_DEFAULTS = {
+    'snap_lip.v1': {
+        'id': 'fastening.snap_lip.v1',
+        'lip': {'height': 1.5, 'clear': 0.1, 'radius': 0.6, 'thickness': 0.6},
+        'snap': {'style': 'inside'},
+        'provenance': (
+            'GBAGate touch-carrier case configuration and 24–29 December 2026 rebuild record; '
+            'inside tabs preserve the outer wall better than wall-slit tongues. The lip dimensions '
+            'are provisional until this case is checked for its actual resin, loads and stack-up.'
+        ),
+        'review_required': True,
+    },
+}
+
 # CRADL_ROLE is an optional per-footprint classification override. "auto" is represented
 # by an empty field; "ignore" explicitly excludes the footprint from automatic suggestions.
 ROLE_TO_RULE = {
