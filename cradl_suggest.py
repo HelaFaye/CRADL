@@ -7,10 +7,12 @@ words, with the exact change each proposal makes. The KiCad window shows them wi
 
 It reads the board (cradl_kicad.py) and the config, and looks for:
 
-  - connectors reaching the board's edge (a reference J, P, CN, X or USB, or a library or value naming
-    a connector: USB, JST, a jack, a header...), the courtyard within 1 mm of an edge or past it: an
-    opening in the wall it reaches; moulded to the part (`shape+0.5`) for a plug with a shell (USB,
-    HDMI, a jack, RJ45), else the part grown by the config's plug margin. Field CRADL_OPENING.
+  - connectors reaching the board's edge: an opening candidate in the nearest wall.
+  - connectors explicitly marked CRADL_ACCESS_INTENT=external but recessed from every edge:
+    a cable-route candidate using CRADL_CABLE_PROFILE, CRADL_CABLE_EXIT and optional custom
+    cable diameter/bend-radius/clearance fields. The 2D route is only a candidate; FreeCAD swept
+    solid validation and the case slot cut are still required. CRADL_ACCESS_INTENT=internal
+    explicitly suppresses an exterior route.
   - push switches (a reference SW, S, K or BTN, or a library naming a switch or button), not side-
     pressed ones: a flap in the case over each, on the switch's side; two within 12 mm get their free
     ends toward each other (their long sides facing, as on gbagate's carrier). The config's buttons.
