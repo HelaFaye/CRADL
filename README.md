@@ -6,6 +6,7 @@ conformally round everything that stands off it, and its walls are as thick as i
 the loads it meets, with ribs where there is no room.
 
     cradl build BOARD.kicad_pcb CRADL.json OUTDIR      # the case: OUTDIR/back.step, front.step
+    cradl verify OUTDIR [CRADL.json]                    # inspect the exported STEP case: OUTDIR/verify.json
     cradl strength CRADL.json OUTDIR [--all] [--apply] [--fine 0.6]   # its walls, from its resin
     cradl calibrate make|measure ...                   # the shrinkage calibration print
     cradl render BOARD.kicad_pcb OUTDIR OUT.png --view front|back|exploded   # the case on the board
@@ -186,6 +187,20 @@ The report deliberately does not claim that a successful CAD export makes a case
 Model paths still need resolving through KiCad, the built STEP parts need geometric checks, the
 load cases need FEM results, and dimensional fit needs measurements from the intended print
 process. The assessment is a conservative input gate, not a replacement for those checks.
+
+### Verify after building
+
+After `cradl build`, run `cradl verify OUTDIR [CRADL.json]`. CRADL re-imports every case STEP
+piece through FreeCAD and compares solid validity, dimensions and volume against the builder
+report. It also checks that requested connector openings have built spans, reports peg/component
+interferences, checks the recorded snap/button strain limits, and identifies blocked service access
+or bounding-box recess approximations. The complete result is saved as `OUTDIR/verify.json`.
+
+A missing, invalid or inconsistent STEP piece, a requested connector opening that was not built,
+a peg clash, or a flexure over its recorded strain limit is a hard verification failure. Known
+approximations and blocked service access remain explicit review items. The verifier does not claim
+print readiness: minimum local wall thickness, assembly/contact paths, FEM strength, measured
+printer/resin calibration, and thermal/RF behaviour remain separate checks.
 
 ### Running it
 
