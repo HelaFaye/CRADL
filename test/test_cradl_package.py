@@ -114,8 +114,10 @@ with tempfile.TemporaryDirectory() as d:
           valid_assessment, assessment.stdout[-500:] + assessment.stderr[-500:])
     auto_help = subprocess.run([sys.executable, os.path.join(inst, 'cradl'), 'auto', '--help'],
                                capture_output=True, text=True, cwd=d)
-    check('installed: cradl auto exposes bounded strength sizing and evidence-gated options',
+    check('installed: cradl auto exposes bounded strength sizing, mesh convergence and evidence-gated options',
           auto_help.returncode == 0 and '--max-strength-iterations' in auto_help.stdout
+          and '--max-mesh-levels' in auto_help.stdout
+          and '--mesh-tolerance-percent' in auto_help.stdout
           and '--no-auto-features' in auto_help.stdout and '--fine' in auto_help.stdout,
-          auto_help.stdout[-500:] + auto_help.stderr[-500:])
+          auto_help.stdout[-700:] + auto_help.stderr[-700:])
 sys.exit(1 if fails else 0)
