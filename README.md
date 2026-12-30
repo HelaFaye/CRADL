@@ -393,7 +393,10 @@ there is no room for that, a rib in its place.
   (z=0 at the board's front face); when the location is `port J10` or `port J11`, unset Z uses the
   measured STEP port height, otherwise it uses the piece's mid-height. `port REF` is available after
   the case build in the Loads tab and targets the actual resolved cable exit or mating face. Each
-  governs one wall parameter (`back_wall`, `top_wall`, `wall`). The touch carrier's: a thumb (20 N)
+  governs one wall parameter (`back_wall`, `top_wall`, `wall`). `strength.json` retains the target `port REF`,
+  its measured CAD XYZ point, the resolved patch height and force direction, separately from the peak-stress
+  location. Connector forces are not inferred: enter and validate insertion, withdrawal or cable-pull
+  magnitudes from the actual application. The touch carrier's: a thumb (20 N)
   on the back over the antenna's air pocket and over the Supermini, a finger (20 N) on the front's
   frame either side of the screen, a grip (30 N) squeezing the front's long side.
 - **Solved** by finite elements (gmsh's mesh of each piece's STEP, quadratic tetrahedra in

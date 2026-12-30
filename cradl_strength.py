@@ -123,6 +123,19 @@ def load_port_cad(at, report):
     return [float(point[0]), float(point[1]), float(point[2])]
 
 
+def load_target_provenance(load, report):
+    """Return the configured load target and measured physical port point, if any."""
+    target = load.get('at')
+    if isinstance(target, dict) and 'port' in target:
+        port = load_port_cad(target, report)
+        return {
+            'at': dict(target),
+            'port_ref': str(target['port']),
+            'port_point_cad_mm': [round(float(v), 4) for v in port],
+        }
+    return {'at': target, 'port_ref': None, 'port_point_cad_mm': None}
+
+
 def load_at_xy(at, spec, report):
     """Resolve load X/Y to the exported case frame: X, -board-Y."""
     if isinstance(at, list) and len(at) == 2:
@@ -571,7 +584,8 @@ def main(argv):
             defl1 = np.abs(ux[AXES[ld['push'][1]], nodes]).max() * E   # as at E = 1
             k = int(np.argmax(np.where(away, vm, 0)))
             res = {'load': ld['name'], 'piece': piece, 'governs': ld['governs'], 't0_mm': cfg[ld['governs']],
-                   'push': ld['push'], 'at_board': [round(float(pt_b[0]), 2), round(float(-pt_b[1]), 2)],
+                   'push': ld['push'], **load_target_provenance(ld, report),
+                   'at_board': [round(float(pt_b[0]), 2), round(float(-pt_b[1]), 2)],
                    'patch_z_mm': round(float(pt_b[2]), 3) if pt_b[2] is not None else None,
                    'z_mm': [round(float(zlo), 2), round(float(zhi), 2)], 'radius': ld.get('radius', 4.0),
                    'rib_along': ld.get('rib_along'),

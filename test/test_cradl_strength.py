@@ -87,6 +87,10 @@ check('mating port target uses measured STEP mating-face X/Y',
       cs.load_at_xy({'port': 'J11'}, port_spec, port_report) == [57.1, -9.5])
 check('direct mating face remains loadable when no plug insertion gauge was supplied',
       cs.load_port_cad({'port': 'J12'}, port_report) == [30.0, -4.0, 1.5])
+port_provenance = cs.load_target_provenance({'at': {'port': 'J10'}}, port_report)
+check('FEM load provenance retains the connector reference and exact measured CAD XYZ',
+      port_provenance == {'at': {'port': 'J10'}, 'port_ref': 'J10',
+                          'port_point_cad_mm': [23.4, -10.25, 6.7]})
 check('resolved cable port automatically supplies the FE patch Z if no override is given',
       cs.load_patch_z({}, -2.0, 12.0, 0, port_z=6.7) == 6.7)
 check('an explicit load Z overrides the resolved port Z',
