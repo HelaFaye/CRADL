@@ -196,9 +196,11 @@ resulting geometry.
 - [x] Generate the calibration coupon and measurement template as part of every uncalibrated
   automatic build; after a complete measured X/Y/Z scale is applied, automatically export scaled
   STL and STEP print files.
-- [ ] Add adaptive FEM mesh-convergence runs and stop/rib/contact-stop extraction from actual module
-  PCB geometry; current build-loop convergence means the applied wall/rib config stopped changing,
-  not that local stress peaks have converged with mesh refinement.
+- [x] Add a bounded post-sizing FEM mesh-convergence stage on the final fixed geometry. It
+  compares per-load stress and deflection across successively finer global/local meshes and
+  refuses to claim strength convergence when changes exceed the configured tolerance.
+- [ ] Extract contact stops/ribs and contact pads from actual module-PCB geometry, with geometric
+  checks against component keep-outs and service openings.
 - [ ] Extend the geometry verifier with local wall-thickness and assembly/contact-path analysis.
 - [ ] Expand the regression corpus with a copy of the GBAGate touch-carrier board/config and assert
   feature decisions, wall/rib fixed-point results and model-resolution outcomes against it.
