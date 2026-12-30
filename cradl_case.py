@@ -306,8 +306,10 @@ def main():
              and [p for p in o.InList if p.TypeId == 'App::Part']
              and not [q for p in o.InList if p.TypeId == 'App::Part' for q in p.InList if q.TypeId == 'App::Part']]
     def outline_sized(s):
+        # the outline has half the Edge.Cuts line's width round it (as KiCad's own bounding box does), the
+        # body none: a 0.1 mm line makes them differ by 0.1, a 0.5 mm line by 0.5
         b = s.BoundBox
-        return abs(b.XLength - (ox1 - ox0)) < 0.1 and abs(b.YLength - (oy1 - oy0)) < 0.1 and 0.5 * t < b.ZLength < 1.1 * t
+        return abs(b.XLength - (ox1 - ox0)) < 0.6 and abs(b.YLength - (oy1 - oy0)) < 0.6 and 0.5 * t < b.ZLength < 1.1 * t
     bodies = ([p for p in feats if p[0].endswith('_PCB') and outline_sized(p[1])]
               or [p for p in feats + parts if outline_sized(p[1]) and p[0] not in models])
     if not bodies:
@@ -1033,4 +1035,9 @@ def main():
              len(spec['windows']), len(spec['openings']), len(spec['holes'])))
 
 
-main()
+try:
+    main()
+except SystemExit as ex:                                   # FreeCAD does not show why a script stopped: say it
+    if ex.code not in (None, 0):
+        print(ex.code if isinstance(ex.code, str) else 'cradl_case.py: stopped (%s)' % ex.code, flush=True)
+    raise
