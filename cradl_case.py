@@ -349,7 +349,7 @@ def connector_exit_face(candidates, direction):
     faces.sort(key=lambda item: item[0], reverse=True)
     largest = faces[0]
     if len(faces) > 1 and abs(largest[0] - faces[1][0]) < max(0.01, largest[0] * 0.01):
-        separation = largest[2].distanceToPoint(faces[1][2])
+        separation = (largest[2] - faces[1][2]).Length
         if separation > 0.2:
             raise ValueError('connector model has multiple competing %s cable faces' % direction)
     return largest[2], axis, largest[1]
