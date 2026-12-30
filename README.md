@@ -213,8 +213,9 @@ These are independent of `CRADL_ACCESS`, which continues to mean jumper or servi
 **Implementation status:** the KiCad editor captures these fields; the board parser preserves them;
 and `cradl_access.py` produces a review-only 2D route candidate. It prefers a straight path and can
 search orthogonal detours around conservative footprint/keep-out boxes while respecting minimum
-bend-radius spacing. This is not the finished cable router: it does not resolve the actual STEP
-cable-exit face, create a 3D swept cable solid, cut the slot into the conformal skins, or prove
+bend-radius spacing. The proposed 2D centerline is drawn on the KiCad preview layer with an
+explicit UNVERIFIED label. This is not the finished cable router: it does not resolve the actual
+STEP cable-exit face, create a 3D swept cable solid, cut the slot into the conformal skins, or prove
 collision-free passage. Consequently, `cradl build` deliberately blocks when an exterior cable route
 is requested, rather than generate a case with the requested opening missing.
 
