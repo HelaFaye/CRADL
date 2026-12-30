@@ -248,8 +248,9 @@ def read_board_text(text, path='(board)'):
                                   'models': models, 'tolerance': parse_tolerance(tol_text) if tol_text else None,
                                   'lib': lib, 'value': field(fp, 'Value') or '',
                                   'angle': at[2] if len(at) > 2 else 0.0, 'keepouts': keepouts,
-                                  'fields': {k: field(fp, k) for k in ('CRADL_OPENING', 'CRADL_TOLERANCE', 'CRADL_ACCESS')
+                                  'fields': {k: field(fp, k) for k in ('CRADL_OPENING', 'CRADL_TOLERANCE', 'CRADL_ACCESS', 'CRADL_ROLE')
                                              if field(fp, k)},
+                                  'role': field(fp, 'CRADL_ROLE') or '',
                                   'jumper': bool(JUMPER_REF.match(ref) or JUMPER_WORDS.search(lib + ' ' + (field(fp, 'Value') or ''))),
                                   'access': parse_access(field(fp, 'CRADL_ACCESS'))})
         drilled = []
