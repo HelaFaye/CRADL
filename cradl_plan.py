@@ -96,6 +96,32 @@ def plan(board, cfg, report=None):
     ox0, oy0, ox1, oy1 = board['board']['outline']
     g = s['edge_clear'] + s['wall']
     shapes = [{'kind': 'case', 'label': 'case outline', 'polygon': rect(ox0 - g, oy0 - g, ox1 + g, oy1 + g)}]
+
+    # The preview may be called on the source board (before auto.json exists) or on the
+    # derived board manifest written by cradl build. In either case, show only the 2D
+    # cable centerline and label it explicitly as unverified.
+    cable_routes = list(board.get('cable_routes', []))
+    if not cable_routes:
+        try:
+            import cradl_auto
+            synthesized = cradl_auto.synthesize(board, cfg)
+            cable_routes = synthesized.get('board', {}).get('cable_routes', [])
+        except (KeyError, TypeError, ValueError):
+            cable_routes = []
+    for route in cable_routes:
+        points = route.get('points', [])
+        if len(points) < 2:
+            continue
+        shapes.append({
+            'kind': 'cable_route',
+            'label': '%s cable route candidate (%s mm OD) - UNVERIFIED'
+                     % (route.get('ref', 'connector'), route.get('cable_diameter_mm', '?')),
+            'polyline': [list(p) for p in points],
+            'side': route.get('side'),
+            'review_required': True,
+            'route_kind': route.get('route_kind'),
+            'wall': route.get('wall'),
+        })
     for o in board.get('openings', []):
         cx0, cy0, cx1, cy1 = o['courtyard']
         m = s['plug_margin'] if not o.get('shape') else (o['shape'] if o['shape'] > 0 else s.get('shape_margin', 0.5))
