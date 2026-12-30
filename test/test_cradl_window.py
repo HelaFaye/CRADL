@@ -132,8 +132,8 @@ try:
     check('external connector access writes explicit cable intent, custom envelope and exit direction',
           k.calls == [
               ('set_field', 'J1', 'CRADL_ACCESS_INTENT', 'external'),
-              ('set_field', 'J1', 'CRADL_CABLE_PROFILE', 'custom'),
               ('set_field', 'J1', 'CRADL_CABLE_EXIT', 'right'),
+              ('set_field', 'J1', 'CRADL_CABLE_PROFILE', 'custom'),
               ('set_field', 'J1', 'CRADL_CABLE_DIAMETER', '3.2'),
               ('set_field', 'J1', 'CRADL_CABLE_BEND_RADIUS', '12.0'),
               ('set_field', 'J1', 'CRADL_CABLE_CLEARANCE', '0.0'),
