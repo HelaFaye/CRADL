@@ -208,7 +208,12 @@ unverified.
 
 The output workspace includes `board.source.json`, derived `board.json`, `CRADL.resolved.json`,
 `synthesis.json`, `assessment.json`, each FEM iteration report, the normal builder report,
-`verify.json`, and the top-level `auto.json` decision/handoff record. Use `--no-auto-features`
+`verify.json`, and the top-level `auto.json` decision/handoff record. When no complete measured
+calibration is present, it also generates `calibration/calibration.step`, `calibration.stl` and
+`calibration.json` automatically. After the user fills in measured dimensions and applies the
+calculated X/Y/Z scale, the next build automatically exports scaled `print/*_print.stl` and
+`*_print.step` files. It never applies an unmeasured scale or labels the coupon as measured.
+Use `--no-auto-features`
 to build explicit markers/config only, `--max-strength-iterations N` to change the iteration
 bound, `--size MM` and `--fine MM` to select FEM mesh sizes, and `--render` to create an exploded
 preview. `cradl build --manual` preserves the previous one-pass build path.
