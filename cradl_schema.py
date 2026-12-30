@@ -234,7 +234,7 @@ def show(kind, value):
 def check(cfg):
     """problems with a config: unknown top-level keys, values of the wrong kind"""
     known = {p.split('.')[0] for _, p, *_ in fields()} | set(TABLES) | {
-        'material', 'split', 'tolerance', 'poisson', 'refine_band', 'preview_layer', 'rib'}
+        'material', 'split', 'tolerance', 'poisson', 'refine_band', 'preview_layer', 'rib', 'calibration'}
     out = []
     for k in cfg:
         if not k.startswith('_') and k not in known:
