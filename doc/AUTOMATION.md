@@ -20,13 +20,17 @@ and iterate or ask for the missing information rather than silently invent it.
 
 - Working branch: `automation`
 - Base: `main` at `ad91e571da774383cd6c80713e2676a5aaf06f78`
-- Root or nested `AGENTS.md`: none in the starting tree.
+- Current pre-fix head: `5600368016c2cf9f084ec9236e3e990f0a505812`
+- Root or nested `AGENTS.md`: none in the branch tree.
 - Relevant documents reviewed: `README.md`, `doc/PLUGIN.md`, `.github/workflows/ci.yml`.
-- CI baseline at the starting commit: run #11 passed the hosted tests/package job and live KiCad 9
-  and 10 jobs.
-- The branch's additional FreeCAD 26.3 + KiCad 10 real-build integration job has passed
-  `test/test_cradl_case_access.py` on run #16. KiCad 9 and 10 live-plugin jobs also passed on that
-  run; the hosted tests/mutation/package job was still running at the last check.
+- Latest exact-head CI before this mutation-spec repair: run #240. The real FreeCAD 26.3 build and
+  live KiCad 9/10 jobs passed; hosted tests failed only in `test/mutants/cradl_suggest.json`,
+  where three mutation snippets no longer matched the current `cradl_suggest.py` source.
+  The unmutated suggestion tests passed and 18/21 mutations were caught; the remaining three were
+  reported as specification errors, not source failures.
+- This repair updates those three definitions to the current direct-edge threshold, moulded
+  aperture suffix, and side-pressed-switch guard. Keep the mutation gate strict; the new
+  exact-head run is the acceptance check for the repair.
 - CI changes already on this branch are supporting infrastructure, not the definition of this work.
 
 ## What CRADL already does

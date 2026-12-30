@@ -4,20 +4,20 @@
   {
    "name": "edge reach ignored: connectors anywhere get openings",
    "file": "cradl_suggest.py",
-   "old": "            if gaps[wall] <= EDGE_REACH:",
-   "new": "            if True:"
+   "old": "            if exit_direction in cradl_access.DIRECTIONS and gaps[exit_direction] <= EDGE_REACH:",
+   "new": "            if exit_direction in cradl_access.DIRECTIONS:"
   },
   {
    "name": "shells not moulded",
    "file": "cradl_suggest.py",
-   "old": "                value = wall + (' shape+0.5' if shaped else '')",
-   "new": "                value = wall"
+   "old": "                value = exit_direction + (' shape+0.5' if shaped else '')",
+   "new": "                value = exit_direction"
   },
   {
    "name": "side-pressed switches given flaps",
    "file": "cradl_suggest.py",
-   "old": "and not SIDE_PRESSED.search(w):",
-   "new": ":"
+   "old": " and not SIDE_PRESSED.search(w)",
+   "new": ""
   },
   {
    "name": "pairs ignore the side",
