@@ -100,4 +100,50 @@ check('explicit wall-slit snap style is retained but flagged for strength review
           for d in ca.synthesize(board, {'fasten': 'snap', 'lip': {'height': 1.5},
                                         'snap': {'style': 'wall'}}, auto_features=False)['decisions']))
 
+# FEM mesh convergence must compare the same application loads on unchanged geometry.
+coarse = {
+    'resins': [{
+        'rows': [
+            {'load': 'thumb front', 'governs': 'front', 'stress_mpa': 12.0, 'deflection_mm': 0.18},
+            {'load': 'grip wall', 'governs': 'wall', 'stress_mpa': 18.0, 'deflection_mm': 0.24},
+        ]
+    }]
+}
+fine = {
+    'resins': [{
+        'rows': [
+            {'load': 'thumb front', 'governs': 'front', 'stress_mpa': 12.6, 'deflection_mm': 0.184},
+            {'load': 'grip wall', 'governs': 'wall', 'stress_mpa': 18.7, 'deflection_mm': 0.246},
+        ]
+    }]
+}
+coarse_metrics = ca.strength_mesh_metrics(coarse)
+fine_metrics = ca.strength_mesh_metrics(fine)
+mesh_check = ca.compare_mesh_metrics(coarse_metrics, fine_metrics, 10.0)
+check('mesh refinement is accepted when every configured load changes by no more than tolerance',
+      mesh_check['converged'] is True and mesh_check['worst_delta_percent'] < 10.0,
+      str(mesh_check))
+
+not_converged = copy.deepcopy(fine_metrics)
+not_converged['grip wall [wall]']['stress_mpa'] = 22.0
+mesh_check = ca.compare_mesh_metrics(coarse_metrics, not_converged, 10.0)
+check('mesh refinement remains unresolved when a local stress peak moves materially',
+      mesh_check['converged'] is False and mesh_check['worst_delta_percent'] > 10.0,
+      str(mesh_check))
+
+changed_loads = dict(fine_metrics)
+changed_loads['missing grip case [wall]'] = changed_loads.pop('grip wall [wall]')
+mesh_check = ca.compare_mesh_metrics(coarse_metrics, changed_loads, 10.0)
+check('mesh levels cannot be compared if the configured load set changed',
+      mesh_check['converged'] is False and mesh_check['missing_loads'] == ['grip wall [wall]']
+      and mesh_check['added_loads'] == ['missing grip case [wall]'],
+      str(mesh_check))
+
+try:
+    ca.strength_mesh_metrics({'resins': [{'rows': [{'load': 'bad'}]}]})
+    malformed_metrics_failed = False
+except ValueError:
+    malformed_metrics_failed = True
+check('incomplete FEM records are not treated as mesh convergence', malformed_metrics_failed)
+
 sys.exit(1 if fails else 0)
