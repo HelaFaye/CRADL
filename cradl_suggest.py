@@ -162,8 +162,9 @@ def suggest(board, cfg):
                               'why': 'a connector reaching the board\'s %s edge (%.1f mm from it)' % (wall, gaps[wall]),
                               'change': {'field': {'ref': ref, 'name': 'CRADL_OPENING', 'value': value}},
                               'box': box, 'side': fp['side']}
+                geometry_confidence = 'medium' if fp.get('models') else 'low'
                 out.append(cradl_rules.annotate(suggestion, CONNECTOR_RULE, confidence, evidence,
-                                                geometry_confidence='low', explicit_role=explicit_role))
+                                                geometry_confidence=geometry_confidence, explicit_role=explicit_role))
                 continue
         # push switches
         if role == 'button' or (role == 'auto' and (SW_REF.match(ref) or SW_WORDS.search(w)) and not SIDE_PRESSED.search(w)):
@@ -274,8 +275,9 @@ def suggest(board, cfg):
                       'title': '%s (%s): a flap in the case to press it through' % (fp['ref'], fp.get('value') or 'switch'),
                       'why': 'a push switch on the %s; %s' % (fp['side'], why),
                       'change': {'config': {'buttons': entry}}, 'box': fp['courtyard'], 'side': fp['side']}
+        geometry_confidence = 'medium' if fp.get('models') else 'low'
         out.append(cradl_rules.annotate(suggestion, BUTTON_RULE, confidence, evidence,
-                                        geometry_confidence='low', explicit_role=explicit_button))
+                                        geometry_confidence=geometry_confidence, explicit_role=explicit_button))
     # what is set but tied to no footprint seen above: flaps over a module's own switches, a pocket or
     # window drawn by hand
     claimed = {c['what'].split(': ', 1)[-1] for c in covered}
