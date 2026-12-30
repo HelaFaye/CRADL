@@ -110,9 +110,14 @@ try:
     if vers:
         for v in vers:
             shutil.copytree(v, os.path.join(cfg_home, os.path.basename(v)))
-    else:
-        os.makedirs(os.path.join(cfg_home, '10.0'))
-    for common in glob.glob(os.path.join(cfg_home, '*', 'kicad_common.json')) or [os.path.join(cfg_home, '10.0', 'kicad_common.json')]:
+    else:                                              # a fresh machine (CI): settings for KiCad 9 and 10
+        for v in ('9.0', '10.0'):
+            os.makedirs(os.path.join(cfg_home, v))
+    for v in glob.glob(os.path.join(cfg_home, '[0-9]*.[0-9]*')):
+        for table, head in (('fp-lib-table', '(fp_lib_table\n  (version 7)\n)\n'), ('sym-lib-table', '(sym_lib_table\n  (version 7)\n)\n')):
+            if not os.path.exists(os.path.join(v, table)):  # else KiCad asks about library tables at its first start
+                open(os.path.join(v, table), 'w').write(head)
+    for common in [os.path.join(v, 'kicad_common.json') for v in glob.glob(os.path.join(cfg_home, '[0-9]*.[0-9]*'))]:
         c = json.load(open(common)) if os.path.exists(common) else {}
         c.setdefault('api', {})['enable_server'] = True
         json.dump(c, open(common, 'w'), indent=2)
