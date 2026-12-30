@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as tmp:
     pending = report.get('pending_cable_routes', [])
     decisions = synthesis.get('decisions', [])
     check('automatic build returns the dedicated pending-cable-route status',
-          run.returncode == 2 and report.get('status') == 'blocked_pending_cable_route_geometry',
+          run.returncode == 2 and report.get('status') == 'blocked_unresolved_cable_route_inputs',
           'returncode=%s status=%s stdout=%s stderr=%s' %
           (run.returncode, report.get('status'), run.stdout[-500:], run.stderr[-500:]))
     check('the missing STEP model is preserved as an explicit route blocker',
