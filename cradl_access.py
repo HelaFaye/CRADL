@@ -235,7 +235,7 @@ def plan_cable_route(outline, start, direction, obstacles, cable_diameter_mm,
         end = direct[-1]
         return {
             'status': 'candidate', 'route_kind': 'straight', 'points': direct,
-            'wall': _wall(end, [x0, y0, x1, y1]),
+            'wall': direction,
             'cable_diameter_mm': diameter, 'radial_clearance_mm': clearance,
             'slot_width_mm': diameter + 2.0 * clearance,
             'slot_height_mm': diameter + 2.0 * clearance,
