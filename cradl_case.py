@@ -918,6 +918,7 @@ def main():
             'ref': ref, 'kind': 'cable_exit', 'wall': wall,
             'source_coordinate_frame': 'assembly_step_mm',
             'actual_point_cad_mm': [round(port.x, 4), round(port.y, 4), round(port.z, 4)],
+            'actual_outward_axis_assembly': [round(cable_axis.x, 6), round(cable_axis.y, 6), round(cable_axis.z, 6)],
             'actual_model': face_model,
             'source': 'resolved connector STEP exit face plus 0.15 mm outward offset',
         })
@@ -975,6 +976,7 @@ def main():
                 'ref': ref, 'kind': 'mating_face', 'wall': direction,
                 'source_coordinate_frame': 'assembly_step_mm',
                 'actual_point_cad_mm': [round(face_center.x, 4), round(face_center.y, 4), round(face_center.z, 4)],
+                'actual_outward_axis_assembly': [round(mating_axis.x, 6), round(mating_axis.y, 6), round(mating_axis.z, 6)],
                 'actual_model': face_model,
                 'source': 'resolved directional connector STEP mating face',
             })
@@ -1015,11 +1017,12 @@ def main():
                 and not any(item.get('ref') == o.get('ref') for item in connector_ports_report)
                 and named_cands):
             try:
-                face_center, _, face_model = connector_exit_face(named_cands, wall)
+                face_center, face_axis, face_model = connector_exit_face(named_cands, wall)
                 connector_ports_report.append({
                     'ref': o['ref'], 'kind': 'mating_face', 'wall': wall,
                     'source_coordinate_frame': 'assembly_step_mm',
                     'actual_point_cad_mm': [round(face_center.x, 4), round(face_center.y, 4), round(face_center.z, 4)],
+                    'actual_outward_axis_assembly': [round(face_axis.x, 6), round(face_axis.y, 6), round(face_axis.z, 6)],
                     'actual_model': face_model,
                     'source': 'resolved directional connector STEP mating face; plug insertion envelope not supplied',
                     'plug_insertion_gauge': 'not supplied',
@@ -1548,6 +1551,18 @@ def main():
             round(float(source_point[i]) + case_step_translation[i], 4) for i in range(3)]
         connector_port['coordinate_frame'] = 'case_step_mm'
         connector_port['translation_from_frame'] = 'assembly_step_mm'
+        source_axis = connector_port.get('actual_outward_axis_assembly')
+        if source_axis is not None:
+            if (not isinstance(source_axis, (list, tuple)) or len(source_axis) != 3
+                    or not all(math.isfinite(float(v)) for v in source_axis)):
+                raise SystemExit('cradl_case.py: %s connector port has an invalid outward axis'
+                                 % connector_port.get('ref', '?'))
+            axis_length = math.sqrt(sum(float(v) ** 2 for v in source_axis))
+            if abs(axis_length - 1.0) > 1e-4:
+                raise SystemExit('cradl_case.py: %s connector outward axis is not unit length'
+                                 % connector_port.get('ref', '?'))
+            connector_port['actual_outward_axis_step'] = [round(float(v), 6) for v in source_axis]
+            connector_port['axis_coordinate_frame'] = 'case_step_axes'
     for cable in cable_routes_report:
         source_point = cable.get('actual_exit_cad_mm')
         if isinstance(source_point, (list, tuple)) and len(source_point) == 3:
