@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""cradl_auto.py -- deterministic first-pass case-design synthesis from KiCad board evidence.
+
+This module is deliberately pure: it derives a case configuration and board manifest without
+editing the source PCB or user config. The CLI then builds that derived design, sizes configured
+loads, rebuilds until the strength sizing stabilizes, and verifies the exported STEP parts.
+
+Automatic feature policy:
+- Connector openings: require a classified connector and a referenced 3D model. The case builder
+  uses the actual exported model surfaces; the verifier distinguishes shaped cuts from box fallback.
+- Button flaps: require a classified top-actuated switch and a 3D model. The case builder checks
+  the actual solid intersection under the flap and derives resin strain.
+- Antenna pockets: require an actual footprint keep-out or an explicitly named antenna rule area.
+  A courtyard-only radio guess is never applied.
+- Display windows: never derive from a courtyard. The board must already carry an explicit
+  CRADL window area; otherwise the active/viewing area is an unresolved design input.
+- Snap closure: only when the user has selected fasten='snap'. An evidence-backed lip starting
+  profile may be filled in if absent; the result stays marked for review.
+
+No generic load case or print calibration is invented. A strength loop runs only when the user
+has supplied application-specific loads. Physical printer/resin calibration still needs a measured
+calibration print.
+"""
+import copy
+import re
+
+import cradl_rules
+import cradl_suggest
+import cradl_schema
+
+
+def _merge(dst, src):
+    for key, value in src.items():
+        if isinstance(value, dict) and isinstance(dst.get(key), dict):
+            _merge(dst[key], value)
+        else:
+            dst[key] = copy.deepcopy(value)
+    return dst
+
+
+def _parse_opening(fp, value):
+    words = str(value).split()
+    if not words:
+        raise ValueError('empty connector opening definition')
+    wall = words[0].lower()
+    if wall not in ('top', 'bottom', 'left', 'right'):
+        raise ValueError('unsupported connector wall %r' % wall)
+    result = {
+        'ref': fp['ref'],
+        'side': fp.get('side', 'front'),
+        'wall': wall,
+        'size': None,
+        'part': None,
+        'shape': None,
+        'courtyard': list(fp['courtyard']),
+        'models': list(fp.get('models', [])),
+    }
+    for word in words[1:]:
+        if word.startswith(':'):
+            result['part'] = word[1:]
+        elif word.startswith('shape'):
+            result['shape'] = float(word[6:]) if word.startswith('shape+') else -1.0
+        elif 'x' in word:
+            dims = [float(v) for v in word.split('x')]
+            if len(dims) != 2 or min(dims) <= 0:
+                raise ValueError('invalid connector opening size %r' % word)
+            result['size'] = dims
+        else:
+            raise ValueError('unrecognized connector opening option %r' % word)
+    return result
+
+
+def _confidence(value):
+    return {'low': 0, 'medium': 1, 'high': 2}.get(str(value).lower(), -1)
+
+
+def synthesize(board, config, auto_features=True):
+    """Return a derived (board manifest, config, decisions) without mutating either input."""
+    source_board = copy.deepcopy(board)
+    source_config = copy.deepcopy(config or {})
+    if not isinstance(source_config, dict):
+        raise TypeError('CRADL configuration must be a JSON object')
+    fp_by_ref = {fp.get('ref'): fp for fp in source_board.get('footprints', []) if fp.get('ref')}
+    decisions = []
+    cfg = copy.deepcopy(source_config)
+
+    # Complete only the rule-defined defaults needed by an explicitly selected snap closure.
+    effective = cradl_schema.defaults()
+    _merge(effective, cfg)
+    if effective.get('fasten') == 'snap':
+        snap_defaults = cradl_rules.DESIGN_DEFAULTS['snap_lip.v1']
+        lip_values = copy.deepcopy(snap_defaults['lip'])
+        existing_lip = cfg.get('lip')
+        if not isinstance(existing_lip, dict):
+            existing_lip = {}
+        filled = {key: existing_lip.get(key, value) for key, value in lip_values.items()}
+        if cfg.get('lip') != filled:
+            cfg['lip'] = filled
+            decisions.append({
+                'id': snap_defaults['id'],
+                'rule': snap_defaults['id'],
+                'kind': 'fastening',
+                'status': 'applied_provisional',
+                'review_required': True,
+                'evidence': [
+                    'The user explicitly selected fasten=snap.',
+                    'The snap case requires a lip joint and at least two case pieces.',
+                    snap_defaults['provenance'],
+                ],
+                'action': {'lip': filled},
+            })
+        snap = dict(cfg.get('snap') or {})
+        if not snap.get('style'):
+            snap['style'] = snap_defaults['snap']['style']
+            cfg['snap'] = snap
+            decisions.append({
+                'id': 'fastening.snap_style.v1',
+                'rule': 'fastening.snap_style.v1',
+                'kind': 'fastening',
+                'status': 'applied',
+                'review_required': False,
+                'evidence': [
+                    'Inside tabs preserve the upper outer wall; wall-slit tongues weakened the GBAGate touch-carrier long wall in the recorded load iteration.',
+                ],
+                'action': {'snap.style': 'inside'},
+            })
+        if len(source_board.get('holes', [])) < 2:
+            decisions.append({
+                'id': 'fastening.snap_hole_count.v1',
+                'rule': 'fastening.snap_hole_count.v1',
+                'kind': 'fastening',
+                'status': 'review',
+                'review_required': True,
+                'evidence': ['Detected mounting holes: %d.' % len(source_board.get('holes', []))],
+                'reason': 'Snap locating pins need a stable mounting pattern; the automatic builder will not invent hole locations.',
+            })
+
+    if not auto_features:
+        return {'board': source_board, 'config': cfg, 'decisions': decisions,
+                'suggestions': [], 'covered': []}
+
+    suggestions = cradl_suggest.suggest(source_board, cfg)
+    for suggestion in suggestions.get('suggestions', []):
+        ref = suggestion.get('ref', '')
+        fp = fp_by_ref.get(ref, {})
+        kind = suggestion.get('kind')
+        class_conf = suggestion.get('classification_confidence', suggestion.get('confidence', 'low'))
+        geom_conf = suggestion.get('geometry_confidence', 'low')
+        model_refs = fp.get('models') or []
+        evidence = list(suggestion.get('evidence', []))
+        accept = False
+        reason = ''
+
+        if kind == 'opening':
+            accept = _confidence(class_conf) >= _confidence('medium') and bool(model_refs) and _confidence(geom_conf) >= _confidence('medium')
+            if not model_refs:
+                reason = 'No 3D model reference is recorded; there is no physical connector interface to cut against.'
+            elif not accept:
+                reason = 'Connector classification or model geometry is not sufficiently grounded for automatic cutting.'
+            if accept:
+                field_change = suggestion.get('change', {}).get('field', {})
+                opening = _parse_opening(fp, field_change.get('value', ''))
+                source_board['openings'].append(opening)
+                fp.setdefault('fields', {})['CRADL_OPENING'] = field_change.get('value', '')
+                evidence.append('Opening will be derived from the resolved component STEP geometry; a missing or box-fallback cut is caught by cradl verify.')
+                action = {'field': field_change, 'opening': opening}
+        elif kind == 'button':
+            accept = (_confidence(class_conf) >= _confidence('medium') and bool(model_refs)
+                      and _confidence(geom_conf) >= _confidence('medium'))
+            if not model_refs:
+                reason = 'No 3D switch model is recorded; the actuator and body height cannot be checked.'
+            elif not accept:
+                reason = 'The switch classification or physical model is not sufficiently grounded for an automatic flap.'
+            if accept:
+                cfg = cradl_suggest.apply_config(cfg, suggestion)
+                entry = suggestion.get('change', {}).get('config', {}).get('buttons', {})
+                evidence.append('The builder derives flap clearance from actual intersecting STEP solids, not the courtyard bounding box.')
+                evidence.append('Hinge strain, cup height and flap force are recorded in report.json and checked after the build.')
+                action = {'buttons': entry}
+        elif kind == 'pocket':
+            accept = (_confidence(class_conf) >= _confidence('medium')
+                      and _confidence(geom_conf) >= _confidence('medium'))
+            if not accept:
+                reason = 'A courtyard-only antenna guess is not used; supply a footprint keep-out or a named antenna rule area.'
+            if accept:
+                zone = suggestion.get('change', {}).get('zone', {})
+                layer = str(zone.get('layer', 'F.Cu'))
+                side = 'back' if layer.startswith('B.') else 'front'
+                source_board['pockets'].append({
+                    'name': zone.get('name', suggestion.get('title', 'CRADL antenna pocket')),
+                    'side': side,
+                    'box': list(zone.get('box', suggestion.get('box', []))),
+                })
+                evidence.append('Pocket boundary comes from a footprint keep-out or a named board antenna rule area, never the footprint courtyard.')
+                action = {'pocket': source_board['pockets'][-1]}
+        elif kind == 'window':
+            reason = 'The candidate is only a footprint courtyard; CRADL will not turn it into a screen opening without an explicit active/viewing-area outline.'
+            accept = False
+        else:
+            reason = 'No automatic feature policy is registered for this candidate.'
+            accept = False
+
+        decisions.append({
+            'id': suggestion.get('id'),
+            'rule': suggestion.get('rule'),
+            'kind': kind,
+            'ref': ref,
+            'status': 'applied' if accept else 'review',
+            'review_required': bool(suggestion.get('review_required', True) or
+                                    (kind == 'fastening' and accept)),
+            'classification_confidence': class_conf,
+            'geometry_confidence': geom_conf,
+            'evidence': evidence,
+            'reason': reason or None,
+            'action': action if accept else None,
+        })
+
+    # Do not mutate user files; the derived board manifest/config are written under OUTDIR.
+    return {
+        'board': source_board,
+        'config': cfg,
+        'decisions': decisions,
+        'suggestions': suggestions.get('suggestions', []),
+        'covered': suggestions.get('covered', []),
+    }
