@@ -101,6 +101,64 @@ check('explicit wall-slit snap style is retained but flagged for strength review
           for d in ca.synthesize(board, {'fasten': 'snap', 'lip': {'height': 1.5},
                                         'snap': {'style': 'wall'}}, auto_features=False)['decisions']))
 
+
+# An interior connector explicitly intended for exterior access gets a board-space cable route,
+# but the route remains review-only until FreeCAD checks the swept cable against STEP solids.
+access_board = copy.deepcopy(board)
+access_fp = copy.deepcopy(by_ref['J1'])
+access_fp.update({
+    'courtyard': [10.0, 15.0, 18.0, 25.0],
+    'models': ['usb-c-receptacle.step'],
+    'fields': {
+        'CRADL_ACCESS_INTENT': 'external',
+        'CRADL_CABLE_PROFILE': 'usb-c-avpro-20gbps',
+        'CRADL_CABLE_EXIT': 'right',
+    },
+})
+access_board['footprints'] = [access_fp]
+access_board['openings'] = []
+access_board['pockets'] = []
+access_board['windows'] = []
+access_board['rule_areas'] = []
+access_config = {'fasten': 'screws'}
+access_result = ca.synthesize(access_board, access_config)
+access_decision = next(d for d in access_result['decisions'] if d.get('kind') == 'cable_route')
+access_route = access_result['board'].get('cable_routes', [{}])[0]
+check('interior externally accessible connector gets a straight cable route to the right wall',
+      access_decision['status'] == 'planned_review'
+      and access_route.get('route_kind') == 'straight'
+      and access_route.get('wall') == 'right'
+      and access_route.get('points') == [[18.0, 20.0], [60.0, 20.0]],
+      str((access_decision, access_route)))
+check('route plan retains cable profile, passage dimensions and exact STEP-verification requirement',
+      access_route.get('profile_id') == 'usb-c-avpro-20gbps'
+      and access_route.get('slot_width_mm') == 6.3
+      and access_route.get('geometry_confidence') == 'low'
+      and 'STEP' in access_route.get('geometry_basis', '')
+      and access_decision.get('review_required') is True)
+check('route candidate does not masquerade as an applied case cut',
+      not access_result['board'].get('openings')
+      and access_decision['action'].get('cable_route', {}).get('status') == 'candidate')
+check('connector route planning does not mutate original board or config',
+      access_fp['fields']['CRADL_ACCESS_INTENT'] == 'external'
+      and access_config == {'fasten': 'screws'})
+
+missing_exit_board = copy.deepcopy(access_board)
+missing_exit_board['footprints'][0]['fields'].pop('CRADL_CABLE_EXIT')
+missing_exit = ca.synthesize(missing_exit_board, access_config)
+missing_exit_decision = next(d for d in missing_exit['decisions'] if d.get('kind') == 'cable_route')
+check('missing cable-exit direction remains a review blocker, not an inferred orientation',
+      missing_exit_decision['status'] == 'review'
+      and 'CRADL_CABLE_EXIT' in missing_exit_decision['reason']
+      and not missing_exit['board'].get('cable_routes'))
+
+internal_board = copy.deepcopy(access_board)
+internal_board['footprints'][0]['fields']['CRADL_ACCESS_INTENT'] = 'internal'
+internal_result = ca.synthesize(internal_board, access_config)
+check('connector explicitly marked internal does not receive an exterior route',
+      not internal_result['board'].get('cable_routes')
+      and not [d for d in internal_result['decisions'] if d.get('kind') == 'cable_route'))
+
 # FEM mesh convergence must compare the same application loads on unchanged geometry.
 coarse = {
     'resins': [{
