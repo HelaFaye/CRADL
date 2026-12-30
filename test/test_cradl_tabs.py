@@ -94,14 +94,17 @@ try:
 
     # Loads
     L = w.loads_tab
-    os.makedirs(out, exist_ok=True)
+    normal_out_dir = w.out_dir
+    port_preview_dir = os.path.join(d, 'port-preview')
+    os.makedirs(port_preview_dir, exist_ok=True)
+    w.out_dir = port_preview_dir
     json.dump({
         'files': ['back', 'front'],
         'connector_ports': [
             {'ref': 'J10', 'kind': 'cable_exit', 'actual_point_cad_mm': [23.4, -10.25, 6.7]},
             {'ref': 'J11', 'kind': 'mating_face', 'actual_point_cad_mm': [57.1, -9.5, 3.2]},
         ],
-    }, open(os.path.join(out, 'report.json'), 'w'))
+    }, open(os.path.join(port_preview_dir, 'report.json'), 'w'))
     k.sel = ['U1']
     w.poll_selection()
     L.refresh_places()
@@ -126,6 +129,7 @@ try:
           and 'cable exit J10' in loads[2]['name']
           and 'across the case' not in loads[2]['name'],
           str(loads))
+    w.out_dir = normal_out_dir
 
     # Strength
     S = w.strength_tab
