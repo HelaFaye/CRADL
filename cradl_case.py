@@ -756,11 +756,14 @@ def main():
         points = [list(point) for point in physical_route['points']]
         # Continue the final normal segment past the case's outside wall, not merely to Edge.Cuts.
         wall = physical_route['wall']
+        # The gauge has a closed end cap. Extend its centerline beyond the outside surface
+        # by at least one full swept radius so the cap itself is not left inside the case wall.
+        overrun = cable_radius + 0.75
         outer = {
-            'left': ox0 - ec - w - 1.0,
-            'right': ox1 + ec + w + 1.0,
-            'top': oy0 - ec - w - 1.0,
-            'bottom': oy1 + ec + w + 1.0,
+            'left': ox0 - ec - w - overrun,
+            'right': ox1 + ec + w + overrun,
+            'top': oy0 - ec - w - overrun,
+            'bottom': oy1 + ec + w + overrun,
         }[wall]
         if wall in ('left', 'right'):
             points[-1][0] = outer
