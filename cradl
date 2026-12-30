@@ -235,12 +235,20 @@ def cmd_auto_pipeline(args):
     ap.add_argument('--size', type=float, default=1.4, help='global FEM mesh size in mm (default 1.4)')
     ap.add_argument('--fine', type=float, default=0.6,
                     help='FEM refinement size around loads, walls and joints in mm (default 0.6)')
+    ap.add_argument('--max-mesh-levels', type=int, default=3,
+                    help='FEM mesh levels including the sizing mesh; default 3')
+    ap.add_argument('--mesh-tolerance-percent', type=float, default=10.0,
+                    help='maximum relative stress/deflection change between mesh levels (default 10%%)')
     ap.add_argument('--render', action='store_true', help='also render an exploded case preview')
     a = ap.parse_args(args)
     if a.max_strength_iterations < 1 or a.max_strength_iterations > 12:
         ap.error('--max-strength-iterations must be between 1 and 12')
     if a.size <= 0 or a.fine <= 0:
         ap.error('--size and --fine must be positive')
+    if a.max_mesh_levels < 2 or a.max_mesh_levels > 5:
+        ap.error('--max-mesh-levels must be between 2 and 5')
+    if not 0.1 <= a.mesh_tolerance_percent <= 50.0:
+        ap.error('--mesh-tolerance-percent must be between 0.1 and 50')
 
     board_path = os.path.abspath(a.board)
     out = os.path.abspath(a.out)
@@ -292,7 +300,11 @@ def cmd_auto_pipeline(args):
         'feature_decisions': synthesis['decisions'],
         'covered_features': synthesis.get('covered', []),
         'strength_iterations': [],
-        'strength': {'status': 'not_started', 'converged': False},
+        'strength': {
+            'status': 'not_started',
+            'converged': False,
+            'mesh_convergence': {'status': 'not_run', 'levels': []},
+        },
         'verification': {'status': 'not_run', 'ready_to_print': False},
         'calibration': {'status': 'not_started'},
         'print_export': {'status': 'not_requested'},
@@ -301,6 +313,7 @@ def cmd_auto_pipeline(args):
             'No application load case is invented; only configured loads are solved.',
             'No display aperture is inferred from a courtyard; active/viewing dimensions must be explicit on the board.',
             'No printer/resin calibration is invented; print readiness requires measured X/Y/Z calibration.',
+            'FEM sizing fixed-point convergence is separate from mesh convergence of the final geometry.',
             'Geometry and FEM checks do not prove physical fit, fatigue, thermal performance or RF behaviour.',
         ],
     }
@@ -338,6 +351,7 @@ def cmd_auto_pipeline(args):
                 'status': 'unavailable',
                 'converged': False,
                 'reason': 'A Python with gmsh and scikit-fem was not found; the case was built but strength sizing was not run.',
+                'mesh_convergence': {'status': 'unavailable', 'levels': []},
             }
         else:
             stable = False
@@ -400,11 +414,95 @@ def cmd_auto_pipeline(args):
                     'reason': 'Wall/rib sizing still changed on the final allowed FEM pass; increase the bound or inspect the sizing cycle.',
                 }
                 # The last applied config was already rebuilt; no convergence is claimed.
+            if stable:
+                # The first result is the final sizing pass on the now-fixed geometry. Refine the
+                # mesh without --apply so geometry remains identical while local stress/deflection
+                # sensitivity is measured. This is distinct from wall/rib config convergence.
+                strength_path = os.path.join(out, 'strength.json')
+                baseline_archive = os.path.join(out, 'strength.mesh-level-00.json')
+                mesh_levels = []
+                mesh_error = None
+                mesh_converged = False
+                comparison = None
+                try:
+                    with open(strength_path, encoding='utf-8') as stream:
+                        baseline_report = json.load(stream)
+                    previous_metrics = cradl_auto.strength_mesh_metrics(baseline_report)
+                    shutil.copy2(strength_path, baseline_archive)
+                    mesh_levels.append({
+                        'level': 0, 'size_mm': a.size, 'fine_mm': a.fine,
+                        'report': baseline_archive, 'loads': previous_metrics,
+                    })
+                except (OSError, ValueError, KeyError, TypeError) as ex:
+                    previous_metrics = None
+                    mesh_error = 'Could not read the final sizing report for mesh comparison: %s' % ex
+
+                if previous_metrics is not None:
+                    for level in range(1, a.max_mesh_levels):
+                        factor = 0.75 ** level
+                        level_size, level_fine = a.size * factor, a.fine * factor
+                        code = run(
+                            'mesh convergence %d/%d' % (level + 1, a.max_mesh_levels),
+                            [fem_python, '-u', os.path.join(HERE, 'cradl_strength.py'),
+                             resolved_path, out, '--size', str(level_size), '--fine', str(level_fine)],
+                        )
+                        level_record = {
+                            'level': level, 'size_mm': level_size, 'fine_mm': level_fine,
+                            'exit_code': code,
+                        }
+                        refined_path = os.path.join(out, 'strength.json')
+                        if code:
+                            mesh_levels.append(level_record)
+                            mesh_error = 'FEM mesh refinement level %d exited with code %d.' % (level, code)
+                            break
+                        archived = os.path.join(out, 'strength.mesh-level-%02d.json' % level)
+                        if os.path.isfile(refined_path):
+                            shutil.copy2(refined_path, archived)
+                            level_record['report'] = archived
+                        try:
+                            with open(refined_path, encoding='utf-8') as stream:
+                                refined_report = json.load(stream)
+                            current_metrics = cradl_auto.strength_mesh_metrics(refined_report)
+                            comparison = cradl_auto.compare_mesh_metrics(
+                                previous_metrics, current_metrics, a.mesh_tolerance_percent)
+                            level_record['loads'] = current_metrics
+                            level_record['comparison'] = comparison
+                            mesh_levels.append(level_record)
+                            if comparison['converged']:
+                                mesh_converged = True
+                                previous_metrics = current_metrics
+                                break
+                            previous_metrics = current_metrics
+                        except (OSError, ValueError, KeyError, TypeError) as ex:
+                            mesh_levels.append(level_record)
+                            mesh_error = 'Could not compare mesh level %d with the previous level: %s' % (level, ex)
+                            break
+
+                mesh_report = {
+                    'status': ('failed' if mesh_error else 'converged' if mesh_converged else 'not_converged'),
+                    'converged': mesh_converged,
+                    'tolerance_percent': a.mesh_tolerance_percent,
+                    'levels': mesh_levels,
+                    'worst_delta_percent': (
+                        comparison.get('worst_delta_percent') if isinstance(comparison, dict) else None),
+                    'reason': mesh_error or (
+                        None if mesh_converged else
+                        'Stress/deflection still changed by more than %.2f%% after %d mesh levels.' %
+                        (a.mesh_tolerance_percent, a.max_mesh_levels)),
+                }
+                report['strength']['wall_sizing_status'] = 'stable'
+                report['strength']['mesh_convergence'] = mesh_report
+                report['strength']['mesh_converged'] = mesh_converged
+                report['strength']['converged'] = mesh_converged
+                report['strength']['status'] = 'stable' if mesh_converged else 'mesh_failed' if mesh_error else 'mesh_not_converged'
+            elif not report['strength'].get('mesh_convergence'):
+                report['strength']['mesh_convergence'] = {'status': 'not_run', 'levels': []}
     else:
         report['strength'] = {
             'status': 'not_configured',
             'converged': False,
             'reason': 'No application-specific loads were supplied; CRADL did not invent a thumb, finger, grip or other load.',
+            'mesh_convergence': {'status': 'not_configured', 'levels': []},
         }
 
     # Verify the final rebuilt solids, connector openings and the mechanical checks the builder records.
