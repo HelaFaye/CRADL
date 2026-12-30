@@ -311,10 +311,13 @@ process. The assessment is a conservative input gate, not a replacement for thos
 After `cradl build`, run `cradl verify OUTDIR [CRADL.json]`. CRADL re-imports every case STEP
 piece through FreeCAD and compares solid validity, dimensions and volume against the builder
 report. It also checks that requested connector openings have built spans, verifies optional cable
-and physical plug gauges against every final case piece, reports peg/component interferences, checks
-the recorded snap/button strain limits, and identifies blocked service access or bounding-box recess
-approximations. A bounded tessellated normal-ray screen records the minimum sampled wall thickness
-and its location for each case piece; this is a sample, not a guaranteed global minimum.
+and physical plug gauges against every final case piece, checks that connector source/STEP port
+coordinates agree with the recorded translation and that outward normals are finite unit vectors in
+the case STEP axes, reports peg/component interferences, checks the recorded snap/button strain
+limits, and identifies blocked service access or bounding-box recess approximations. Contradictory
+port metadata is a blocker; incomplete legacy provenance stays unverified. A bounded tessellated
+normal-ray screen records the minimum sampled wall thickness and its location for each case piece;
+this is a sample, not a guaranteed global minimum.
 
 Route-adjacent wall thickness is sampled at finer tessellation inside each imported cable-gauge corridor.
 The verifier reports both all-surface tunnel-edge samples and a separate normal-aligned sample on the

@@ -25,15 +25,18 @@ and iterate or ask for the missing information rather than silently invent it.
   against the recorded transform before placing a load patch.
 - Root or nested `AGENTS.md`: none in the branch tree.
 - Relevant documents reviewed: `README.md`, `doc/PLUGIN.md`, `.github/workflows/ci.yml`.
-- The original stale suggestion-mutation definitions were repaired without weakening the
-  mutation gate. The connector source/STEP frame correction is exercised against a real FreeCAD
-  builder and the USB-C cable + direct-mating fixtures. Run #247 exposed one missing metadata label
-  on the no-plug-gauge mating-face path; that path now records `source_coordinate_frame` too.
-- Run #248 (`ba5e5bc`) passed the real FreeCAD 26.3 build and live KiCad 9/10 jobs; its hosted
-  test job was still running at the last poll. Current exact-head run #249 (`2e2be0c`) adds
-  explicit tests for inconsistent source/STEP coordinates, malformed translations, mismatched
-  frame labels, and valid STEP ports whose optional source provenance is unavailable. All four
-  jobs were active at this handoff update; do not call the branch green before #249 completes.
+- The stale suggestion-mutation definitions were repaired without weakening the mutation gate.
+  Connector source/STEP frames, outward normals, direct no-gauge mating faces and plug-gauged faces
+  are covered by the FreeCAD/KiCad cable-route fixture.
+- The independent `cradl verify` port-frame gate now checks unique refs, source-to-final STEP point
+  agreement, explicit coordinate labels and measured unit outward normals. Contradictory data blocks
+  verification; incomplete legacy provenance is explicitly unverified. The cable-route fixture also
+  exercises malformed translations, mismatched coordinates/frames, duplicate refs, missing normals,
+  legacy reports and a no-connector build through FreeCAD.
+- Latest known complete engineering matrix before this verifier-test commit: run #254 passed the
+  real FreeCAD 26.3 build and live KiCad 9/10 jobs; its hosted tests were still active at the last poll.
+  Exact-head run #256 is the acceptance run for the independent verifier regression and was active
+  across all four jobs at this handoff update. Do not call the branch green until #256 completes.
 - CI changes already on this branch are supporting infrastructure, not the definition of this work.
 
 ## What CRADL already does
