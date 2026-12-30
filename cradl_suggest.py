@@ -36,18 +36,24 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import cradl_kicad  # noqa: E402
+import cradl_rules  # noqa: E402
 
-CONN_REF = re.compile(r'^(J|P|CN|X|USB)\d', re.I)
-CONN_WORDS = re.compile(r'usb|conn|jack|jst|header|socket|rj\d\d|molex|barrel|hdmi|sd.?card|terminal|dc.?jack|type.?c', re.I)
-SHELLED = re.compile(r'usb|hdmi|jack|rj\d\d|barrel|type.?c', re.I)
-SW_REF = re.compile(r'^(SW|S|K|BTN)\d', re.I)
-SW_WORDS = re.compile(r'sw_push|sw_spst|button|tactile|tact|push|kmr|evq|pts\d|tl\d{4}|reset|boot', re.I)
-SIDE_PRESSED = re.compile(r'side|horizontal|right.?angle', re.I)
-RADIO = re.compile(r'antenna|ant_|esp32|esp8266|wroom|wrover|nrf5|rf_module|lora|rfm9|cc1101|supermini|xiao|ble_|wifi', re.I)
-DISPLAY = re.compile(r'lcd|oled|display|tft|e.?paper|epd|ssd13|st77|ili9', re.I)
-EDGE_REACH = 1.0           # mm: a courtyard this near an edge (or past it) reaches it
-PAIR = 12.0                # mm: two switches this near face each other
-FLAP_DEFAULT_RUN = 9.0     # mm: a lone switch's free end points this far toward the board's middle
+CONNECTOR_RULE = 'connector.edge_opening.v1'
+BUTTON_RULE = 'button.flexure_flap.v1'
+RADIO_RULE = 'radio.antenna_pocket.v1'
+DISPLAY_RULE = 'display.active_window.v1'
+
+CONN_REF = cradl_rules.COMPILED[CONNECTOR_RULE]['reference_pattern']
+CONN_WORDS = cradl_rules.COMPILED[CONNECTOR_RULE]['name_pattern']
+SHELLED = cradl_rules.COMPILED[CONNECTOR_RULE]['shelled_pattern']
+SW_REF = cradl_rules.COMPILED[BUTTON_RULE]['reference_pattern']
+SW_WORDS = cradl_rules.COMPILED[BUTTON_RULE]['name_pattern']
+SIDE_PRESSED = cradl_rules.COMPILED[BUTTON_RULE]['side_pressed_pattern']
+RADIO = cradl_rules.COMPILED[RADIO_RULE]['name_pattern']
+DISPLAY = cradl_rules.COMPILED[DISPLAY_RULE]['name_pattern']
+EDGE_REACH = cradl_rules.RULES[CONNECTOR_RULE]['edge_reach_mm']
+PAIR = cradl_rules.RULES[BUTTON_RULE]['pair_distance_mm']
+FLAP_DEFAULT_RUN = cradl_rules.RULES[BUTTON_RULE]['lone_run_mm'
 
 
 def overlaps(a, b):
@@ -109,12 +115,27 @@ def suggest(board, cfg):
             if gaps[wall] <= EDGE_REACH:
                 shaped = bool(SHELLED.search(w))
                 value = wall + (' shape+0.5' if shaped else '')
-                out.append({'id': 'opening:%s' % ref, 'kind': 'opening', 'ref': ref,
-                            'title': '%s (%s): an opening in the %s wall%s' % (
-                                ref, fp.get('value') or 'connector', wall, ', moulded to the plug' if shaped else ''),
-                            'why': 'a connector reaching the board\'s %s edge (%.1f mm from it)' % (wall, gaps[wall]),
-                            'change': {'field': {'ref': ref, 'name': 'CRADL_OPENING', 'value': value}},
-                            'box': box, 'side': fp['side']})
+                ref_match = bool(CONN_REF.search(ref))
+                name_match = bool(CONN_WORDS.search(w))
+                confidence_key = 'reference_and_name' if ref_match and name_match else 'name_only' if name_match else 'reference_only'
+                confidence = cradl_rules.RULES[CONNECTOR_RULE]['confidence'][confidence_key]
+                evidence = []
+                if ref_match:
+                    evidence.append('reference %s matches the connector reference rule' % ref)
+                if name_match:
+                    evidence.append('library/value/model names match connector terms')
+                evidence.append('courtyard is %.2f mm from the %s board edge' % (gaps[wall], wall))
+                if fp.get('models'):
+                    evidence.append('3D model references exist: %s' % ', '.join(fp['models']))
+                else:
+                    evidence.append('no 3D model reference is recorded for this footprint')
+                suggestion = {'id': 'opening:%s' % ref, 'kind': 'opening', 'ref': ref,
+                              'title': '%s (%s): an opening in the %s wall%s' % (
+                                  ref, fp.get('value') or 'connector', wall, ', moulded to the plug' if shaped else ''),
+                              'why': 'a connector reaching the board\\'s %s edge (%.1f mm from it)' % (wall, gaps[wall]),
+                              'change': {'field': {'ref': ref, 'name': 'CRADL_OPENING', 'value': value}},
+                              'box': box, 'side': fp['side']}
+                out.append(cradl_rules.annotate(suggestion, CONNECTOR_RULE, confidence, evidence))
                 continue
         # push switches
         if (SW_REF.match(ref) or SW_WORDS.search(w)) and not SIDE_PRESSED.search(w):
@@ -142,13 +163,25 @@ def suggest(board, cfg):
             if done:
                 covered.append({'kind': 'pocket', 'ref': ref, 'what': 'an air pocket is over it: %s' % done[0]['name']})
             else:
-                out.append({'id': 'pocket:%s' % ref, 'kind': 'pocket', 'ref': ref,
-                            'title': '%s (%s): an air pocket over its antenna' % (ref, fp.get('value') or 'radio'),
-                            'why': 'a radio module: plastic close over an antenna detunes it; the pocket follows %s'
-                                   % (how or 'its courtyard; move it over the antenna end'),
-                            'change': {'zone': {'name': 'CRADL pocket (%s antenna)' % ref, 'layer': side_layer(fp['side']),
-                                                'box': [round(v, 3) for v in (area or box)]}},
-                            'box': area or box, 'side': fp['side']})
+                geometry_source = ('footprint_keepout' if fp.get('keepouts') else
+                                    'named_board_antenna_area' if how.startswith("the board's rule area") else
+                                    'footprint_courtyard_fallback')
+                confidence = cradl_rules.RULES[RADIO_RULE]['confidence_by_geometry'][geometry_source]
+                evidence = ['library/value/model names match radio-module terms']
+                if geometry_source == 'footprint_keepout':
+                    evidence.append("antenna region comes from the footprint's own keep-out geometry")
+                elif geometry_source == 'named_board_antenna_area':
+                    evidence.append("antenna region comes from %s" % how)
+                else:
+                    evidence.append('no antenna-specific keep-out was found; the footprint courtyard is used as a low-confidence fallback')
+                suggestion = {'id': 'pocket:%s' % ref, 'kind': 'pocket', 'ref': ref,
+                              'title': '%s (%s): an air pocket over its antenna' % (ref, fp.get('value') or 'radio'),
+                              'why': 'a radio module: plastic close over an antenna detunes it; the pocket follows %s'
+                                     % (how or 'its courtyard; move it over the antenna end'),
+                              'change': {'zone': {'name': 'CRADL pocket (%s antenna)' % ref, 'layer': side_layer(fp['side']),
+                                                  'box': [round(v, 3) for v in (area or box)]}},
+                              'box': area or box, 'side': fp['side']}
+                out.append(cradl_rules.annotate(suggestion, RADIO_RULE, confidence, evidence))
             continue
         # displays
         if DISPLAY.search(w):
@@ -156,12 +189,20 @@ def suggest(board, cfg):
             if done:
                 covered.append({'kind': 'window', 'ref': ref, 'what': 'a window is over it: %s' % done[0]['name']})
             else:
-                out.append({'id': 'window:%s' % ref, 'kind': 'window', 'ref': ref,
-                            'title': '%s (%s): a window over the screen' % (ref, fp.get('value') or 'display'),
-                            'why': 'a display; the window starts as its courtyard: trim it to the active area',
-                            'change': {'zone': {'name': 'CRADL window (%s)' % ref, 'layer': side_layer(fp['side']),
-                                                'box': [round(v, 3) for v in box]}},
-                            'box': box, 'side': fp['side']})
+                evidence = ['library/value/model names match display terms',
+                            'the proposed rectangle is the footprint courtyard, not a documented active-area outline']
+                if fp.get('models'):
+                    evidence.append('3D model references exist, but the active pixel/viewing area has not been extracted')
+                else:
+                    evidence.append('no 3D model reference is recorded for this footprint')
+                suggestion = {'id': 'window:%s' % ref, 'kind': 'window', 'ref': ref,
+                              'title': '%s (%s): a window over the screen' % (ref, fp.get('value') or 'display'),
+                              'why': 'a display; the window starts as its courtyard: trim it to the active area',
+                              'change': {'zone': {'name': 'CRADL window (%s)' % ref, 'layer': side_layer(fp['side']),
+                                                  'box': [round(v, 3) for v in box]}},
+                              'box': box, 'side': fp['side']}
+                out.append(cradl_rules.annotate(suggestion, DISPLAY_RULE,
+                                                cradl_rules.RULES[DISPLAY_RULE]['confidence'], evidence))
     # flaps over the switches: pairs face each other, a lone one points to the board's middle
     for fp in switches:
         p = fp['pos']
@@ -174,10 +215,29 @@ def suggest(board, cfg):
             toward, why = toward_middle(p, outline), 'free end toward the board\'s middle'
         entry = {'piece': fp['side'], 'at': [round(p[0], 3), round(p[1], 3)],
                  'free_toward': [round(toward[0], 3), round(toward[1], 3)], 'name': fp['ref']}
-        out.append({'id': 'button:%s' % fp['ref'], 'kind': 'button', 'ref': fp['ref'],
-                    'title': '%s (%s): a flap in the case to press it through' % (fp['ref'], fp.get('value') or 'switch'),
-                    'why': 'a push switch on the %s; %s' % (fp['side'], why),
-                    'change': {'config': {'buttons': entry}}, 'box': fp['courtyard'], 'side': fp['side']})
+        ref_match = bool(SW_REF.search(fp['ref']))
+        name_match = bool(SW_WORDS.search(words_of(fp)))
+        confidence_key = 'reference_and_name' if ref_match and name_match else 'name_only' if name_match else 'reference_only'
+        confidence = cradl_rules.RULES[BUTTON_RULE]['confidence'][confidence_key]
+        evidence = []
+        if ref_match:
+            evidence.append('reference %s matches the switch reference rule' % fp['ref'])
+        if name_match:
+            evidence.append('library/value/model names match push-switch terms')
+        evidence.append('footprint is on the %s side at %s' % (fp['side'], list(p)))
+        if mates:
+            evidence.append('nearest same-side switch %s is %.2f mm away' % (mate['ref'], math.dist(mate['pos'], p)))
+        else:
+            evidence.append('no same-side switch within the %.1f mm pairing threshold' % PAIR)
+        if fp.get('models'):
+            evidence.append('3D model references exist: %s' % ', '.join(fp['models']))
+        else:
+            evidence.append('no 3D model reference is recorded for this footprint')
+        suggestion = {'id': 'button:%s' % fp['ref'], 'kind': 'button', 'ref': fp['ref'],
+                      'title': '%s (%s): a flap in the case to press it through' % (fp['ref'], fp.get('value') or 'switch'),
+                      'why': 'a push switch on the %s; %s' % (fp['side'], why),
+                      'change': {'config': {'buttons': entry}}, 'box': fp['courtyard'], 'side': fp['side']}
+        out.append(cradl_rules.annotate(suggestion, BUTTON_RULE, confidence, evidence))
     # what is set but tied to no footprint seen above: flaps over a module's own switches, a pocket or
     # window drawn by hand
     claimed = {c['what'].split(': ', 1)[-1] for c in covered}
