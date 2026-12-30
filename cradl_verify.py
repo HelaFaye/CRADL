@@ -261,7 +261,15 @@ def validate_strength_port_provenance(strength, report, read_error=None):
             'next_step': 'Regenerate strength.json and inspect the FEM tool output.',
         }
 
+    canonical_manifest_present = isinstance(report, dict) and 'connector_ports' in report
     ports = report.get('connector_ports', []) if isinstance(report, dict) else []
+    if canonical_manifest_present and not isinstance(ports, list):
+        return {
+            'status': 'blocker', 'port_loads_checked': 0,
+            'evidence': ['report.json connector_ports is malformed.'],
+            'summary': 'The builder connector port manifest cannot be read.',
+            'next_step': 'Regenerate report.json with a canonical connector_ports list.',
+        }
     if not isinstance(ports, list):
         ports = []
     by_ref = {}
@@ -286,6 +294,9 @@ def validate_strength_port_provenance(strength, report, read_error=None):
             continue
         checked += 1
         ref = target_ref
+        if not canonical_manifest_present:
+            reviews.append('FEM load for %s cannot be compared because report.json predates canonical connector_ports metadata.' % ref)
+            continue
         if stored_ref is None:
             reviews.append('strength load for %s omits port_ref provenance.' % ref)
         elif stored_ref != ref:

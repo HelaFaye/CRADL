@@ -236,6 +236,10 @@ bad_strength = copy.deepcopy(strength_good)
 bad_strength['loads'][0]['port_outward_axis_step'] = [0.0, 1.0, 0.0]
 results['fem_axis_mismatch'] = cradl_verify.validate_strength_port_provenance(bad_strength, base)
 results['fem_no_strength'] = cradl_verify.validate_strength_port_provenance(None, base)
+results['fem_legacy_report'] = cradl_verify.validate_strength_port_provenance(strength_good, bad if 'connector_ports' not in bad else {
+    key: value for key, value in base.items() if key != 'connector_ports'
+})
+results['fem_no_port_loads'] = cradl_verify.validate_strength_port_provenance({'loads': []}, base)
 json.dump(results, open(%r, 'w', encoding='utf-8'), indent=2)
 ''' % (ROOT, report_path, frame_probe_json))
     frame_probe_run = subprocess.run(fc + [frame_probe], capture_output=True, text=True, timeout=300)
@@ -289,6 +293,12 @@ json.dump(results, open(%r, 'w', encoding='utf-8'), indent=2)
     check('FEM port provenance remains unverified when strength.json is absent',
           frame_probe_result.get('fem_no_strength', {}).get('status') == 'unverified',
           str(frame_probe_result.get('fem_no_strength')))
+    check('legacy FEM port results without canonical builder ports remain unverified, not blocked',
+          frame_probe_result.get('fem_legacy_report', {}).get('status') == 'unverified',
+          str(frame_probe_result.get('fem_legacy_report')))
+    check('FEM provenance passes when no port-targeted loads were requested',
+          frame_probe_result.get('fem_no_port_loads', {}).get('status') == 'pass',
+          str(frame_probe_result.get('fem_no_port_loads')))
     connector_ports = {item.get('ref'): item for item in report.get('connector_ports', [])}
     j10_route_for_port = next((item for item in report.get('cable_routes', []) if item.get('ref') == 'J10'), {})
     check('builder records the exact cable exit and mating face independently of plug-gauge status',
