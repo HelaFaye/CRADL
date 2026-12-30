@@ -70,7 +70,7 @@ check('screw/snap fastening without mounting holes is a hard blocker',
 bad_dimensions = ca.assess(board, dict(cfg, wall=-1), ROOT)
 dimension_check = next(c for c in bad_dimensions['checks'] if c['id'] == 'case_dimensions')
 check('negative wall thickness is a hard blocker',
-      dimension_check['status'] == 'blocker' and any('wall must be positive' in e for e in dimension_check['evidence']),
+      dimension_check['status'] == 'blocker' and any('wall must be a positive' in e for e in dimension_check['evidence']),
       str(dimension_check['evidence']))
 
 bad_material = ca.assess(board, {
@@ -112,6 +112,19 @@ check('calibration metadata written by calibrate --apply is accepted by the conf
       calibrated_by_id['config_schema']['status'] == 'pass'
       and calibrated_by_id['print_calibration']['status'] == 'pass',
       str(calibrated_by_id['config_schema']['evidence']))
+
+bad_calibration = ca.assess(board, dict(cfg, calibration='not-a-record'), ROOT)
+calibration_schema = next(c for c in bad_calibration['checks'] if c['id'] == 'config_schema')
+check('malformed calibration metadata is rejected by the config schema',
+      calibration_schema['status'] == 'blocker'
+      and any('calibration:' in e for e in calibration_schema['evidence']),
+      str(calibration_schema['evidence']))
+
+malformed_features = ca.assess(board, dict(cfg, buttons='not-a-list'), ROOT)
+feature_analysis = next((c for c in malformed_features['checks'] if c['id'] == 'feature_analysis'), None)
+check('malformed feature inputs become a named blocker instead of crashing assessment',
+      feature_analysis is not None and feature_analysis['status'] == 'blocker',
+      str(feature_analysis['evidence'] if feature_analysis else None))
 
 invalid_scale = ca.assess(board, dict(cfg, print_scale=[1.0, 0.0, 1.0]), ROOT)
 scale_check = next(c for c in invalid_scale['checks'] if c['id'] == 'print_calibration')
