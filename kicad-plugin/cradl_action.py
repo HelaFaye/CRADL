@@ -39,7 +39,9 @@ STARTER = {
     "fasten": "snap", "lip": {"height": 1.5, "clear": 0.1, "thickness": 0.6},
     "peg": {"clear": 0.2, "collar": None, "tip": 0.8, "boss": 5.6}, "snap": {"style": "inside"},
 }
-FITS = [('Standard', None), ('Loose (+0.3 mm)', '0.3'), ('Very loose (+0.6 mm)', '0.6')]
+FITS = [('Standard', None), ('Loose (+0.3 mm)', '0.3'), ('Very loose (+0.6 mm)', '0.6'), ('Per axis', 'axes')]
+DIRECTIONS = [('toward the board\'s middle', None), ('toward +X (right)', (1, 0)), ('toward -X (left)', (-1, 0)),
+              ('toward +Y (down)', (0, 1)), ('toward -Y (up)', (0, -1))]
 WALLS = ['top', 'bottom', 'left', 'right']
 
 
@@ -48,6 +50,24 @@ def cradl_home():
         if cand and os.path.isfile(os.path.join(cand, 'cradl')):
             return cand
     return None
+
+
+def opening_spec(wall, shaped, size=None, part=None):
+    """a CRADL_OPENING from the panel's choices"""
+    words = [wall] + (['shape+0.5'] if shaped else [])
+    if size:
+        words.append('%gx%g' % tuple(size))
+    if part:
+        words.append(':' + part)
+    return ' '.join(words)
+
+
+def tolerance_text(x, y, z):
+    """a CRADL_TOLERANCE from three axes (zeros left out; None if all are)"""
+    if x == y == z and x:
+        return '%g' % x
+    words = ['%s %g' % (a, v) for a, v in zip('xyz', (x, y, z)) if v]
+    return ' '.join(words) or None
 
 
 def opening_value(old, wall, shaped):
@@ -65,8 +85,11 @@ class Window:
             sys.path.insert(0, home)
         import cradl_kicad
         import cradl_plan
+        import cradl_schema
         import cradl_suggest
-        self.ck, self.cp, self.cs = cradl_kicad, cradl_plan, cradl_suggest
+        import cradl_verdict
+        self.ck, self.cp, self.cs, self.sc, self.cv = cradl_kicad, cradl_plan, cradl_suggest, cradl_schema, cradl_verdict
+        self._resins = None
         self.board_path = bridge.name() if bridge else None
         self.cfg_path = os.path.splitext(self.board_path)[0] + '.cradl.json' if self.board_path else ''
         self.out_dir = os.path.join(os.path.dirname(self.board_path), 'cradl-out') if self.board_path else ''
@@ -75,6 +98,41 @@ class Window:
         self.board, self.res = None, {'suggestions': [], 'covered': []}
         self._build_ui()
         self.reload()
+
+    # ---------------------------------------------------------------- helpers the tabs use
+    def starter(self):
+        return STARTER
+
+    def piece_names(self):
+        rep = os.path.join(self.out_dir, 'report.json') if self.out_dir else ''
+        if rep and os.path.exists(rep):
+            return json.load(open(rep))['files']
+        n = len(self.sc.effective(self.config(), 'splits') or [0]) + 1
+        return ['back'] + ['middle%d' % i for i in range(1, n - 1)] + ['front']
+
+    def resins_all(self):
+        if self._resins is None:
+            cat = os.path.join(self.home or '', 'materials', 'resins.json')
+            try:
+                import cradl_resins
+                self._resins = cradl_resins.resins(cat)
+            except Exception:                              # an unreadable catalog: the names alone
+                try:
+                    self._resins = [{'name': '%s %s' % (r['maker'], r['name']), 'strength': 0, 'modulus': 0}
+                                    for r in json.load(open(cat))['resins']]
+                except Exception:
+                    self._resins = []
+        return self._resins
+
+    def resin_names(self):
+        return [r['name'] for r in self.resins_all()]
+
+    def resin(self, name):
+        return next((r for r in self.resins_all() if r['name'] == name and r.get('modulus')), None)
+
+    def open_folder(self, path):
+        if os.path.isdir(path):
+            self.QtGui.QDesktopServices.openUrl(self.Qt.QUrl.fromLocalFile(path))
 
     # ---------------------------------------------------------------- layout
     def _build_ui(self):
@@ -92,7 +150,11 @@ class Window:
         self.tools_lbl = QtWidgets.QLabel('looking...')
         form.addRow('Board', self.board_lbl)
         form.addRow('Config', self.cfg_lbl)
-        form.addRow('Tools', self.tools_lbl)
+        tools_row = QtWidgets.QHBoxLayout()
+        tools_row.addWidget(self.tools_lbl, 1)
+        self.settings_btn = QtWidgets.QPushButton('Settings...')
+        tools_row.addWidget(self.settings_btn)
+        form.addRow('Tools', tools_row)
         lay.addLayout(form)
 
         plan_bar = QtWidgets.QHBoxLayout()
@@ -108,6 +170,10 @@ class Window:
 
         self.tabs = QtWidgets.QTabWidget()
         lay.addWidget(self.tabs, 1)
+        import cradl_tabs
+        self.ct = cradl_tabs
+        self.case_tab = cradl_tabs.CaseTab(self)
+        self.tabs.addTab(self.case_tab.page, 'Case')
 
         # suggestions
         sug = QtWidgets.QWidget()
@@ -121,7 +187,11 @@ class Window:
         self.sug_list = QtWidgets.QListWidget()
         self.sug_list.setWordWrap(True)
         sl.addWidget(self.sug_list, 3)
-        sl.addWidget(QtWidgets.QLabel('Already set'))
+        cov_row = QtWidgets.QHBoxLayout()
+        cov_row.addWidget(QtWidgets.QLabel('Already set'), 1)
+        self.restore_btn = QtWidgets.QPushButton('Show skipped suggestions again')
+        cov_row.addWidget(self.restore_btn)
+        sl.addLayout(cov_row)
         self.cov_list = QtWidgets.QListWidget()
         sl.addWidget(self.cov_list, 2)
         self.tabs.addTab(sug, 'Suggestions')
@@ -146,22 +216,62 @@ class Window:
         bl.addWidget(self.wall_box, 1, 1)
         bl.addWidget(QtWidgets.QLabel('wall,'), 1, 2)
         bl.addWidget(self.shaped, 1, 3)
-        bl.addWidget(self.r_window, 2, 0, 1, 3)
-        bl.addWidget(self.r_pocket, 3, 0, 1, 3)
+        det = QtWidgets.QHBoxLayout()
+        self.size_box = QtWidgets.QComboBox()
+        self.size_box.addItems(['sized to the part', 'this size:'])
+        self.size_w, self.size_h = QtWidgets.QDoubleSpinBox(), QtWidgets.QDoubleSpinBox()
+        for sp, suf in ((self.size_w, ' mm wide'), (self.size_h, ' mm high')):
+            sp.setRange(0.5, 200)
+            sp.setDecimals(2)
+            sp.setSuffix(suf)
+        self.model_part = QtWidgets.QComboBox()
+        self.model_part.setToolTip('cut for one file of the part\'s 3D model only (a module with several)')
+        det.addWidget(self.size_box)
+        det.addWidget(self.size_w)
+        det.addWidget(self.size_h)
+        det.addWidget(QtWidgets.QLabel('for'))
+        det.addWidget(self.model_part, 1)
+        bl.addLayout(det, 2, 1, 1, 3)
+        bl.addWidget(self.r_window, 3, 0, 1, 3)
+        bl.addWidget(self.r_pocket, 4, 0, 1, 3)
         pl.addWidget(box)
-        self.press = QtWidgets.QCheckBox('Press it through the case (a flap over it)')
-        pl.addWidget(self.press)
+        flap = QtWidgets.QHBoxLayout()
+        self.press = QtWidgets.QCheckBox('Press it through the case (a flap over it), its free end')
+        self.flap_dir = QtWidgets.QComboBox()
+        self.flap_wr, self.flap_wf = QtWidgets.QDoubleSpinBox(), QtWidgets.QDoubleSpinBox()
+        for sp, suf in ((self.flap_wr, ' mm at the hinge'), (self.flap_wf, ' mm at the free end')):
+            sp.setRange(1.0, 20)
+            sp.setDecimals(2)
+            sp.setSuffix(suf)
+        flap.addWidget(self.press)
+        flap.addWidget(self.flap_dir)
+        flap.addWidget(self.flap_wr)
+        flap.addWidget(self.flap_wf)
+        flap.addStretch(1)
+        pl.addLayout(flap)
         fit_row = QtWidgets.QHBoxLayout()
         fit_row.addWidget(QtWidgets.QLabel('Fit'))
         self.fit = QtWidgets.QComboBox()
         self.fit.addItems([f[0] for f in FITS])
         fit_row.addWidget(self.fit)
+        self.tol = []
+        for a in 'xyz':
+            sp = QtWidgets.QDoubleSpinBox()
+            sp.setRange(0, 5)
+            sp.setDecimals(2)
+            sp.setSingleStep(0.1)
+            sp.setPrefix('%s +' % a)
+            sp.setSuffix(' mm')
+            fit_row.addWidget(sp)
+            self.tol.append(sp)
         fit_row.addStretch(1)
         pl.addLayout(fit_row)
         self.part_apply = QtWidgets.QPushButton('Apply')
         pl.addWidget(self.part_apply)
         pl.addStretch(1)
-        self.part_widgets = [box, self.press, self.fit, self.part_apply]
+        self.part_widgets = [box, self.press, self.flap_dir, self.flap_wr, self.flap_wf, self.fit, self.part_apply] + self.tol
+        self.fit.currentIndexChanged.connect(lambda i: [sp.setVisible(i == len(FITS) - 1) for sp in self.tol])
+        self.size_box.currentIndexChanged.connect(lambda i: [sp.setEnabled(i == 1) for sp in (self.size_w, self.size_h)])
         self.tabs.addTab(part, 'Selected part')
 
         # build
@@ -190,7 +300,20 @@ class Window:
         split.addWidget(self.pic)
         split.setSizes([500, 600])
         bdl.addWidget(split, 1)
+        self.build_page = bld
         self.tabs.addTab(bld, 'Build')
+        self.loads_tab = cradl_tabs.LoadsTab(self)
+        self.tabs.addTab(self.loads_tab.page, 'Loads')
+        self.strength_tab = cradl_tabs.StrengthTab(self)
+        self.tabs.addTab(self.strength_tab.page, 'Strength')
+        self.print_tab = cradl_tabs.PrintTab(self)
+        self.tabs.addTab(self.print_tab.page, 'Print')
+        order = [(sug, 'Suggestions'), (part, 'Selected part'), (self.case_tab.page, 'Case'), (self.loads_tab.page, 'Loads'),
+                 (bld, 'Build'), (self.strength_tab.page, 'Strength'), (self.print_tab.page, 'Print')]
+        while self.tabs.count():
+            self.tabs.removeTab(0)
+        for page, name in order:
+            self.tabs.addTab(page, name)
         self.status = QtWidgets.QStatusBar()
         win.setStatusBar(self.status)
 
@@ -201,6 +324,8 @@ class Window:
             lambda: self.say(bytes(self.proc.readAllStandardError()).decode('utf-8', 'replace').rstrip()))
         self.proc.finished.connect(self.on_finished)
         self.accept_all.clicked.connect(self.do_accept_all)
+        self.settings_btn.clicked.connect(lambda: self.ct.SettingsDialog(self).exec())
+        self.restore_btn.clicked.connect(self.do_restore)
         self.plan_btn.toggled.connect(self.do_plan)
         self.part_apply.clicked.connect(self.do_part_apply)
         self.new_cfg.clicked.connect(self.do_new_cfg)
@@ -259,6 +384,9 @@ class Window:
         self.show_part(self.part_ref)
         if self.plan_btn.isChecked():
             self.draw_plan()
+        for t in ('case_tab', 'loads_tab', 'strength_tab', 'print_tab'):
+            if hasattr(self, t):
+                getattr(self, t).load()
         self.refresh_buttons()
 
     def refresh_buttons(self):
@@ -312,7 +440,8 @@ class Window:
         for c in self.res['covered']:
             self.cov_list.addItem('%s%s: %s' % (c['kind'], (' ' + c['ref']) if c['ref'] else '', c['what']))
         for sid in sorted(skipped):
-            self.cov_list.addItem('skipped: %s (remove it from _skip in the config to see it again)' % sid)
+            self.cov_list.addItem('skipped: %s' % sid)
+        self.restore_btn.setEnabled(bool(skipped))
 
     def apply_change(self, s):
         ch = s['change']
@@ -340,6 +469,12 @@ class Window:
             except cradl_bridge.NotInKiCad as ex:
                 self.note(str(ex))
                 break
+        self.reload()
+
+    def do_restore(self):
+        cfg = self.config()
+        if cfg.pop('_skip', None) is not None:
+            self.save_config(cfg)
         self.reload()
 
     def skip(self, sid):
@@ -373,9 +508,16 @@ class Window:
         wall = op.split()[0] if op else min(gaps, key=gaps.get)
         flaps = [i for i, b in enumerate(cfg.get('buttons', [])) if self.cs.inside(b['at'], fp['courtyard'], 1.0)]
         tol = fp['fields'].get('CRADL_TOLERANCE')
+        size, part = None, None
+        for w_ in (op or '').split()[1:]:
+            if w_.startswith(':'):
+                part = w_[1:]
+            elif 'x' in w_ and not w_.startswith('shape'):
+                size = [float(v) for v in w_.split('x')]
         return {'fp': fp, 'mode': mode, 'opening': op, 'wall': wall, 'shaped': bool(op and 'shape' in op),
+                'size': size, 'part': part,
                 'window': windows[0]['name'] if windows else None, 'pocket': pockets[0]['name'] if pockets else None,
-                'flaps': flaps, 'tolerance': tol}
+                'flaps': flaps, 'flap': cfg['buttons'][flaps[0]] if flaps else None, 'tolerance': tol}
 
     def show_part(self, ref):
         st = self.part_state(ref) if ref else None
@@ -389,15 +531,46 @@ class Window:
         {'cover': self.r_cover, 'opening': self.r_open, 'window': self.r_window, 'pocket': self.r_pocket}[st['mode']].setChecked(True)
         self.wall_box.setCurrentText(st['wall'])
         self.shaped.setChecked(st['shaped'])
-        self.press.setChecked(bool(st['flaps']))
-        names = [f[1] for f in FITS]
-        if st['tolerance'] in names:
-            self.fit.setCurrentIndex(names.index(st['tolerance']))
+        self.size_box.setCurrentIndex(1 if st['size'] else 0)
+        cy = fp['courtyard']
+        w0, h0 = st['size'] if st['size'] else (round(cy[2] - cy[0], 2), 3.0)
+        self.size_w.setValue(w0)
+        self.size_h.setValue(h0)
+        for sp in (self.size_w, self.size_h):
+            sp.setEnabled(bool(st['size']))
+        self.model_part.clear()
+        self.model_part.addItem('the whole part')
+        self.model_part.addItems(fp.get('models', []))
+        if st['part']:
+            i = next((k for k in range(1, self.model_part.count()) if st['part'] in self.model_part.itemText(k)), -1)
+            if i < 0:
+                self.model_part.addItem(st['part'])
+                i = self.model_part.count() - 1
+            self.model_part.setCurrentIndex(i)
+            self._part_text = st['part']
         else:
-            if self.fit.count() > len(FITS):
-                self.fit.removeItem(len(FITS))
-            self.fit.addItem('As set: %s' % st['tolerance'])
-            self.fit.setCurrentIndex(len(FITS))
+            self._part_text = None
+        self.press.setChecked(bool(st['flaps']))
+        self.flap_dir.clear()
+        if st['flap']:
+            self.flap_dir.addItem('as it is now')
+        elif any(s_['id'] == 'button:%s' % ref for s_ in self.res['suggestions']):
+            self.flap_dir.addItem('as suggested')
+        self.flap_dir.addItems([d[0] for d in DIRECTIONS])
+        wr, wf = (st['flap'] or {}).get('width', self.sc.TABLES['buttons'][3]['width'])
+        self.flap_wr.setValue(wr)
+        self.flap_wf.setValue(wf)
+        names = [f[1] for f in FITS[:-1]]
+        tol = st['tolerance']
+        if tol in names:
+            self.fit.setCurrentIndex(names.index(tol))
+            vals = [0.0, 0.0, 0.0]
+        else:
+            self.fit.setCurrentIndex(len(FITS) - 1)
+            vals = self.ck.parse_tolerance(tol)
+        for sp, v in zip(self.tol, vals):
+            sp.setValue(v)
+            sp.setVisible(self.fit.currentIndex() == len(FITS) - 1)
 
     def do_part_apply(self):
         ref = self.part_ref
@@ -409,7 +582,11 @@ class Window:
             want = ('opening' if self.r_open.isChecked() else 'window' if self.r_window.isChecked()
                     else 'pocket' if self.r_pocket.isChecked() else 'cover')
             if want == 'opening':
-                val = opening_value(st['opening'], self.wall_box.currentText(), self.shaped.isChecked())
+                k = self.model_part.currentIndex()
+                part = None if k <= 0 else (self._part_text if self._part_text and self._part_text in
+                                            self.model_part.currentText() else self.model_part.currentText())
+                size = [round(self.size_w.value(), 2), round(self.size_h.value(), 2)] if self.size_box.currentIndex() == 1 else None
+                val = opening_spec(self.wall_box.currentText(), self.shaped.isChecked(), size, part)
                 if val != st['opening']:
                     self.bridge.set_field(ref, 'CRADL_OPENING', val)
             elif st['opening']:
@@ -424,24 +601,49 @@ class Window:
             elif want != 'pocket' and st['pocket']:
                 self.bridge.remove_rule_area(st['pocket'])
             i = self.fit.currentIndex()
-            if i < len(FITS) and FITS[i][1] != st['tolerance']:
-                self.bridge.set_field(ref, 'CRADL_TOLERANCE', FITS[i][1])
-            if self.press.isChecked() != bool(st['flaps']):
-                cfg = self.ensure_config()
-                if self.press.isChecked():
-                    entry = next((s['change']['config']['buttons'] for s in self.res['suggestions']
-                                  if s['id'] == 'button:%s' % ref), None)
-                    if entry is None:                       # not a switch CRADL recognised: toward the middle
-                        entry = {'piece': fp['side'], 'at': fp['pos'], 'name': ref,
-                                 'free_toward': self.cs.toward_middle(fp['pos'], self.board['board']['outline'])}
-                    cfg['buttons'] = list(cfg.get('buttons', [])) + [entry]
-                else:
-                    cfg['buttons'] = [b for k, b in enumerate(cfg.get('buttons', [])) if k not in st['flaps']]
-                self.save_config(cfg)
+            tol = FITS[i][1] if i < len(FITS) - 1 else tolerance_text(*[round(sp.value(), 2) for sp in self.tol])
+            if tol != st['tolerance']:
+                self.bridge.set_field(ref, 'CRADL_TOLERANCE', tol)
+            self.apply_flap(st, fp, ref)
             self.note('%s: applied' % ref)
         except cradl_bridge.NotInKiCad as ex:
             self.note(str(ex))
         self.reload()
+
+    def apply_flap(self, st, fp, ref):
+        """the flap over this part as the panel has it: added, changed (direction, widths) or removed"""
+        want = self.press.isChecked()
+        if not want and not st['flaps']:
+            return
+        cfg = self.ensure_config()
+        buttons = list(cfg.get('buttons', []))
+        if not want:
+            cfg['buttons'] = [b for k, b in enumerate(buttons) if k not in st['flaps']]
+            self.save_config(cfg)
+            return
+        if st['flaps']:
+            entry = dict(buttons[st['flaps'][0]])
+        else:
+            entry = next((s['change']['config']['buttons'] for s in self.res['suggestions']
+                          if s['id'] == 'button:%s' % ref), None)
+            entry = dict(entry) if entry else {'piece': fp['side'], 'at': list(fp['pos']), 'name': ref,
+                                               'free_toward': self.cs.toward_middle(fp['pos'], self.board['board']['outline'])}
+        choice = self.flap_dir.currentText()
+        d = dict(DIRECTIONS).get(choice, 'keep')
+        if choice in dict(DIRECTIONS):
+            p = entry['at']
+            entry['free_toward'] = (self.cs.toward_middle(p, self.board['board']['outline']) if d is None else
+                                    [round(p[0] + 9.0 * d[0], 3), round(p[1] + 9.0 * d[1], 3)])
+        width = [round(self.flap_wr.value(), 2), round(self.flap_wf.value(), 2)]
+        if width != self.sc.TABLES['buttons'][3]['width'] or 'width' in entry:
+            entry['width'] = width
+        if st['flaps']:
+            buttons[st['flaps'][0]] = entry
+        else:
+            buttons.append(entry)
+        if buttons != cfg.get('buttons', []):
+            cfg['buttons'] = buttons
+            self.save_config(cfg)
 
     # ---------------------------------------------------------------- the plan on the board
     def ids_file(self):
@@ -521,13 +723,24 @@ class Window:
         self.refresh_buttons()
 
     def start(self, args, after=None):
+        """a `cradl` command, its progress in the log"""
+        self.run_program(sys.executable, ['-u', os.path.join(self.home, 'cradl'), '--json'] + args, after)
+
+    def run_program(self, program, args, after=None):
+        if self.proc.state() != self.Qt.QProcess.NotRunning:
+            self.note('busy: wait for the running job, or Cancel it on the Build tab')
+            return False
         env = self.Qt.QProcessEnvironment.systemEnvironment()
+        for k, v in self.ct.tool_env().items():            # the tools chosen in Settings
+            env.insert(k, v)
         if self.kicad_cli and not env.contains('CRADL_KICAD_CLI'):
             env.insert('CRADL_KICAD_CLI', self.kicad_cli)      # the running KiCad's own kicad-cli
         self.proc.setProcessEnvironment(env)
         self.pstate['after'] = after
-        self.proc.start(sys.executable, ['-u', os.path.join(self.home, 'cradl'), '--json'] + args)
+        self.say('$ %s %s' % (os.path.basename(program), ' '.join(args[1:] if args and args[0] == '-u' else args)))
+        self.proc.start(program, args)
         self.refresh_buttons()
+        return True
 
     def do_new_cfg(self):
         self.ensure_config()
@@ -545,7 +758,7 @@ class Window:
         if self.plan_btn.isChecked():                       # the plan is drawing, not board: off while it builds
             self.plan_btn.setChecked(False)
         self.log.clear()
-        self.tabs.setCurrentIndex(2)
+        self.tabs.setCurrentWidget(self.build_page)
         self.start(['build', self.board_path, self.cfg_path, self.out_dir])
 
     def do_render(self):

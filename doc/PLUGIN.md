@@ -76,15 +76,29 @@ before.
    user layer in a second: outline, openings (as the last build cut them while unchanged, else an
    estimate, labelled), flaps sized from the resin, pins, pockets, windows; redrawn after each
    change, removed with one click, each draw one undo step in KiCad.
-4. **The case as questions** (next). How does it close (snaps or screws)? What is it printed in (the
-   resin, its figures shown)? How will it be held (in the hand by its edges, in a pocket, on a
-   desk), which sets the loads, then click where the thumb and fingers go. Walls: "let CRADL size
-   the walls", on by default, instead of thicknesses.
-5. **Results as verdicts with a fix** (with the strength tab). "Grip on the long wall: too weak.
-   Make it 2.5 mm, or add a rib inside [Apply]", the weak spot marked on the board.
-6. **Build** (done): the case, its log, a render; the calibration print and the print files to come.
-   It builds from the saved board file and offers to save first.
-7. **Advanced**: every number of the config, for those who want them.
+4. **Case** (done 30 December 2026): how it closes (snaps or screws), what it is printed in (the
+   catalog's resins, each with its strength, stiffness, elongation and softening point), the three
+   walls, and "Let CRADL size the walls" (saves, checks the strength, applies what it needs).
+   **Advanced** below it: every setting, built from `cradl_schema.py` (each described once: label,
+   help, kind, default), and tables for flaps, contact stops, pads and ribs. Only what differs from
+   the defaults is written; notes and unknown keys are kept; a cell that does not read is named and
+   nothing is saved.
+5. **Loads** (done): a preset (a thumb on the back, a finger on the front, a grip on a long or short
+   side, a pocket squeeze) at a place (the part selected in KiCad, a pocket, the board's middle, any
+   part), then the numbers in a table.
+6. **Strength** (done): Quick or Careful, a verdict per load in plain words with its fix ("Make the
+   back 1.4 mm", "add a rib inside, 2.0 mm wide and 2.8 mm deep"), Apply (`cradl_verdict.py`, the
+   same as `cradl strength --apply`). Still to come: the weak spot marked on the board.
+7. **Build** (done): the case, its log, a render. It builds from the saved board file and offers to
+   save first.
+8. **Print** (done): make the calibration print, a form for its measurements (the comb as a choice
+   of slot), work out the scale and use it; write the print files (STL and STEP, scaled).
+9. **Settings** (done): kicad-cli, FreeCAD and the strength check's Python chosen with a file picker
+   where they are not found, and that Python installed with one click (a virtual environment with
+   gmsh, scikit-fem and the rest).
+
+Nothing an engineer does needs a file written by hand (decided 30 December 2026); the files stay
+for review, versioning and the command line.
 
 The config stays a JSON file beside the board (`<board>.cradl.json`), written by the window, so a
 case is reviewable and versioned with the board, and the command line reads the same file.
@@ -123,7 +137,9 @@ out-of-memory killer may stop it.
 3. **Editing, task first**: suggestions, the selected part and the plan on the board (30 December
    2026: `cradl_suggest.py`, `cradl_plan.py`, `cradl suggest`, `cradl preview`, the window's
    Suggestions and Selected part tabs and its plan button, through `kicad-plugin/cradl_bridge.py`;
-   tested offscreen with a stand-in for KiCad); then the case as questions and the loads.
+   tested offscreen with a stand-in for KiCad); the Case, Loads, Strength and Print tabs and
+   Settings the same day, so nothing needs writing by hand (`cradl_schema.py`, `cradl_verdict.py`,
+   `kicad-plugin/cradl_tabs.py`).
 4. **Results in KiCad**: the case footprint in the 3D viewer, strength peaks as markers, the
    calibration workflow.
 5. **Packaging**: a KiCad Plugin and Content Manager package (GPL-3.0); CI for the command line,

@@ -1,0 +1,23 @@
+{
+ "command": "python3 -I test/test_cradl_verdict.py",
+ "mutants": [
+  {"name": "deflection not judged", "file": "cradl_verdict.py",
+   "old": "        bend_ok = r['deflection_mm'] <= r['limit_mm']", "new": "        bend_ok = True"},
+  {"name": "walls not rounded up", "file": "cradl_verdict.py",
+   "old": "    return math.ceil(v * 10 - 1e-9) / 10", "new": "    return round(v, 1)"},
+  {"name": "hand-placed ribs dropped", "file": "cradl_verdict.py",
+   "old": "    cfg['ribs'] = [x for x in cfg.get('ribs', []) if 'load' not in x] + list(tb['ribs'])", "new": "    cfg['ribs'] = list(tb['ribs'])"},
+  {"name": "the config changed in place", "file": "cradl_verdict.py",
+   "old": "    tb = resin_table(strength, resin)\n    cfg = dict(cfg)", "new": "    tb = resin_table(strength, resin)"},
+  {"name": "the named resin ignored", "file": "cradl_verdict.py",
+   "old": "    name = resin or strength['material']", "new": "    name = strength['material']"},
+  {"name": "a rib's depth from the wrong end", "file": "cradl_verdict.py",
+   "old": "            depth = rib.get('height') or abs((rib['to'][0] - rib['from'][0]) + (rib['to'][1] - rib['from'][1]))", "new": "            depth = rib.get('height') or abs(rib['to'][1])"},
+  {"name": "put None does not remove", "file": "cradl_schema.py",
+   "old": "        if value is None:\n            cur.pop(last, None)", "new": "        if False:\n            cur.pop(last, None)"},
+  {"name": "an empty optional parsed as a number", "file": "cradl_schema.py",
+   "old": "    if kind in ('optional_mm',) and text == '':", "new": "    if False:"},
+  {"name": "unknown keys not reported", "file": "cradl_schema.py",
+   "old": "        if not k.startswith('_') and k not in known:", "new": "        if False:"}
+ ]
+}

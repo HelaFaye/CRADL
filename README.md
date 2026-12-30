@@ -23,7 +23,7 @@ for comparison). `cradl.sh` does the build's steps from a shell.
 
 Needs KiCad (10; its Python and kicad-cli), FreeCAD (its freecadcmd; OpenCASCADE), and for
 `cradl_strength.py` a Python with gmsh, scikit-fem, meshio, scipy, numpy and pyamg. Tests:
-`python3 test/test_cradl_strength.py`, `python3 test/test_cradl_calibrate.py`, `python3 test/test_cradl_kicad.py`, `python3 test/test_cradl_render.py`, `python3 test/test_cradl_plugin.py`, `python3 test/test_cradl_suggest.py`, `python3 test/test_cradl_window.py` (its mesh checks skip without gmsh and scikit-fem);
+`python3 test/test_cradl_strength.py`, `python3 test/test_cradl_calibrate.py`, `python3 test/test_cradl_kicad.py`, `python3 test/test_cradl_render.py`, `python3 test/test_cradl_plugin.py`, `python3 test/test_cradl_suggest.py`, `python3 test/test_cradl_window.py`, `python3 test/test_cradl_tabs.py`, `python3 test/test_cradl_verdict.py` (its mesh checks skip without gmsh and scikit-fem);
 mutation checks: `FEM_PYTHON=<a Python with gmsh> python3 tools/mutants.py test/mutants/cradl_strength.json`.
 
 First made for the touch carrier of [gbagate](https://github.com/HelaFaye/gbagate)

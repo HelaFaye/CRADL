@@ -57,12 +57,13 @@ def rect(x0, y0, x1, y1):
 def flap_strain(cfg, factor):
     """the strain a flap's hinge may bend to: the resin's, as cradl_case.py works it out"""
     try:
+        import cradl_resins
         import cradl_strength as cs
         mat = cfg.get('material', {})
         catalog = mat.get('catalog', 'materials/resins.json')
         if not os.path.exists(catalog):
             catalog = os.path.join(HERE, catalog)
-        resin = next((r for r in cs.resins(catalog) if mat.get('name', 'Blu').lower() in r['name'].lower()), None)
+        resin = next((r for r in cradl_resins.resins(catalog) if mat.get('name', 'Blu').lower() in r['name'].lower()), None)
         if resin:
             return cs.snap_strain(resin['strength'], resin['modulus'], factor), resin['name']
     except Exception:
