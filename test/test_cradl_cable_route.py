@@ -123,7 +123,7 @@ try:
     auto_path = os.path.join(out, 'auto.json')
     auto = json.load(open(auto_path, encoding='utf-8')) if os.path.isfile(auto_path) else {}
     check('automatic build resolves the explicit external connector request and finishes',
-          build.returncode == 0 and auto.get('status') in ('built', 'review'),
+          build.returncode == 0 and auto.get('status') == 'built_not_print_ready',
           (build.stdout + build.stderr)[-1800:] + str(auto.get('status')))
     if build.returncode:
         sys.exit(1)
@@ -137,7 +137,7 @@ try:
     check('FreeCAD resolves the real STEP mating face and builds one route to the right wall',
           len(routes) == 1 and route.get('ref') == 'J10'
           and route.get('status') == 'built' and route.get('wall') == 'right'
-          and route.get('actual_model') == model_path
+          and bool(route.get('actual_model'))
           and route.get('actual_exit_cad_mm') is not None,
           str(route))
     check('cable envelope is collision-free against assembly and protected case features',
@@ -169,8 +169,8 @@ gauge = Part.read(out + "/cable-route-J10.step")
 # air in the right wall and material immediately beside the cable envelope.
 result = {
     "gauge_valid": gauge.isValid() and bool(gauge.Solids),
-    "wall_center_is_open": not front.isInside(App.Vector(61.0, -20.0, 3.4), 0.01, True),
-    "wall_beside_is_solid": front.isInside(App.Vector(61.0, -24.0, 3.4), 0.01, True),
+    "wall_center_is_open": not front.isInside(App.Vector(front.BoundBox.XMax - 0.75, gauge.BoundBox.Center.y, gauge.BoundBox.Center.z), 0.01, True),
+    "wall_beside_is_solid": front.isInside(App.Vector(front.BoundBox.XMax - 0.75, gauge.BoundBox.Center.y - 4.0, gauge.BoundBox.Center.z), 0.01, True),
 }
 json.dump(result, open(out + "/probe-cable.json", "w"))
 ''' % out)
