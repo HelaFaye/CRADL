@@ -34,6 +34,8 @@ def _is_number(value):
 def _catalog_path(value, base_dir):
     if not value:
         return os.path.join(HERE, 'materials', 'resins.json')
+    if not isinstance(value, str):
+        raise ValueError('material catalog path must be a string')
     if os.path.isabs(value):
         return value
     candidates = [os.path.join(base_dir, value), os.path.join(HERE, value)]
