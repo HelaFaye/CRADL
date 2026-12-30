@@ -55,10 +55,10 @@ check('known resin and mounting-hole fastening pass their input checks',
 check('missing component models and heuristic features require review',
       by_id['component_models']['status'] == 'review'
       and by_id['feature_review']['status'] == 'review')
-check('unresolved model references prevent build readiness',
+check('model resolution is a post-export gate and does not block a first build',
       by_id['model_resolution']['status'] == 'unverified'
       and by_id['model_resolution']['gate'] == 'print'
-      and report['ready_to_build'] is False)
+      and report['ready_to_build'] is True)
 check('FEM, print calibration and final STEP validation remain print gates',
       by_id['fem_results']['gate'] == 'print'
       and by_id['print_calibration']['gate'] == 'print'
