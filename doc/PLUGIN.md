@@ -143,12 +143,16 @@ out-of-memory killer may stop it.
    of gbagate's carrier): a field added, changed and removed (hidden, on F.Fab like KiCad's own),
    a rule area added and removed (every restriction allowed: a marker only), the plan drawn (17
    shapes, 63 items on User.4) and erased, the selection set and read, the board's other fields
-   untouched. Not yet checked: that each change undoes with Ctrl+Z as one step.
+   untouched. And unattended (`test/test_cradl_live.py`): KiCad's editor on Xvfb with a copy of
+   the board and its own settings and socket, the window started as the button starts it and
+   driven, a suggestion accepted, undone and redone with KiCad's own undo (one step each), the
+   panel following a selection made in KiCad, the plan drawn and erased; all passing on the
+   carrier the same day.
 4. **Results in KiCad**: the case footprint in the 3D viewer, strength peaks as markers, the
    calibration workflow.
 5. **Packaging**: a KiCad Plugin and Content Manager package (GPL-3.0); CI for the command line,
-   and a smoke test of the plugin against a KiCad in CI (the IPC API needs a running GUI: a virtual
-   display, as the write-up above does).
+   and `test/test_cradl_live.py` against a KiCad in CI (the IPC API needs a running GUI: Xvfb, as
+   the test already runs it).
 
 ## Decisions
 
