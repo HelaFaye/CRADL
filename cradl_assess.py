@@ -174,7 +174,7 @@ def assess(board, cfg=None, base_dir=None, catalog_path=None):
     add('model_resolution', 'unverified', 'Model references have not yet been resolved by KiCad and checked in the exported board STEP.',
         ['The board parser records model references, not proof that each path exists or that the exported solid is valid.'],
         'Resolve every model through KiCad and inspect the exported board STEP before trusting relief geometry.',
-        gate='build')
+        gate='print')
 
     analysis_error = None
     try:
@@ -332,7 +332,7 @@ def main(argv):
             print('  %s — classification %s, geometry %s; review required' %
                   (item['id'], item.get('classification_confidence', item.get('confidence', 'unrated')),
                    item.get('geometry_confidence', 'unrated')))
-    return 1 if args.strict and not report['ready_to_print'] else 0
+    return 1 if args.strict and not report['ready_to_build'] else 0
 
 
 if __name__ == '__main__':
