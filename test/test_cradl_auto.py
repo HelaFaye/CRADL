@@ -11,6 +11,7 @@ sys.path.insert(0, HERE)
 
 import cradl_auto as ca  # noqa: E402
 import cradl_kicad as ck  # noqa: E402
+import cradl_plan as cp  # noqa: E402
 import cradl_rules as cr  # noqa: E402
 from window_fixtures import BOARD  # noqa: E402
 
@@ -142,6 +143,16 @@ check('route candidate does not masquerade as an applied case cut',
 check('connector route planning does not mutate original board or config',
       access_fp['fields']['CRADL_ACCESS_INTENT'] == 'external'
       and access_config == {'fasten': 'screws'})
+
+
+route_preview = cp.plan(access_board, access_config)
+route_preview_shapes = [shape for shape in route_preview if shape.get('kind') == 'cable_route']
+check('KiCad plan preview draws the candidate cable centerline and labels it unverified',
+      len(route_preview_shapes) == 1
+      and route_preview_shapes[0].get('polyline') == access_route.get('points')
+      and 'UNVERIFIED' in route_preview_shapes[0].get('label', '')
+      and route_preview_shapes[0].get('wall') == 'right',
+      str(route_preview_shapes))
 
 missing_exit_board = copy.deepcopy(access_board)
 missing_exit_board['footprints'][0]['fields'].pop('CRADL_CABLE_EXIT')
