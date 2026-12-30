@@ -138,6 +138,14 @@ def suggest(board, cfg):
         # external-access request creates a mating aperture or cable-egress route.
         connector_candidate = (role == 'connector' or
                                (role == 'auto' and (CONN_REF.match(ref) or CONN_WORDS.search(w))))
+        fields = fp.get('fields', {})
+        access_intent, access_intent_error = cradl_rules.connector_access_intent(
+            fields.get('CRADL_ACCESS_INTENT'))
+        if connector_candidate and access_intent_error:
+            covered.append({'kind': 'connector_access', 'ref': ref,
+                            'what': 'unsupported CRADL_ACCESS_INTENT %r; use external or internal'
+                                    % access_intent_error})
+            continue
         if connector_candidate:
             if access_intent == 'internal':
                 covered.append({'kind': 'connector_access', 'ref': ref,
@@ -148,7 +156,6 @@ def suggest(board, cfg):
                                 'what': 'exterior access is unspecified; no opening or cable route is inferred. Set CRADL_ACCESS_INTENT=external to expose it.'})
                 continue
 
-            fields = fp.get('fields', {})
             exit_direction = str(fields.get('CRADL_CABLE_EXIT') or '').strip().lower()
             profile_id = str(fields.get('CRADL_CABLE_PROFILE') or '').strip()
             ref_match = bool(CONN_REF.search(ref))
