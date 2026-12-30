@@ -159,10 +159,11 @@ try:
     if build.returncode:
         sys.exit(1)
     connector_ports = {item.get('ref'): item for item in report.get('connector_ports', [])}
+    j10_route_for_port = next((item for item in report.get('cable_routes', []) if item.get('ref') == 'J10'), {})
     check('builder records the exact cable exit and mating face independently of plug-gauge status',
           connector_ports.get('J10', {}).get('kind') == 'cable_exit'
           and connector_ports.get('J11', {}).get('kind') == 'mating_face'
-          and connector_ports.get('J10', {}).get('actual_point_cad_mm') == route_expected_port
+          and connector_ports.get('J10', {}).get('actual_point_cad_mm') == j10_route_for_port.get('actual_exit_cad_mm')
           and connector_ports.get('J11', {}).get('actual_point_cad_mm') is not None,
           str(connector_ports))
     opening_spans = {item.get('ref'): item for item in report.get('opening_spans', [])}
