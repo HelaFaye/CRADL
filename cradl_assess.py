@@ -171,10 +171,18 @@ def assess(board, cfg=None, base_dir=None, catalog_path=None):
         'Resolve every model through KiCad and inspect the exported board STEP before trusting relief geometry.',
         gate='build')
 
-    suggestions = cradl_suggest.suggest(board, cfg)
+    analysis_error = None
+    try:
+        suggestions = cradl_suggest.suggest(board, cfg)
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError) as ex:
+        suggestions = {'suggestions': [], 'covered': []}
+        analysis_error = '%s: %s' % (type(ex).__name__, ex)
     proposed = suggestions.get('suggestions', [])
     role_errors = [c for c in suggestions.get('covered', [])
                    if c.get('kind') == 'classification' and 'unsupported CRADL_ROLE' in c.get('what', '')]
+    if analysis_error:
+        add('feature_analysis', 'blocker', 'CRADL could not safely analyze the board/config feature candidates.',
+            [analysis_error], 'Correct the named board metadata or config issue before generating the case.')
     if role_errors:
         add('component_roles', 'blocker', 'One or more footprints have an unrecognized CRADL_ROLE value.',
             [c['ref'] + ': ' + c['what'] for c in role_errors],
