@@ -43,6 +43,14 @@ FITS = [('Standard', None), ('Loose (+0.3 mm)', '0.3'), ('Very loose (+0.6 mm)',
 DIRECTIONS = [('toward the board\'s middle', None), ('toward +X (right)', (1, 0)), ('toward -X (left)', (-1, 0)),
               ('toward +Y (down)', (0, 1)), ('toward -Y (up)', (0, -1))]
 WALLS = ['top', 'bottom', 'left', 'right']
+ROLE_CHOICES = [
+    ('Automatic (infer from board)', ''),
+    ('Ignore for automatic case design', 'ignore'),
+    ('Connector / cable interface', 'connector'),
+    ('Push button', 'button'),
+    ('Radio / antenna module', 'radio'),
+    ('Display / screen', 'display'),
+]
 
 
 def cradl_home():
@@ -202,6 +210,14 @@ class Window:
         self.part_lbl = QtWidgets.QLabel('Select a footprint in KiCad.')
         self.part_lbl.setWordWrap(True)
         pl.addWidget(self.part_lbl)
+        role_row = QtWidgets.QHBoxLayout()
+        role_row.addWidget(QtWidgets.QLabel('Interpret this part as'))
+        self.role_box = QtWidgets.QComboBox()
+        for label, value in ROLE_CHOICES:
+            self.role_box.addItem(label, value)
+        self.role_box.setToolTip('Explicit component role overrides library-name heuristics. It does not replace geometric or mechanical verification.')
+        role_row.addWidget(self.role_box, 1)
+        pl.addLayout(role_row)
         box = QtWidgets.QGroupBox('Where the case meets it')
         bl = QtWidgets.QGridLayout(box)
         self.r_cover = QtWidgets.QRadioButton('Cover it')
@@ -271,7 +287,7 @@ class Window:
         self.part_apply = QtWidgets.QPushButton('Apply')
         pl.addWidget(self.part_apply)
         pl.addStretch(1)
-        self.part_widgets = [box, self.reach, self.press, self.flap_dir, self.flap_wr, self.flap_wf, self.fit, self.part_apply] + self.tol
+        self.part_widgets = [self.role_box, box, self.reach, self.press, self.flap_dir, self.flap_wr, self.flap_wf, self.fit, self.part_apply] + self.tol
         self.fit.currentIndexChanged.connect(lambda i: [sp.setVisible(i == len(FITS) - 1) for sp in self.tol])
         self.size_box.currentIndexChanged.connect(lambda i: [sp.setEnabled(i == 1) for sp in (self.size_w, self.size_h)])
         self.tabs.addTab(part, 'Selected part')
@@ -535,7 +551,7 @@ class Window:
                 'size': size, 'part': part,
                 'window': windows[0]['name'] if windows else None, 'pocket': pockets[0]['name'] if pockets else None,
                 'flaps': flaps, 'flap': cfg['buttons'][flaps[0]] if flaps else None, 'tolerance': tol,
-                'reach': (fp.get('access') != 'none') if fp.get('jumper') else bool(fp.get('access'))}
+                'role': fp.get('role', ''), 'reach': (fp.get('access') != 'none') if fp.get('jumper') else bool(fp.get('access'))}
 
     def show_part(self, ref):
         st = self.part_state(ref) if ref else None
@@ -546,6 +562,12 @@ class Window:
             return
         fp = st['fp']
         self.part_lbl.setText('<b>%s</b> (%s), on the %s' % (ref, fp.get('value') or fp.get('lib', ''), fp['side']))
+        role = st['role']
+        role_index = next((i for i in range(self.role_box.count()) if self.role_box.itemData(i) == role), -1)
+        if role_index < 0 and role:
+            self.role_box.addItem('Unrecognized role: %s (select a valid role to replace)' % role, role)
+            role_index = self.role_box.count() - 1
+        self.role_box.setCurrentIndex(max(0, role_index))
         {'cover': self.r_cover, 'opening': self.r_open, 'window': self.r_window, 'pocket': self.r_pocket}[st['mode']].setChecked(True)
         self.wall_box.setCurrentText(st['wall'])
         self.shaped.setChecked(st['shaped'])
@@ -598,6 +620,9 @@ class Window:
             return
         fp = st['fp']
         try:
+            role = self.role_box.currentData()
+            if role != st['role']:
+                self.bridge.set_field(ref, 'CRADL_ROLE', role or None)
             want = ('opening' if self.r_open.isChecked() else 'window' if self.r_window.isChecked()
                     else 'pocket' if self.r_pocket.isChecked() else 'cover')
             if want == 'opening':
