@@ -47,6 +47,11 @@ try:
     w = ca.Window(k, ROOT, app)
     ids = [s['id'] for s in w.shown]
     check('suggestions shown: the USB-C opening, the flap, the antenna pocket', sorted(ids) == ['button:SW1', 'opening:J1', 'pocket:U1'], str(ids))
+    check('heuristic candidates require review and cannot be bulk-accepted',
+          all(s.get('review_required') is True for s in w.shown) and not w.accept_all.isEnabled())
+    w.do_accept_all()
+    check('bulk acceptance leaves every unverified candidate untouched',
+          not k.calls and sorted(s['id'] for s in w.shown) == ['button:SW1', 'opening:J1', 'pocket:U1'], str(k.calls))
     check('already set: J3', any('J3' in w.cov_list.item(i).text() for i in range(w.cov_list.count())))
     check('no config yet: the window says accepting starts one', 'none yet' in w.cfg_lbl.text())
     check('the plan goes on the last user layer by default', w.plan_layer.currentText() == 'User.4')
