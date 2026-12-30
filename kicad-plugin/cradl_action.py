@@ -568,9 +568,16 @@ class Window:
 
     # ---------------------------------------------------------------- the selected part
     def update_cable_profile_controls(self):
-        custom = self.cable_profile_box.currentData() == 'custom'
+        profile_id = self.cable_profile_box.currentData()
+        custom = profile_id == 'custom'
         self.cable_diameter_box.setEnabled(custom)
         self.cable_bend_box.setEnabled(custom)
+        # Known profiles show their sourced dimensions read-only; custom profiles expose
+        # editable values. This prevents a selected profile from looking like an unknown 0 mm cable.
+        profile = cradl_rules.CONNECTOR_CABLE_PROFILES.get(profile_id)
+        if profile and not custom:
+            self.cable_diameter_box.setValue(float(profile['cable_diameter_mm']))
+            self.cable_bend_box.setValue(float(profile['minimum_bend_radius_mm']))
 
     def poll_selection(self):
         try:
@@ -755,7 +762,7 @@ class Window:
                     set_connector_field('CRADL_CABLE_DIAMETER', None)
                     set_connector_field('CRADL_CABLE_BEND_RADIUS', None)
                 clearance = self.cable_clearance_box.value()
-                set_connector_field('CRADL_CABLE_CLEARANCE', round(clearance, 3) if clearance > 0 else None)
+                set_connector_field('CRADL_CABLE_CLEARANCE', round(clearance, 3))
             self.apply_flap(st, fp, ref)
             self.note('%s: applied' % ref)
         except (cradl_bridge.NotInKiCad, ValueError) as ex:
