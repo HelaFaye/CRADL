@@ -199,10 +199,25 @@ radius where specified. These are sample cable products, not universal cable-fam
 Unknown cables require an explicit cable diameter and bend-radius input. The calculated passage
 diameter is the cable diameter plus twice the selected radial clearance.
 
-**Implementation status:** the profile resolver is implemented and unit-tested. The current
-suggestion/build path still only automatically proposes connectors at the PCB edge; it does not
-yet infer mating-face orientation, generate mating windows, or route/verify an interior cable slot.
-Those remain explicit automation milestones, not capabilities implied by the profile registry.
+Connector routing metadata is recorded on each footprint with these fields:
+
+- `CRADL_ACCESS_INTENT`: `external` or `internal`. Unset means unspecified; CRADL never assumes
+  that every connector must be exposed.
+- `CRADL_CABLE_PROFILE`: one of the versioned sample profiles or `custom`.
+- `CRADL_CABLE_EXIT`: `left`, `right`, `top` or `bottom`, relative to the KiCad board frame.
+- `CRADL_CABLE_DIAMETER`, `CRADL_CABLE_BEND_RADIUS`, `CRADL_CABLE_CLEARANCE`: optional custom
+  dimensions and radial fit clearance, in millimetres.
+
+These are independent of `CRADL_ACCESS`, which continues to mean jumper or service access holes.
+
+**Implementation status:** the KiCad editor captures these fields; the board parser preserves them;
+and `cradl_access.py` produces a review-only 2D route candidate. It prefers a straight path and can
+search orthogonal detours around conservative footprint/keep-out boxes while respecting minimum
+bend-radius spacing. This is not the finished cable router: it does not resolve the actual STEP
+cable-exit face, create a 3D swept cable solid, cut the slot into the conformal skins, or prove
+collision-free passage. Consequently, `cradl build` deliberately blocks when an exterior cable route
+is requested, rather than generate a case with the requested opening missing.
+
 
 ### Automatic first-pass case design
 
