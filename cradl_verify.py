@@ -162,6 +162,18 @@ def verify(out_dir, config=None):
                 shape = Part.read(path)
                 if shape.isNull() or not shape.Solids or not shape.isValid():
                     bad_print.append('%s: invalid or no solid' % path)
+                    continue
+                bb = shape.BoundBox
+                actual_size = [bb.XLength, bb.YLength, bb.ZLength]
+                expected_size = [float(metrics['size_mm'][i]) * float(scale[i]) for i in range(3)]
+                if any(abs(actual_size[i] - expected_size[i]) > 0.04 for i in range(3)):
+                    bad_print.append('%s: size %.4f,%.4f,%.4f mm; expected %.4f,%.4f,%.4f mm' %
+                                     (path, actual_size[0], actual_size[1], actual_size[2],
+                                      expected_size[0], expected_size[1], expected_size[2]))
+                expected_volume = float(metrics['volume_cm3']) * scale[0] * scale[1] * scale[2]
+                if abs(float(shape.Volume) / 1000.0 - expected_volume) > max(0.02, expected_volume * 0.01):
+                    bad_print.append('%s: volume %.5f cm3; expected %.5f cm3' %
+                                     (path, float(shape.Volume) / 1000.0, expected_volume))
             except Exception as ex:
                 bad_print.append('%s: %s: %s' % (path, type(ex).__name__, ex))
         if missing_print or bad_print:
@@ -263,7 +275,8 @@ def verify(out_dir, config=None):
     counts = {key: sum(c['status'] == status for c in checks)
               for key, status in (('blockers', 'blocker'), ('review', 'review'),
                                   ('unverified', 'unverified'), ('passed', 'pass'))}
-    status = 'blocked' if counts['blockers'] else 'review' if counts['review'] else 'verified'
+    status = ('blocked' if counts['blockers'] else 'review' if counts['review']
+              else 'unverified' if counts['unverified'] else 'verified')
     return {
         'verification_version': VERSION,
         'status': status,
