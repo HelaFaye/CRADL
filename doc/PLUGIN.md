@@ -39,6 +39,7 @@ up, build it, see it, check its strength, make the calibration print, export wha
                                           ▼
                                        `cradl` command line (subprocesses, JSON progress)
                                           ├─ board reader (no SWIG: parses .kicad_pcb)
+                                          ├─ assess      (read-only design readiness gates)
                                           ├─ kicad-cli  (STEP export, renders)
                                           ├─ freecadcmd (case, calibration print)
                                           └─ FEM Python (gmsh, scikit-fem, pyamg: strength)
