@@ -738,8 +738,28 @@ def main():
         for other in spec.get('footprints', []):
             if other.get('ref') == ref:
                 continue
+            other_models = set(other.get('models') or [])
+            other_model_resolved = any(
+                name in other_models for name, _ in parts
+            )
+            if not other_model_resolved and other.get('courtyard'):
+                # An unmodelled component has unknown height/shape. Reserve its courtyard
+                # rather than route through an area that is only empty because its STEP is absent.
+                obstacle_boxes.append(other['courtyard'])
             for keepout in other.get('keepouts', []):
                 obstacle_boxes.append(keepout.get('box', keepout))
+        # Reserve fastening hardware even though screws themselves are not part of the board STEP.
+        if cfg.get('fasten', 'screws') == 'snap':
+            fastener_diameter = float(cfg.get('peg', {}).get('boss') or 5.6)
+        else:
+            fastener_diameter = float(cfg.get('screw', [3.4, 6.2, 2.2])[1])
+        fastener_radius = fastener_diameter / 2.0
+        for hole in spec.get('holes', []):
+            hx, hy = float(hole['x']), float(hole['y'])
+            obstacle_boxes.append([
+                hx - fastener_radius, hy - fastener_radius,
+                hx + fastener_radius, hy + fastener_radius,
+            ])
         for area in spec.get('rule_areas', []):
             if area.get('side') in (fp_.get('side', 'front'), 'both'):
                 obstacle_boxes.append(area.get('box', area))
