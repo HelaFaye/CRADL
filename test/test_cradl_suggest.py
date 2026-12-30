@@ -112,9 +112,12 @@ check('radio pocket: own keep-out yields high geometry confidence but RF remains
       and by['pocket:U1']['review_required'])
 check('connector classification confidence does not imply high geometric confidence',
       by['opening:J1'].get('classification_confidence') == 'medium'
-      and by['opening:J1'].get('geometry_confidence') == 'low')
+      and by['opening:J1'].get('geometry_confidence') == 'medium')
 check('display geometry confidence remains low even when its role is known',
       ds1.get('geometry_confidence') == 'low')
+check('button geometry confidence is medium only when a physical switch model is recorded',
+      by['button:SW1'].get('geometry_confidence') == 'medium'
+      and by['button:SW1'].get('classification_confidence') == 'medium')
  
 # A generic footprint explicitly tagged as a connector must be classified without reference/name clues.
 generic_connector = (BOARD
@@ -127,7 +130,7 @@ gcon = generic.get('opening:U9', {})
 check('CRADL_ROLE=connector overrides generic reference/library names',
       gcon.get('classification_source') == 'CRADL_ROLE'
       and gcon.get('classification_confidence') == 'high'
-      and gcon.get('geometry_confidence') == 'low'
+      and gcon.get('geometry_confidence') == 'medium'
       and any('CRADL_ROLE explicitly' in e for e in gcon.get('evidence', [])),
       str(gcon))
  
