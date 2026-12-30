@@ -190,7 +190,7 @@ def write_json(path, value):
     tmp = path + '.tmp'
     with open(tmp, 'w', encoding='utf-8') as stream:
         json.dump(value, stream, indent=2)
-        stream.write('\\n')
+        stream.write('\n')
     os.replace(tmp, path)
 
 
@@ -483,12 +483,6 @@ def cmd_strength(args):
     return run('strength', [py, '-u', os.path.join(HERE, 'cradl_strength.py')] + args)
 
 
-
-
-def cmd_strength(args):
-    py = need('a Python with gmsh and scikit-fem', find_fem_python(),
-              'pip install gmsh scikit-fem meshio scipy numpy pyamg, then set CRADL_FEM_PYTHON to that Python.')
-    return run('strength', [py, '-u', os.path.join(HERE, 'cradl_strength.py')] + args)
 
 
 def cmd_calibrate(args):
