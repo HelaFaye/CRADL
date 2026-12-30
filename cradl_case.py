@@ -457,6 +457,12 @@ def main():
             cuts[nl - 1].append(rbox(X(px0), X(px1), Y(py1), Y(py0), bounds[nl - 1] - 1, top + 1, cfg['window_radius']))
         if wdw['side'] in ('back', 'both'):
             cuts[0].append(rbox(X(px0), X(px1), Y(py1), Y(py0), floor - 1, zb, cfg['window_radius']))
+    opening_spans = []                                     # each opening along its wall, board coordinates (the preview)
+
+    def span_record(o, a0, a1, how):
+        lo, hi = (a0 - dx, a1 - dx) if o['wall'] in ('top', 'bottom') else (dy - a1, dy - a0)
+        opening_spans.append({'ref': o['ref'], 'wall': o['wall'], 'size': o['size'], 'part': o['part'],
+                              'shape': o['shape'], 'span': [round(lo, 3), round(hi, 3)], 'how': how})
     for o in spec['openings']:
         cx0, cy0, cx1, cy1 = o['courtyard']
         near = (X(cx0) - 3, X(cx1) + 3, Y(cy1) - 3, Y(cy0) + 3)
@@ -482,6 +488,10 @@ def main():
                 g = shaped_opening(s, wall, edge, outer, margin)
                 if g is not None:
                     gb = g.BoundBox
+                    if wall in ('top', 'bottom'):
+                        span_record(o, gb.XMin, gb.XMax, 'shaped')
+                    else:
+                        span_record(o, gb.YMin, gb.YMax, 'shaped')
                     for i in layers_of(gb.ZMin, gb.ZMax):
                         cuts[i].append(g)
                     done.append(g)
@@ -500,6 +510,7 @@ def main():
             else:
                 m = cfg['plug_margin']
                 a0, a1, z0, z1 = a0 - m, a1 + m, z0 - m, z1 + m
+            span_record(o, a0, a1, 'box')
             # from 1 mm inside the part's face on that wall (a connector's mouth: the plug stops there)
             # out through the wall
             if wall == 'top':
@@ -949,7 +960,7 @@ def main():
                  '' if shape.isValid() else ', NOT VALID'))
     report.update({'parts': len(parts), 'solids': len(solids), 'files': names, 'cuts': [len(x) for x in cuts],
                    'recess': cfg['recess'], 'boxed_solids': boxed, 'tolerated_solids': tolerated,
-                   'shaped_openings': shaped, 'module_boards': modules, 'ribs': len(cfg.get('ribs', [])), 'lips': len(lips),
+                   'shaped_openings': shaped, 'opening_spans': opening_spans, 'module_boards': modules, 'ribs': len(cfg.get('ribs', [])), 'lips': len(lips),
                    'lip_radius': lip_rounded[0], 'skin_blends': blended[0],
                    'fasten': cfg.get('fasten', 'screws'), 'pegs': len(pegs), 'front_pins': len(front_pins),
                    'buttons': button_report, 'peg_clashes': peg_clashes, 'snaps': snap_report, 'pads': len(cfg.get('pads', [])),

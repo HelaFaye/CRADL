@@ -10,8 +10,8 @@
   {
    "name": "shells not moulded",
    "file": "cradl_suggest.py",
-   "old": "                    value = wall + (' shape+0.5' if shaped else '')",
-   "new": "                    value = wall"
+   "old": "                value = wall + (' shape+0.5' if shaped else '')",
+   "new": "                value = wall"
   },
   {
    "name": "side-pressed switches given flaps",
@@ -44,12 +44,6 @@
    "new": "            done = []"
   },
   {
-   "name": "marked openings proposed again",
-   "file": "cradl_suggest.py",
-   "old": "                if ref in marked:",
-   "new": "                if False:"
-  },
-  {
    "name": "case outline without the edge clearance",
    "file": "cradl_plan.py",
    "old": "    g = s['edge_clear'] + s['wall']",
@@ -76,8 +70,32 @@
   {
    "name": "plug margin ignored",
    "file": "cradl_plan.py",
-   "old": "            a0, a1 = cx0 - m, cx1 + m",
-   "new": "            a0, a1 = cx0, cx1"
+   "old": "                spans = [[lo - m, hi + m]]",
+   "new": "                spans = [[lo, hi]]"
+  },
+  {
+   "name": "a marked footprint away from the edge not listed",
+   "file": "cradl_suggest.py",
+   "old": "        if ref in marked:                                  # its opening is set, wherever it is",
+   "new": "        if False:"
+  },
+  {
+   "name": "flaps tied to no footprint not listed",
+   "file": "cradl_suggest.py",
+   "old": "        if i not in used_buttons:",
+   "new": "        if False:"
+  },
+  {
+   "name": "the build's spans used even when the opening changed",
+   "file": "cradl_plan.py",
+   "old": "                if (sp['wall'], sp['size'], sp['part'], sp['shape']) == (wall, o['size'], o['part'], o['shape'])]",
+   "new": "                ]"
+  },
+  {
+   "name": "the build's spans never used",
+   "file": "cradl_plan.py",
+   "old": "        if same:\n            spans, note = same, 'from the last build'",
+   "new": "        if False:\n            spans, note = same, 'from the last build'"
   }
  ]
 }

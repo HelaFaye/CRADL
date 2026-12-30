@@ -3,14 +3,15 @@
 KiCad window puts these on a user layer of the board (the preview), so a misplaced opening or flap is
 seen before a build of minutes. `cradl preview` prints them.
 
-    python3 cradl_plan.py BOARD.kicad_pcb CRADL.json [--json]
+    python3 cradl_plan.py BOARD.kicad_pcb CRADL.json [CASEDIR] [--json]
 
 Shapes, each a polygon or a circle with a label:
 
   - the case's outline: the board grown by edge_clear and the wall;
-  - each opening: where it goes through its wall, the part's extent along the wall grown by the plug
-    margin (or its W x H), from the board's edge to the case's outside. Approximate: the build cuts
-    from the part's 3D model where it meets the wall;
+  - each opening: where it goes through its wall, from the board's edge to the case's outside. Its
+    span along the wall is the last build's (CASEDIR/report.json, opening_spans: cut from the part's
+    3D model where it meets the wall) when the opening is unchanged since; otherwise estimated from
+    the courtyard grown by the plug margin (or its W, centred), and labelled approx.;
   - each button flap: its trapezoid (hinge, free end, widths) and the slot round it, its length from
     the resin as the build sizes it (cradl_strength.snap_length);
   - each pin (a snapped case) or screw at the mounting holes;
@@ -84,8 +85,11 @@ def trapezoid(at, toward, back_len, fwd_len, w_root, w_free):
             [fx - nx * w_free / 2, fy - ny * w_free / 2], [rx - nx * w_root / 2, ry - ny * w_root / 2]]
 
 
-def plan(board, cfg):
+def plan(board, cfg, report=None):
     s = settings(cfg)
+    built = {}
+    for sp in (report or {}).get('opening_spans', []):
+        built.setdefault(sp['ref'], []).append(sp)
     ox0, oy0, ox1, oy1 = board['board']['outline']
     g = s['edge_clear'] + s['wall']
     shapes = [{'kind': 'case', 'label': 'case outline', 'polygon': rect(ox0 - g, oy0 - g, ox1 + g, oy1 + g)}]
@@ -93,21 +97,27 @@ def plan(board, cfg):
         cx0, cy0, cx1, cy1 = o['courtyard']
         m = s['plug_margin'] if not o.get('shape') else (o['shape'] if o['shape'] > 0 else s.get('shape_margin', 0.5))
         wall = o['wall']
-        if wall in ('top', 'bottom'):
-            a0, a1 = cx0 - m, cx1 + m
-            if o.get('size'):
-                mid = (cx0 + cx1) / 2
-                a0, a1 = mid - o['size'][0] / 2, mid + o['size'][0] / 2
-            y_in, y_out = (oy0, oy0 - g) if wall == 'top' else (oy1, oy1 + g)
-            poly = rect(a0, min(y_in, y_out), a1, max(y_in, y_out))
+        same = [sp['span'] for sp in built.get(o['ref'], [])
+                if (sp['wall'], sp['size'], sp['part'], sp['shape']) == (wall, o['size'], o['part'], o['shape'])]
+        if same:
+            spans, note = same, 'from the last build'
         else:
-            a0, a1 = cy0 - m, cy1 + m
+            lo, hi = (cx0, cx1) if wall in ('top', 'bottom') else (cy0, cy1)
             if o.get('size'):
-                mid = (cy0 + cy1) / 2
-                a0, a1 = mid - o['size'][0] / 2, mid + o['size'][0] / 2
-            x_in, x_out = (ox0, ox0 - g) if wall == 'left' else (ox1, ox1 + g)
-            poly = rect(min(x_in, x_out), a0, max(x_in, x_out), a1)
-        shapes.append({'kind': 'opening', 'label': '%s opening (%s)' % (o['ref'], wall), 'polygon': poly, 'ref': o['ref']})
+                mid = (lo + hi) / 2
+                spans = [[mid - o['size'][0] / 2, mid + o['size'][0] / 2]]
+            else:
+                spans = [[lo - m, hi + m]]
+            note = 'approx.'
+        for a0, a1 in spans:
+            if wall in ('top', 'bottom'):
+                y_in, y_out = (oy0, oy0 - g) if wall == 'top' else (oy1, oy1 + g)
+                poly = rect(a0, min(y_in, y_out), a1, max(y_in, y_out))
+            else:
+                x_in, x_out = (ox0, ox0 - g) if wall == 'left' else (ox1, ox1 + g)
+                poly = rect(min(x_in, x_out), a0, max(x_in, x_out), a1)
+            shapes.append({'kind': 'opening', 'label': '%s opening (%s, %s)' % (o['ref'], wall, note), 'polygon': poly,
+                           'ref': o['ref'], 'from_build': bool(same)})
     for bt in cfg.get('buttons', []):
         t_f, travel, gap = bt.get('flap', 0.8), bt.get('travel', 0.25), bt.get('gap', 0.05)
         wr, wf = bt.get('width', [3.0, 5.0])
@@ -144,7 +154,8 @@ def main(argv):
         return 2
     board = cradl_kicad.read_board(args[0])
     cfg = json.load(open(args[1]))
-    shapes = plan(board, cfg)
+    rep = os.path.join(args[2], 'report.json') if len(args) > 2 else None
+    shapes = plan(board, cfg, json.load(open(rep)) if rep and os.path.exists(rep) else None)
     if '--json' in argv:
         print(json.dumps({'shapes': shapes}, indent=1))
     else:

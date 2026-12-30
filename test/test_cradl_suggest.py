@@ -131,5 +131,21 @@ check("SW1's flap: hinged behind the switch by the resin's flap length, as the b
 check("its hinge is away from SW2, its 5 mm free end 2 mm toward it",
       f1[0][0] < 30 and abs(f1[1][0] - 32) < 1e-9 and abs(abs(f1[1][1] - f1[2][1]) - 5.0) < 1e-9, str(f1))
 check('pockets and windows drawn', kinds.count('window') == 1, str(kinds))
+# covered: an opening set away from the edge, a flap tied to no footprint (a module's own switch)
+board_d = ck.read_board_text(BOARD.replace("'J2', 'Conn_01x04'", "'J2', 'Conn_01x04'"
+                             ).replace('(property "Value" "Conn_01x04")', '(property "Value" "Conn_01x04")\n    (property "CRADL_OPENING" "top 6x3")'))
+res_d = cs.suggest(board_d, {'buttons': [{'piece': 'back', 'at': [50, 5], 'free_toward': [45, 5], 'name': 'BOOT'}]})
+cov_d = [(c['kind'], c['ref'], c['what']) for c in res_d['covered']]
+check('covered: J2, marked though inside the board', ('opening', 'J2', 'its opening is set: top 6x3') in cov_d, str(cov_d))
+check('covered: a flap set over no switch footprint', ('button', '', 'a flap is set: BOOT at [50, 5]') in cov_d, str(cov_d))
+
+# the preview takes the last build's spans for an unchanged opening, and estimates a changed one
+rep = {'opening_spans': [{'ref': 'J3', 'wall': 'bottom', 'size': None, 'part': None, 'shape': None, 'span': [7.5, 12.5], 'how': 'box'}]}
+o3 = [x for x in cp.plan(board, cfg, rep) if x['kind'] == 'opening' and x['ref'] == 'J3']
+check("J3 unchanged since the build: the build's span, labelled so", len(o3) == 1 and o3[0]['polygon'][0] == [7.5, 40.05]
+      and o3[0]['polygon'][2] == [12.5, 42.35] and o3[0]['from_build'] and 'last build' in o3[0]['label'], str(o3))
+rep['opening_spans'][0]['wall'] = 'left'
+o3b = [x for x in cp.plan(board, cfg, rep) if x['kind'] == 'opening' and x['ref'] == 'J3']
+check('J3 changed since (another wall then): estimated, labelled approx.', not o3b[0]['from_build'] and 'approx.' in o3b[0]['label'])
 check("defaults read from cradl_case.py's DEFAULTS", cp.case_defaults()['wall'] == 1.6 and 'buttons' in cp.case_defaults())
 sys.exit(1 if fails else 0)

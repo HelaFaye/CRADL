@@ -78,31 +78,32 @@ def suggest(board, cfg):
     cx, cy = (outline[0] + outline[2]) / 2, (outline[1] + outline[3]) / 2
     fps = [f for f in board['footprints'] if f.get('ref')]
     holes = {h['ref'] for h in board.get('holes', [])}
-    switches = []
+    switches, used_buttons = [], set()
     for fp in fps:
         ref, w, box = fp['ref'], words_of(fp), fp['courtyard']
         if ref in holes:
+            continue
+        if ref in marked:                                  # its opening is set, wherever it is
+            covered.append({'kind': 'opening', 'ref': ref, 'what': 'its opening is set: %s' % fp['fields'].get('CRADL_OPENING', '')})
             continue
         # connectors at an edge
         if CONN_REF.match(ref) or CONN_WORDS.search(w):
             gaps = edge_gaps(box, outline)
             wall = min(gaps, key=gaps.get)
             if gaps[wall] <= EDGE_REACH:
-                if ref in marked:
-                    covered.append({'kind': 'opening', 'ref': ref, 'what': 'its opening is set: %s' % fp['fields'].get('CRADL_OPENING', '')})
-                else:
-                    shaped = bool(SHELLED.search(w))
-                    value = wall + (' shape+0.5' if shaped else '')
-                    out.append({'id': 'opening:%s' % ref, 'kind': 'opening', 'ref': ref,
-                                'title': '%s (%s): an opening in the %s wall%s' % (
-                                    ref, fp.get('value') or 'connector', wall, ', moulded to the plug' if shaped else ''),
-                                'why': 'a connector reaching the board\'s %s edge (%.1f mm from it)' % (wall, gaps[wall]),
-                                'change': {'field': {'ref': ref, 'name': 'CRADL_OPENING', 'value': value}},
-                                'box': box, 'side': fp['side']})
+                shaped = bool(SHELLED.search(w))
+                value = wall + (' shape+0.5' if shaped else '')
+                out.append({'id': 'opening:%s' % ref, 'kind': 'opening', 'ref': ref,
+                            'title': '%s (%s): an opening in the %s wall%s' % (
+                                ref, fp.get('value') or 'connector', wall, ', moulded to the plug' if shaped else ''),
+                            'why': 'a connector reaching the board\'s %s edge (%.1f mm from it)' % (wall, gaps[wall]),
+                            'change': {'field': {'ref': ref, 'name': 'CRADL_OPENING', 'value': value}},
+                            'box': box, 'side': fp['side']})
                 continue
         # push switches
         if (SW_REF.match(ref) or SW_WORDS.search(w)) and not SIDE_PRESSED.search(w):
-            near = [b for b in cfg.get('buttons', []) if inside(b['at'], box, 1.0)]
+            near = [i for i, b in enumerate(cfg.get('buttons', [])) if inside(b['at'], box, 1.0)]
+            used_buttons.update(near)
             if near:
                 covered.append({'kind': 'button', 'ref': ref, 'what': 'a flap is set over it'})
             else:
@@ -166,6 +167,16 @@ def suggest(board, cfg):
                     'title': '%s (%s): a flap in the case to press it through' % (fp['ref'], fp.get('value') or 'switch'),
                     'why': 'a push switch on the %s; %s' % (fp['side'], why),
                     'change': {'config': {'buttons': entry}}, 'box': fp['courtyard'], 'side': fp['side']})
+    # what is set but tied to no footprint seen above: flaps over a module's own switches, a pocket or
+    # window drawn by hand
+    claimed = {c['what'].split(': ', 1)[-1] for c in covered}
+    for i, b in enumerate(cfg.get('buttons', [])):
+        if i not in used_buttons:
+            covered.append({'kind': 'button', 'ref': '', 'what': 'a flap is set: %s at %s' % (b.get('name', 'button'), b['at'])})
+    for kind, items in (('pocket', board.get('pockets', [])), ('window', board.get('windows', []))):
+        for z in items:
+            if z['name'] not in claimed:
+                covered.append({'kind': kind, 'ref': '', 'what': 'on the board: %s' % z['name']})
     return {'suggestions': out, 'covered': covered}
 
 
