@@ -180,7 +180,7 @@ class Window:
         sl = QtWidgets.QVBoxLayout(sug)
         top = QtWidgets.QHBoxLayout()
         self.sug_head = QtWidgets.QLabel()
-        self.accept_all = QtWidgets.QPushButton('Accept all')
+        self.accept_all = QtWidgets.QPushButton('Accept all verified')
         top.addWidget(self.sug_head, 1)
         top.addWidget(self.accept_all)
         sl.addLayout(top)
@@ -406,7 +406,7 @@ class Window:
         self.open_out.setEnabled(bool(self.out_dir) and os.path.isdir(self.out_dir))
         live = bool(self.bridge and self.bridge.live)
         self.plan_btn.setEnabled(live and self.board is not None)
-        self.accept_all.setEnabled(live and self.sug_list.count() > 0)
+        self.accept_all.setEnabled(live and any(not s.get('review_required', True) for s in self.shown))
 
     # ---------------------------------------------------------------- suggestions
     def fill_suggestions(self, items, skipped):
@@ -418,11 +418,24 @@ class Window:
         for s in items:
             w = QtWidgets.QWidget()
             h = QtWidgets.QHBoxLayout(w)
-            txt = QtWidgets.QLabel('<b>%s</b><br><small>%s</small>' % (s['title'], s['why']))
+            confidence = s.get('confidence', 'unrated')
+            review = s.get('review_required', True)
+            decision = 'REVIEW REQUIRED' if review else 'verified for bulk acceptance'
+            rule_id = s.get('rule', 'unregistered rule')
+            evidence = '; '.join(s.get('evidence', []))
+            detail = '<br><small>%s confidence · %s · rule %s</small>' % (confidence, decision, rule_id)
+            if evidence:
+                detail += '<br><small>Evidence: %s</small>' % evidence
+            if review and s.get('review_reason'):
+                detail += '<br><small>Review: %s</small>' % s['review_reason']
+            txt = QtWidgets.QLabel('<b>%s</b><br><small>%s</small>%s' % (s['title'], s['why'], detail))
             txt.setWordWrap(True)
             h.addWidget(txt, 1)
             show = QtWidgets.QPushButton('Show')
-            acc = QtWidgets.QPushButton('Accept')
+            acc = QtWidgets.QPushButton('Review & accept' if review else 'Accept')
+            if review:
+                acc.setToolTip(s.get('review_reason', 'This heuristic needs human review.'))
+
             skip = QtWidgets.QPushButton('Skip')
             show.setEnabled(live)
             acc.setEnabled(live or 'config' in s['change'])
@@ -465,7 +478,8 @@ class Window:
         self.reload()
 
     def do_accept_all(self):
-        for s in list(self.shown):
+        eligible = [s for s in self.shown if not s.get('review_required', True)]
+        for s in eligible:
             try:
                 self.apply_change(s)
             except cradl_bridge.NotInKiCad as ex:
