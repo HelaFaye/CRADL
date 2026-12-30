@@ -441,6 +441,11 @@ def cmd_auto_pipeline(args):
                     for level in range(1, a.max_mesh_levels):
                         factor = 0.75 ** level
                         level_size, level_fine = a.size * factor, a.fine * factor
+                        refined_path = os.path.join(out, 'strength.json')
+                        try:
+                            os.remove(refined_path)
+                        except FileNotFoundError:
+                            pass
                         code = run(
                             'mesh convergence %d/%d' % (level + 1, a.max_mesh_levels),
                             [fem_python, '-u', os.path.join(HERE, 'cradl_strength.py'),
@@ -450,10 +455,13 @@ def cmd_auto_pipeline(args):
                             'level': level, 'size_mm': level_size, 'fine_mm': level_fine,
                             'exit_code': code,
                         }
-                        refined_path = os.path.join(out, 'strength.json')
                         if code:
                             mesh_levels.append(level_record)
                             mesh_error = 'FEM mesh refinement level %d exited with code %d.' % (level, code)
+                            break
+                        if not os.path.isfile(refined_path):
+                            mesh_levels.append(level_record)
+                            mesh_error = 'FEM mesh refinement level %d completed without a fresh strength.json.' % level
                             break
                         archived = os.path.join(out, 'strength.mesh-level-%02d.json' % level)
                         if os.path.isfile(refined_path):
