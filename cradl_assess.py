@@ -192,6 +192,10 @@ def assess(board, cfg=None, base_dir=None, catalog_path=None):
     proposed = suggestions.get('suggestions', [])
     role_errors = [c for c in suggestions.get('covered', [])
                    if c.get('kind') == 'classification' and 'unsupported CRADL_ROLE' in c.get('what', '')]
+    access_intent_errors = [
+        c for c in suggestions.get('covered', [])
+        if c.get('kind') == 'connector_access' and 'unsupported CRADL_ACCESS_INTENT' in c.get('what', '')
+    ]
     if analysis_error:
         add('feature_analysis', 'blocker', 'CRADL could not safely analyze the board/config feature candidates.',
             [analysis_error], 'Correct the named board metadata or config issue before generating the case.')
@@ -200,7 +204,12 @@ def assess(board, cfg=None, base_dir=None, catalog_path=None):
             [c['ref'] + ': ' + c['what'] for c in role_errors],
             'Select a supported role or clear the field to return to automatic inference.',
             [c['ref'] for c in role_errors])
-    elif proposed:
+    if access_intent_errors:
+        add('connector_access_intent', 'blocker', 'One or more connectors have an unsupported CRADL_ACCESS_INTENT value.',
+            [c['ref'] + ': ' + c['what'] for c in access_intent_errors],
+            'Use external or internal, or clear the field to return to unspecified access intent.',
+            [c['ref'] for c in access_intent_errors])
+    if proposed:
         low_geometry = [s for s in proposed if s.get('geometry_confidence', s.get('confidence')) == 'low']
         evidence = ['Feature candidates: %d.' % len(proposed)]
         evidence.extend('%s: classification %s, geometry %s.' %
