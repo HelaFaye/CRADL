@@ -70,6 +70,10 @@ def verify(out_dir, config=None):
 
     part_results = {}
     for name in names:
+        if os.path.basename(name) != name:
+            add('piece_manifest:' + name, 'blocker', 'Unsafe case piece name in builder report.',
+                [name], 'Rebuild the case with plain piece names.')
+            continue
         metrics = report.get(name)
         if not isinstance(metrics, dict):
             add('step_metrics:' + name, 'blocker', 'The builder report has no metrics for %s.' % name,
@@ -154,7 +158,11 @@ def verify(out_dir, config=None):
         missing_print = []
         bad_print = []
         for name in names:
+            metrics = report.get(name, {})
             path = os.path.join(out_dir, name + '_print.step')
+            if not isinstance(metrics, dict) or not isinstance(metrics.get('size_mm'), list) or not finite(metrics.get('volume_cm3')):
+                bad_print.append('%s: missing or invalid unscaled metrics' % name)
+                continue
             if not os.path.isfile(path) or os.path.getsize(path) == 0:
                 missing_print.append(path)
                 continue
