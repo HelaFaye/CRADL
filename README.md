@@ -200,11 +200,16 @@ showed the outer-wall weakness.
 
 When `loads` are present in the config, CRADL runs the existing FEM sizing tool, applies the wall
 and rib recommendations, rebuilds the case, and repeats for at most five iterations by default.
-A non-changing config is the fixed-point condition. If the solver is unavailable, fails or keeps
-changing at the iteration limit, the generated case and reports are retained, but the command
-returns a non-zero result and does not claim strength convergence. CRADL never invents application
-loads. Without configured loads, the geometry is still built and verified, with strength left
-unverified.
+A non-changing config is the wall/rib sizing fixed point; it is not by itself proof of stress
+convergence. After the geometry stops changing, CRADL runs up to three FEM mesh levels on the
+same final geometry (the initial 1.4/0.6 mm mesh, then progressively finer levels by default) and
+compares per-load peak stress and deflection. The default convergence tolerance is 10% between
+successive levels and is adjustable with `--mesh-tolerance-percent`; use `--max-mesh-levels N`
+to set the refinement bound. If stress/deflection still moves beyond tolerance, the load set
+changes, the solver fails or the sizing loop reaches its limit, the generated case and all reports
+are retained, but the command returns a non-zero result and does not claim strength convergence.
+CRADL never invents application loads. Without configured loads, the geometry is still built and
+verified, with strength left unverified.
 
 The output workspace includes `board.source.json`, derived `board.json`, `CRADL.resolved.json`,
 `synthesis.json`, `assessment.json`, each FEM iteration report, the normal builder report,
@@ -215,7 +220,8 @@ calculated X/Y/Z scale, the next build automatically exports scaled `print/*_pri
 `*_print.step` files. It never applies an unmeasured scale or labels the coupon as measured.
 Use `--no-auto-features`
 to build explicit markers/config only, `--max-strength-iterations N` to change the iteration
-bound, `--size MM` and `--fine MM` to select FEM mesh sizes, and `--render` to create an exploded
+bound, `--size MM` and `--fine MM` to select the initial FEM mesh, `--max-mesh-levels N` and
+`--mesh-tolerance-percent PCT` to control convergence, and `--render` to create an exploded
 preview. `cradl build --manual` preserves the previous one-pass build path.
 
 This is a deterministic geometry/sizing loop, not a proof of first-print fit. Mesh convergence,
