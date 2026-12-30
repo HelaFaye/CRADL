@@ -46,10 +46,11 @@ def assess(board, cfg=None, base_dir=None, catalog_path=None):
     base_dir = os.path.abspath(base_dir or os.getcwd())
     checks = []
 
-    def add(check_id, status, summary, evidence=None, next_step=None, refs=None):
+    def add(check_id, status, summary, evidence=None, next_step=None, refs=None, gate='build'):
         checks.append({
             'id': check_id,
             'status': status,
+            'gate': gate,
             'summary': summary,
             'evidence': list(evidence or []),
             'next_step': next_step,
@@ -127,10 +128,12 @@ def assess(board, cfg=None, base_dir=None, catalog_path=None):
     if not isinstance(material, dict):
         material = {}
     chosen_name = material.get('name')
-    source = catalog_path or _catalog_path(material.get('catalog'), base_dir)
+    source = catalog_path
     resin = None
     catalog_error = None
     try:
+        if source is None:
+            source = _catalog_path(material.get('catalog'), base_dir)
         available = cradl_resins.resins(source)
         matches = [r for r in available if chosen_name and str(chosen_name).casefold() in r['name'].casefold()]
         if matches:
@@ -163,7 +166,8 @@ def assess(board, cfg=None, base_dir=None, catalog_path=None):
             ['Footprints checked: %d.' % len(footprints)])
     add('model_resolution', 'unverified', 'Model references have not yet been resolved by KiCad and checked in the exported board STEP.',
         ['The board parser records model references, not proof that each path exists or that the exported solid is valid.'],
-        'Run the build/export stage and inspect the generated board STEP before trusting relief geometry.')
+        'Resolve every model through KiCad and inspect the exported board STEP before trusting relief geometry.',
+        gate='build')
 
     suggestions = cradl_suggest.suggest(board, cfg)
     proposed = suggestions.get('suggestions', [])
@@ -194,31 +198,36 @@ def assess(board, cfg=None, base_dir=None, catalog_path=None):
     else:
         add('load_cases', 'unverified', 'No mechanical load cases are configured; case strength is unknown.',
             ['No loads are present in the effective configuration.'],
-            'Define application-appropriate loads and supports before claiming mechanical adequacy.')
+            'Define application-appropriate loads and supports before claiming mechanical adequacy.', gate='print')
     add('fem_results', 'unverified', 'No finite-element result has been supplied to this assessment.',
         ['Configured loads are not a substitute for solving stress, deflection, contact and flexure strain.'],
-        'Run the strength analysis, review every verdict, apply deterministic sizing changes, rebuild and re-check.')
+        'Run the strength analysis, review every verdict, apply deterministic sizing changes, rebuild and re-check.',
+        gate='print')
 
     scale = effective.get('print_scale')
     if scale is None:
         add('print_calibration', 'unverified', 'No measured print scale is configured; dimensional fit is not calibrated.',
             ['The unscaled CAD dimensions do not account for the selected printer/resin/cure process.'],
-            'Print and measure the CRADL calibration coupon with the intended printer, resin and cure settings.')
+            'Print and measure the CRADL calibration coupon with the intended printer, resin and cure settings.',
+            gate='print')
     elif (not isinstance(scale, list) or len(scale) != 3 or
           not all(_is_number(v) and v > 0 for v in scale)):
         add('print_calibration', 'blocker', 'print_scale must contain three positive finite axis scales.',
-            ['Configured print_scale: %r.' % scale], 'Re-measure the calibration coupon and correct print_scale.')
+            ['Configured print_scale: %r.' % scale], 'Re-measure the calibration coupon and correct print_scale.',
+            gate='print')
     elif not isinstance(cfg.get('calibration'), dict):
         add('print_calibration', 'review', 'A print scale is present without a calibration record.',
             ['Configured print_scale: %r.' % scale],
-            'Record the calibration measurements and verify the scale was measured for the intended process.')
+            'Record the calibration measurements and verify the scale was measured for the intended process.',
+            gate='print')
     else:
         add('print_calibration', 'pass', 'A three-axis print scale and calibration record are present.',
-            ['Configured print_scale: %r.' % scale])
+            ['Configured print_scale: %r.' % scale], gate='print')
 
     add('postbuild_geometry', 'unverified', 'Final case geometry has not been checked by this pre-build assessment.',
         ['Solid validity, intersections, minimum wall thickness, cutout placement, assembly/removal paths and access require the built STEP parts.'],
-        'After building, run the geometry quality gate against every STEP part before calling the case printable.')
+        'After building, run the geometry quality gate against every STEP part before calling the case printable.',
+        gate='postbuild')
 
     statuses = [c['status'] for c in checks]
     blockers = sum(s == 'blocker' for s in statuses)
@@ -232,11 +241,14 @@ def assess(board, cfg=None, base_dir=None, catalog_path=None):
         status = 'unverified'
     else:
         status = 'ready'
+    build_gates_clear = all(check['status'] == 'pass' for check in checks if check['gate'] == 'build')
+    print_gates_clear = all(check['status'] == 'pass' for check in checks
+                            if check['gate'] in ('build', 'print', 'postbuild'))
     return {
         'assessment_version': ASSESSMENT_VERSION,
         'status': status,
-        'ready_to_build': blockers == 0 and review_count == 0,
-        'ready_to_print': blockers == 0 and review_count == 0 and unverified == 0,
+        'ready_to_build': blockers == 0 and review_count == 0 and build_gates_clear,
+        'ready_to_print': blockers == 0 and review_count == 0 and print_gates_clear,
         'counts': {'blockers': blockers, 'review': review_count, 'unverified': unverified,
                    'passed': sum(s == 'pass' for s in statuses)},
         'board': {'footprints': len(footprints), 'mounting_holes': len(holes),
@@ -266,7 +278,7 @@ def main(argv):
         print(json.dumps(report, indent=2))
     else:
         print('CRADL design assessment v%d: %s' % (report['assessment_version'], report['status'].upper()))
-        print('Ready to build: %s' % ('yes' if report['ready_to_build'] else 'no'))
+        print('Inputs cleared to start a build: %s' % ('yes' if report['ready_to_build'] else 'no'))
         print('Ready to print: %s' % ('yes' if report['ready_to_print'] else 'no'))
         print('Counts: %d blockers, %d review items, %d unverified gates, %d passed checks' %
               tuple(report['counts'][k] for k in ('blockers', 'review', 'unverified', 'passed')))
