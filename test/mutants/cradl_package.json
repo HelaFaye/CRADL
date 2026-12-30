@@ -2,7 +2,7 @@
  "command": "python3 -I test/test_cradl_package.py",
  "mutants": [
   {"name": "a module the window imports left out", "file": "tools/package.py",
-   "old": "'cradl_render.py', 'cradl_resins.py', 'cradl_schema.py',", "new": "'cradl_render.py', 'cradl_schema.py',"},
+   "old": "'cradl_render.py', 'cradl_resins.py', 'cradl_rules.py', 'cradl_schema.py',", "new": "'cradl_render.py', 'cradl_resins.py', 'cradl_schema.py',"},
   {"name": "the catalog left out", "file": "tools/package.py",
    "old": "CORE_DIRS = ['materials']", "new": "CORE_DIRS = []"},
   {"name": "the tab module left out", "file": "tools/package.py",
