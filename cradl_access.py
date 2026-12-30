@@ -157,7 +157,14 @@ def _grid_route(outline, start, initial_direction, obstacles, grid_mm, bend_radi
             continue
         i, j, direction, run_mm = state
         here = point(i, j)
-        if on_wall(i, j) and (i, j) != (ix, iy) and run_mm >= bend_radius:
+        exit_wall = (
+            'left' if i == 0 and direction == 'left' else
+            'right' if i == nx and direction == 'right' else
+            'top' if j == 0 and direction == 'top' else
+            'bottom' if j == ny and direction == 'bottom' else
+            None
+        )
+        if exit_wall and (i, j) != (ix, iy) and run_mm >= bend_radius:
             goal = state
             break
         for next_direction, (di, dj) in DIRECTIONS.items():
@@ -254,7 +261,12 @@ def plan_cable_route(outline, start, direction, obstacles, cable_diameter_mm,
     length = sum(math.dist(a, b) for a, b in zip(routed, routed[1:]))
     return {
         'status': 'candidate', 'route_kind': 'orthogonal_detour', 'points': routed,
-        'wall': _wall(routed[-1], [x0, y0, x1, y1]),
+        'wall': (
+            'left' if abs(routed[-1][0] - x0) < 1e-5 and routed[-1][0] < routed[-2][0] else
+            'right' if abs(routed[-1][0] - x1) < 1e-5 and routed[-1][0] > routed[-2][0] else
+            'top' if abs(routed[-1][1] - y0) < 1e-5 and routed[-1][1] < routed[-2][1] else
+            'bottom'
+        ),
         'cable_diameter_mm': diameter, 'radial_clearance_mm': clearance,
         'slot_width_mm': diameter + 2.0 * clearance,
         'slot_height_mm': diameter + 2.0 * clearance,
