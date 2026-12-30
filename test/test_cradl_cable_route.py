@@ -266,7 +266,7 @@ try:
 out = %r
 front = Part.read(out + "/front.step")
 gauge = Part.read(out + "/cable-route-J10.step")
-mating = Part.read(out + "/mating-gauge-J11.step")
+mating = Part.read(out + "/mating-gauge-J12.step")
 # Model frame is x=X, y=-Y, z=0 at the front board face. The tunnel should be
 # air in the right wall and material immediately beside the cable envelope.
 result = {
