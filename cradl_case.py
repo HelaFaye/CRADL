@@ -285,130 +285,6 @@ def leaves(doc):
     return out
 
 
-
-def connector_exit_face(candidates, direction):
-    """Find the connector's actual planar exterior face for the explicitly selected cable direction.
-
-    Candidate names/solids must already have been resolved against the footprint's model refs.
-    The face must lie at the model's outermost extent along the selected board-axis direction and
-    its normal must be aligned with that direction. Ambiguous/missing geometry is a hard failure.
-    """
-    axes = {
-        'left': App.Vector(-1, 0, 0),
-        'right': App.Vector(1, 0, 0),
-        'top': App.Vector(0, 1, 0),     # KiCad -Y is FreeCAD +Y
-        'bottom': App.Vector(0, -1, 0),
-    }
-    if direction not in axes:
-        raise ValueError('unsupported connector cable direction %r' % direction)
-    axis = axes[direction]
-    support = []
-    for _, solid in candidates:
-        bb = solid.BoundBox
-        if direction == 'right':
-            support.append(bb.XMax)
-        elif direction == 'left':
-            support.append(-bb.XMin)
-        elif direction == 'top':
-            support.append(bb.YMax)
-        else:
-            support.append(-bb.YMin)
-    if not support:
-        raise ValueError('connector model has no solids')
-    extreme = max(support)
-    faces = []
-    for name, solid in candidates:
-        for face in solid.Faces:
-            try:
-                bb = face.BoundBox
-                point = face.CenterOfMass
-                face_support = (
-                    bb.XMax if direction == 'right' else
-                    -bb.XMin if direction == 'left' else
-                    bb.YMax if direction == 'top' else
-                    -bb.YMin
-                )
-                if abs(face_support - extreme) > 0.08:
-                    continue
-                u0, u1, v0, v1 = face.ParameterRange
-                normal = face.normalAt((u0 + u1) / 2.0, (v0 + v1) / 2.0)
-                alignment = abs(normal.dot(axis))
-                if alignment < 0.9:
-                    continue
-                area = float(face.Area)
-                if area > 0.01:
-                    faces.append((area, name, point))
-            except Exception:
-                continue
-    if not faces:
-        raise ValueError(
-            'no planar cable/mating face at the connector model extreme toward %s; '
-            'check CRADL_CABLE_EXIT and the STEP model' % direction
-        )
-    faces.sort(key=lambda item: item[0], reverse=True)
-    largest = faces[0]
-    if len(faces) > 1 and abs(largest[0] - faces[1][0]) < max(0.01, largest[0] * 0.01):
-        separation = largest[2].distanceToPoint(faces[1][2])
-        if separation > 0.2:
-            raise ValueError('connector model has multiple competing %s cable faces' % direction)
-    return largest[2], axis, largest[1]
-
-
-def cable_pipe(points, radius, bend_radius):
-    """Create a solid circular cable envelope along a centerline with true-radius 90-degree bends."""
-    import math
-
-    if len(points) < 2 or radius <= 0 or bend_radius <= 0:
-        raise ValueError('cable pipe needs at least two points and positive radius/bend radius')
-    vectors = [App.Vector(float(p[0]), float(p[1]), float(p[2])) for p in points]
-    edges = []
-    cursor = vectors[0]
-
-    def unit(vector):
-        length = vector.Length
-        if length < 1e-6:
-            raise ValueError('cable route contains a zero-length segment')
-        return App.Vector(vector.x / length, vector.y / length, vector.z / length)
-
-    def add_line(start, end):
-        if start.distanceToPoint(end) > 1e-5:
-            edges.append(Part.makeLine(start, end))
-
-    for index in range(1, len(vectors) - 1):
-        previous, corner, following = vectors[index - 1], vectors[index], vectors[index + 1]
-        incoming = unit(corner - previous)
-        outgoing = unit(following - corner)
-        dot = max(-1.0, min(1.0, incoming.dot(outgoing)))
-        if dot > 0.999:
-            continue
-        if dot < -0.999 or abs(dot) > 1e-4:
-            raise ValueError('cable route contains a non-orthogonal or reversing bend')
-        tangent = bend_radius
-        if previous.distanceToPoint(corner) < tangent + 0.05 or following.distanceToPoint(corner) < tangent + 0.05:
-            raise ValueError('cable route has insufficient straight length for its %.3f mm bend radius' % bend_radius)
-        p1 = corner - incoming * tangent
-        p2 = corner + outgoing * tangent
-        center = corner - incoming * tangent + outgoing * tangent
-        radial = (p1 - center) + (p2 - center)
-        if radial.Length < 1e-6:
-            raise ValueError('could not resolve a cable bend center')
-        midpoint = center + unit(radial) * bend_radius
-        add_line(cursor, p1)
-        edges.append(Part.Arc(p1, midpoint, p2).toShape())
-        cursor = p2
-    add_line(cursor, vectors[-1])
-    if not edges:
-        raise ValueError('cable route produced no spine edges')
-    spine = Part.Wire(edges)
-    first_tangent = unit(vectors[1] - vectors[0])
-    circle = Part.makeCircle(radius, vectors[0], first_tangent)
-    profile = Part.Wire([circle])
-    tube = spine.makePipeShell([profile], True, False, 0)
-    if tube.isNull() or not tube.Solids or not tube.isValid() or tube.Volume <= 0:
-        raise ValueError('OpenCASCADE could not create a valid solid cable envelope')
-    return tube
-
-
 def main():
     spec = json.load(open(env('CRADL_BOARD')))
     cfg = dict(DEFAULTS)
@@ -464,9 +340,6 @@ def main():
     ex0, ex1, ey0, ey1 = X0 - ec - w, X1 + ec + w, Y0 - ec - w, Y1 + ec + w
     cuts = [[] for _ in range(nl)]
     envs = [[] for _ in range(nl)]       # the skin: what each piece keeps round its reliefs
-    protected_cable_features = []       # ribs, stops and joints that a cable passage may not weaken
-    cable_tools = []                    # exact cable envelopes appended to the case cuts
-    cable_routes_report = []
     bw, tw = cfg['back_wall'], cfg['top_wall']
 
     def layers_of(z0, z1):
@@ -661,149 +534,6 @@ def main():
     for f in spec['footprints']:
         for m in set(f['models']):
             users[m] = users.get(m, 0) + 1
-
-    # Re-resolve every board-space candidate against the actual connector STEP mating face.
-    # The initial KiCad-space planner is only a topology hint: the final route is replanned from
-    # this physical face at its real Z height, then swept and checked against exact assembly solids.
-    if spec.get('cable_routes'):
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        import cradl_access
-    for requested in spec.get('cable_routes', []):
-        ref = requested.get('ref')
-        fp_ = next((f for f in spec.get('footprints', []) if f.get('ref') == ref), None)
-        if not isinstance(fp_, dict):
-            raise SystemExit('cradl_case.py: cable route references unknown connector %r' % ref)
-        direction = requested.get('source_exit_direction')
-        model_refs = set(fp_.get('models') or [])
-        if not model_refs:
-            raise SystemExit('cradl_case.py: %s has no resolved STEP model for its cable route' % ref)
-        cx0, cy0, cx1, cy1 = fp_['courtyard']
-        near = (X(cx0) - 3, X(cx1) + 3, Y(cy1) - 3, Y(cy0) + 3)
-        connector_solids = [
-            (name, solid)
-            for name, model in parts if name in model_refs
-            for solid in model.Solids
-            if (users.get(name, 0) == 1 or
-                (near[0] <= solid.BoundBox.Center.x <= near[1]
-                 and near[2] <= solid.BoundBox.Center.y <= near[3]))
-        ]
-        if not connector_solids:
-            raise SystemExit('cradl_case.py: %s connector STEP model did not resolve to solids' % ref)
-        try:
-            face_center, cable_axis, face_model = connector_exit_face(connector_solids, direction)
-        except Exception as ex:
-            raise SystemExit('cradl_case.py: %s connector cable face unresolved: %s' % (ref, ex))
-        cable_diameter = float(requested.get('cable_diameter_mm', 0))
-        radial_clearance = float(requested.get('radial_clearance_mm', 0))
-        bend_radius = float(requested.get('minimum_bend_radius_mm', 0) or 0)
-        if cable_diameter <= 0 or radial_clearance < 0 or bend_radius <= 0:
-            raise SystemExit('cradl_case.py: %s cable profile lacks a positive diameter/bend radius or valid clearance' % ref)
-        cable_radius = cable_diameter / 2.0 + radial_clearance
-        port = face_center + cable_axis * 0.15
-        start_board = [port.x - dx, dy - port.y]
-        obstacle_boxes = []
-        own_models = {name for name, _ in connector_solids}
-        for name, solid, _ in solids:
-            if name in own_models:
-                continue
-            bb_ = solid.BoundBox
-            if bb_.ZMax < port.z - cable_radius or bb_.ZMin > port.z + cable_radius:
-                continue
-            obstacle_boxes.append([
-                bb_.XMin - dx, dy - bb_.YMax,
-                bb_.XMax - dx, dy - bb_.YMin,
-            ])
-        # The physical PCB is an obstacle too when the chosen cable envelope intersects its Z band.
-        body_bb = body[1].BoundBox
-        if body_bb.ZMax >= port.z - cable_radius and body_bb.ZMin <= port.z + cable_radius:
-            obstacle_boxes.append([
-                body_bb.XMin - dx, dy - body_bb.YMax,
-                body_bb.XMax - dx, dy - body_bb.YMin,
-            ])
-        for other in spec.get('footprints', []):
-            if other.get('ref') == ref or other.get('side', 'front') != fp_.get('side', 'front'):
-                continue
-            for keepout in other.get('keepouts', []):
-                obstacle_boxes.append(keepout.get('box', keepout))
-        try:
-            physical_route = cradl_access.plan_cable_route(
-                spec['board']['outline'], start_board, direction, obstacle_boxes,
-                cable_diameter, radial_clearance, bend_radius,
-            )
-        except Exception as ex:
-            raise SystemExit('cradl_case.py: %s physical cable route failed: %s' % (ref, ex))
-        if physical_route.get('status') != 'candidate':
-            raise SystemExit('cradl_case.py: %s has no cable route from its actual STEP face: %s'
-                             % (ref, physical_route.get('reason', 'no feasible route')))
-        points = [list(point) for point in physical_route['points']]
-        # Continue the final normal segment past the case's outside wall, not merely to Edge.Cuts.
-        wall = physical_route['wall']
-        outer = {
-            'left': ox0 - ec - w - 1.0,
-            'right': ox1 + ec + w + 1.0,
-            'top': oy0 - ec - w - 1.0,
-            'bottom': oy1 + ec + w + 1.0,
-        }[wall]
-        if wall in ('left', 'right'):
-            points[-1][0] = outer
-        else:
-            points[-1][1] = outer
-        cad_points = [[X(point[0]), Y(point[1]), face_center.z] for point in points]
-        try:
-            tube = cable_pipe(cad_points, cable_radius, bend_radius)
-        except Exception as ex:
-            raise SystemExit('cradl_case.py: %s cable envelope could not be swept: %s' % (ref, ex))
-
-        # Exact collision gate against every other STEP component and the PCB. A box-based
-        # route is not enough: if the swept cable volume intersects real hardware, stop the build.
-        assembly_collisions = []
-        for name, solid, _ in solids:
-            if name in own_models:
-                continue
-            try:
-                overlap = tube.common(solid).Volume
-            except Exception as ex:
-                raise SystemExit('cradl_case.py: %s cable/assembly collision check failed for %s: %s'
-                                 % (ref, name, ex))
-            if overlap > 0.05:
-                assembly_collisions.append({'part': name, 'overlap_mm3': round(overlap, 4)})
-        try:
-            board_overlap = tube.common(body[1]).Volume
-        except Exception as ex:
-            raise SystemExit('cradl_case.py: %s cable/PCB collision check failed: %s' % (ref, ex))
-        if board_overlap > 0.05:
-            assembly_collisions.append({'part': 'PCB', 'overlap_mm3': round(board_overlap, 4)})
-        if assembly_collisions:
-            raise SystemExit('cradl_case.py: %s cable envelope intersects assembly geometry: %s'
-                             % (ref, json.dumps(assembly_collisions, sort_keys=True)))
-
-        affected_layers = layers_of(tube.BoundBox.ZMin, tube.BoundBox.ZMax)
-        if not affected_layers:
-            raise SystemExit('cradl_case.py: %s cable envelope does not intersect a case skin' % ref)
-        for layer_index in affected_layers:
-            cuts[layer_index].append(tube)
-        route_record = dict(requested)
-        route_record.update({
-            'status': 'built',
-            'route_kind': physical_route['route_kind'],
-            'points': points,
-            'wall': wall,
-            'route_length_mm': physical_route['route_length_mm'],
-            'turns': physical_route['turns'],
-            'actual_exit_cad_mm': [round(port.x, 4), round(port.y, 4), round(port.z, 4)],
-            'actual_exit_board_mm': [round(start_board[0], 4), round(start_board[1], 4)],
-            'actual_model': face_model,
-            'swept_radius_mm': round(cable_radius, 4),
-            'affected_case_layers': affected_layers,
-            'assembly_collisions': [],
-            'assembly_collision_free': True,
-            'structural_collision_check': 'pending',
-            'gauge_file': 'cable-route-%s.step' % re.sub(r'[^A-Za-z0-9_.-]', '_', str(ref)),
-            'verification_required': 'cable gauge must be clear of all exported case STEP pieces',
-        })
-        cable_tools.append({'ref': ref, 'shape': tube, 'record': route_record})
-        cable_routes_report.append(route_record)
-
     for o in spec['openings']:
         cx0, cy0, cx1, cy1 = o['courtyard']
         near = (X(cx0) - 3, X(cx1) + 3, Y(cy1) - 3, Y(cy0) + 3)
@@ -956,9 +686,7 @@ def main():
         else:
             z0, z1 = bounds[i], bounds[i] + r['height']
         (fx, fy), (tx, ty) = r['from'], r['to']
-        rib_shape = bar(X(fx), Y(fy), X(tx), Y(ty), r['width'], z0, z1)
-        envs[i].append(rib_shape)
-        protected_cable_features.append(('rib %s' % r.get('piece'), rib_shape))
+        envs[i].append(bar(X(fx), Y(fy), X(tx), Y(ty), r['width'], z0, z1))
     def body_of(i):
         slab = box(ex0, ex1, ey0, ey1, bounds[i], bounds[i + 1])
         sk = cfg['skin']
@@ -1003,9 +731,7 @@ def main():
                     print('cradl_case.py: the lip joint not rounded (%s)' % ex)
             # the upper piece's reliefs carve the lip (not the rebate, which holds it)
             tools = [t for t in cuts[k] if t.BoundBox.ZMin < ring.BoundBox.ZMax]
-            lip_shape = cut_all(ring, tools) if tools else ring
-            lips.append((k - 1, lip_shape))
-            protected_cable_features.append(('lip joint %d' % k, lip_shape))
+            lips.append((k - 1, cut_all(ring, tools) if tools else ring))
             cuts[k].append(rebate)
     # button flaps
     flap_cups, button_report = [], []
@@ -1253,24 +979,6 @@ def main():
                        'resin': resin['name'] if resin else None}
     else:
         snap_report = None
-
-    # Do not weaken locating, fastening, snap or button hardware to make a cable fit.
-    protected_cable_features.extend(('locating peg', shape) for shape in pegs)
-    protected_cable_features.extend(('front locating pin', shape) for shape in front_pins)
-    protected_cable_features.extend(('button cup', shape) for _, shape in flap_cups)
-    protected_cable_features.extend(('snap tongue', shape) for shape in tongues)
-    protected_cable_features.extend(('inside snap tab', shape) for shape in tabs)
-    for cable in cable_tools:
-        for label, protected in protected_cable_features:
-            try:
-                overlap = cable['shape'].common(protected).Volume
-            except Exception as ex:
-                raise SystemExit('cradl_case.py: %s structural collision check failed (%s): %s'
-                                 % (cable['ref'], label, ex))
-            if overlap > 0.05:
-                raise SystemExit('cradl_case.py: %s cable passage would weaken %s (%.4f mm3 overlap)'
-                                 % (cable['ref'], label, overlap))
-        cable['record']['structural_collision_check'] = 'passed'
     pieces = [cut_all(body_of(i), cuts[i]) for i in range(nl)]
     for i, ring in lips:
         pieces[i] = pieces[i].fuse(ring).removeSplitter()
@@ -1297,13 +1005,6 @@ def main():
             b = box(X(ox0 - ec - 0.2), X(ox0 - g), Y(at + hw), Y(at - hw), z0, z1)
         else:
             b = box(X(ox1 + g), X(ox1 + ec + 0.2), Y(at + hw), Y(at - hw), z0, z1)
-        for cable in cable_tools:
-            try:
-                overlap = cable['shape'].common(b).Volume
-            except Exception as ex:
-                raise SystemExit('cradl_case.py: %s contact-stop collision check failed: %s' % (cable['ref'], ex))
-            if overlap > 0.05:
-                raise SystemExit('cradl_case.py: %s cable passage would cut through a contact stop' % cable['ref'])
         pieces[i] = pieces[i].fuse(b).removeSplitter()
     move = App.Vector(-dx, -dy, -zf)                               # to KiCad's model frame
     report = {}
@@ -1338,17 +1039,7 @@ def main():
                    'fasten': cfg.get('fasten', 'screws'), 'pegs': len(pegs), 'front_pins': len(front_pins),
                    'buttons': button_report, 'peg_clashes': peg_clashes, 'snaps': snap_report, 'pads': len(cfg.get('pads', [])),
                    'pockets': len(spec['pockets']), 'windows': len(spec['windows']),
-                   'openings': len(spec['openings']), 'holes': len(spec['holes']),
-                   'cable_routes': cable_routes_report})
-    for cable in cable_tools:
-        gauge = cable['shape'].copy()
-        gauge.translate(move)
-        gauge_path = os.path.join(out, cable['record']['gauge_file'])
-        gauge.exportStep(gauge_path)
-        if not os.path.isfile(gauge_path) or os.path.getsize(gauge_path) == 0:
-            raise SystemExit('cradl_case.py: %s cable gauge STEP export failed' % cable['ref'])
-        cable['record']['gauge_file'] = os.path.basename(gauge_path)
-        cable['record']['gauge_exported'] = True
+                   'openings': len(spec['openings']), 'holes': len(spec['holes'])})
     json.dump(report, open(os.path.join(out, 'report.json'), 'w'), indent=1)
     print('%d parts (%d solids, %d boxed, %d with extra tolerance), cuts per piece %s, %d pockets, '
           '%d windows, %d openings, %d holes'
