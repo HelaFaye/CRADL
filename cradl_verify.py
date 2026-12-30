@@ -37,7 +37,7 @@ def sampled_wall_thickness(shape, max_samples=128, deflection_mm=0.6):
     """
     if max_samples < 1 or not finite(deflection_mm) or deflection_mm <= 0:
         raise ValueError('wall-thickness sampling requires a positive sample limit and deflection')
-    vertices, triangles = shape.tessellate(float(deflection_mm), math.radians(25.0))
+    vertices, triangles = shape.tessellate(float(deflection_mm))
     if not vertices or not triangles:
         raise ValueError('case solid could not be tessellated for wall-thickness sampling')
     facet_count = len(triangles)
@@ -61,8 +61,8 @@ def sampled_wall_thickness(shape, max_samples=128, deflection_mm=0.6):
             point = App.Vector((a.x + b.x + d.x) / 3.0,
                                (a.y + b.y + d.y) / 3.0,
                                (a.z + b.z + d.z) / 3.0)
-            plus_inside = shape.isInside(point + normal * probe, False, 1e-5)
-            minus_inside = shape.isInside(point - normal * probe, False, 1e-5)
+            plus_inside = shape.isInside(point + normal * probe, 1e-5, False)
+            minus_inside = shape.isInside(point - normal * probe, 1e-5, False)
             if plus_inside == minus_inside:
                 unresolved += 1
                 continue
