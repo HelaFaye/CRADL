@@ -156,6 +156,25 @@ json.dump(result, open(%r, 'w'))
           and abs(thickness_result.get('minimum_sampled_mm', 0) - 2.0) < 0.05
           and thickness_result.get('guaranteed_global_minimum') is False,
           (thickness_run.stdout + thickness_run.stderr)[-500:] + str(thickness_result))
+    curved_thickness_probe = os.path.join(T, 'curved_thickness_probe.py')
+    with open(curved_thickness_probe, 'w') as stream:
+        stream.write('''import json, sys, Part
+sys.path.insert(0, %r)
+import cradl_verify
+outer = Part.makeCylinder(10, 10)
+inner = Part.makeCylinder(8, 10)
+shell = outer.cut(inner)
+result = cradl_verify.sampled_wall_thickness(shell, max_samples=256, deflection_mm=0.25)
+json.dump(result, open(%r, 'w'))
+''' % (ROOT, os.path.join(T, 'curved-wall-thickness.json')))
+    curved_run = subprocess.run(fc + [curved_thickness_probe], capture_output=True, text=True, timeout=300)
+    curved_result = json.load(open(os.path.join(T, 'curved-wall-thickness.json'))) if os.path.isfile(os.path.join(T, 'curved-wall-thickness.json')) else {}
+    check('known 2 mm cylindrical shell is measured by curved-surface normal rays',
+          curved_run.returncode == 0
+          and curved_result.get('resolved_samples', 0) > 0
+          and 1.8 <= curved_result.get('minimum_sampled_mm', 0) <= 2.3
+          and curved_result.get('guaranteed_global_minimum') is False,
+          (curved_run.stdout + curved_run.stderr)[-500:] + str(curved_result))
     calibration = auto_report.get('calibration', {})
     calibration_files = calibration.get('files', {})
     check('automatic build generates a printer/resin calibration coupon and measurement template',
