@@ -11,6 +11,7 @@ sys.path.insert(0, HERE)
 
 import cradl_auto as ca  # noqa: E402
 import cradl_kicad as ck  # noqa: E402
+import cradl_rules as cr  # noqa: E402
 from window_fixtures import BOARD  # noqa: E402
 
 fails = 0
@@ -145,5 +146,41 @@ try:
 except ValueError:
     malformed_metrics_failed = True
 check('incomplete FEM records are not treated as mesh convergence', malformed_metrics_failed)
+
+
+# Connector access intent and manufacturer-specific cable profiles are explicit inputs, not guesses.
+check('connector access intent distinguishes external, internal and unspecified states',
+      cr.connector_access_intent('external') == ('external', None)
+      and cr.connector_access_intent('internal') == ('internal', None)
+      and cr.connector_access_intent('') == ('unspecified', None)
+      and cr.connector_access_intent('maybe') == (None, 'maybe'))
+usb_c = cr.resolve_cable_profile('usb-c-avpro-20gbps', 0.25)
+check('USB-C cable passage includes radial clearance and preserves the profile bend radius',
+      usb_c['cable_diameter_mm'] == 5.8 and usb_c['slot_diameter_mm'] == 6.3
+      and usb_c['minimum_bend_radius_mm'] == 30.0 and usb_c['review_required'] is True,
+      str(usb_c))
+hdmi = cr.resolve_cable_profile('hdmi-type-a-extron-ultra', 0.3)
+check('HDMI cable passage is sized from its selected manufacturer profile',
+      hdmi['slot_diameter_mm'] == 6.3 and hdmi['minimum_bend_radius_mm'] == 20.3)
+custom = cr.resolve_cable_profile('custom', 0.2, cable_diameter_mm=4.0,
+                                  minimum_bend_radius_mm=18.0)
+check('custom cable passage requires and retains explicit diameter and bend-radius inputs',
+      custom['slot_diameter_mm'] == 4.4 and custom['minimum_bend_radius_mm'] == 18.0)
+custom_without_bend = cr.resolve_cable_profile('custom', 0.2, cable_diameter_mm=4.0)
+check('custom cable without a supplied bend radius remains explicitly unknown',
+      custom_without_bend['minimum_bend_radius_mm'] is None
+      and custom_without_bend['review_required'] is True)
+for args in (
+    ('unknown-profile', 0.2, None, None),
+    ('custom', -0.1, 4.0, 18.0),
+    ('custom', 0.2, None, 18.0),
+    ('custom', 0.2, 4.0, 0.0),
+):
+    try:
+        cr.resolve_cable_profile(*args)
+        invalid_profile_rejected = False
+    except ValueError:
+        invalid_profile_rejected = True
+    check('invalid/incomplete cable profiles fail closed: %s' % (args,), invalid_profile_rejected)
 
 sys.exit(1 if fails else 0)
