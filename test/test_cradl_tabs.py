@@ -94,19 +94,34 @@ try:
 
     # Loads
     L = w.loads_tab
+    os.makedirs(out, exist_ok=True)
+    json.dump({
+        'files': ['back', 'front'],
+        'cable_routes': [{'ref': 'J10', 'actual_exit_cad_mm': [23.4, -10.25, 6.7]}],
+        'mating_envelopes': [{'ref': 'J11', 'actual_face_cad_mm': [57.1, -9.5, 3.2]}],
+    }, open(os.path.join(out, 'report.json'), 'w'))
     k.sel = ['U1']
     w.poll_selection()
     L.refresh_places()
-    check('the places: the selected part first', L.place.itemText(0) == 'the selected part, U1', L.place.itemText(0))
+    check('the places: selected part first and resolved physical connector ports are offered',
+          L.place.itemText(0) == 'the selected part, U1'
+          and L.place.findText('cable exit J10 (resolved STEP port)') >= 0
+          and L.place.findText('mating face J11 (resolved STEP port)') >= 0,
+          [L.place.itemText(i) for i in range(L.place.count())])
     L.preset.setCurrentText('thumb on the back')
     L.place.setCurrentIndex(0)
     L.do_add()
     L.preset.setCurrentText('grip on a long side')
     L.do_add()
+    L.place.setCurrentIndex(L.place.findText('cable exit J10 (resolved STEP port)'))
+    L.do_add()
     L.do_save()
     loads = json.load(open(cfg_path))['loads']
-    check('two loads saved: a thumb at U1, a grip on the long side', [x['at'] for x in loads] == [{'ref': 'U1'}, {'edge': '+y'}]
-          and loads[0]['governs'] == 'back_wall' and loads[1]['push'] == '-y', str(loads))
+    check('three loads saved, including a grip located on the resolved cable exit port',
+          [x['at'] for x in loads] == [{'ref': 'U1'}, {'edge': '+y'}, {'port': 'J10'}]
+          and loads[0]['governs'] == 'back_wall' and loads[1]['push'] == '-y'
+          and loads[2]['z_mm'] is None,
+          str(loads))
 
     # Strength
     S = w.strength_tab
