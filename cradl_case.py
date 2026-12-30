@@ -916,6 +916,7 @@ def main():
         cable_routes_report.append(route_record)
         connector_ports_report.append({
             'ref': ref, 'kind': 'cable_exit', 'wall': wall,
+            'source_coordinate_frame': 'assembly_step_mm',
             'actual_point_cad_mm': [round(port.x, 4), round(port.y, 4), round(port.z, 4)],
             'actual_model': face_model,
             'source': 'resolved connector STEP exit face plus 0.15 mm outward offset',
@@ -972,6 +973,7 @@ def main():
         if not any(item.get('ref') == ref for item in connector_ports_report):
             connector_ports_report.append({
                 'ref': ref, 'kind': 'mating_face', 'wall': direction,
+                'source_coordinate_frame': 'assembly_step_mm',
                 'actual_point_cad_mm': [round(face_center.x, 4), round(face_center.y, 4), round(face_center.z, 4)],
                 'actual_model': face_model,
                 'source': 'resolved directional connector STEP mating face',
@@ -1544,6 +1546,7 @@ def main():
         connector_port['actual_point_step_mm'] = [
             round(float(source_point[i]) + case_step_translation[i], 4) for i in range(3)]
         connector_port['coordinate_frame'] = 'case_step_mm'
+        connector_port['translation_from_frame'] = 'assembly_step_mm'
     for cable in cable_routes_report:
         source_point = cable.get('actual_exit_cad_mm')
         if isinstance(source_point, (list, tuple)) and len(source_point) == 3:
@@ -1589,7 +1592,9 @@ def main():
                    'openings': len(spec['openings']), 'holes': len(spec['holes']),
                    'cable_routes': cable_routes_report, 'mating_envelopes': mating_envelopes_report,
                    'connector_ports': connector_ports_report,
-                   'case_step_translation_mm': [round(v, 6) for v in case_step_translation]})
+                   'case_step_translation_mm': [round(v, 6) for v in case_step_translation],
+                   'case_step_translation_from': 'assembly_step_mm',
+                   'case_step_translation_to': 'case_step_mm'})
     for cable in cable_tools:
         gauge = cable['shape'].copy()
         gauge.translate(move)

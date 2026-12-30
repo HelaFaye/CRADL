@@ -171,10 +171,14 @@ try:
           and connector_ports.get('J10', {}).get('actual_point_cad_mm') == j10_route_for_port.get('actual_exit_cad_mm')
           and connector_ports.get('J11', {}).get('actual_point_cad_mm') is not None
           and connector_ports.get('J12', {}).get('actual_point_cad_mm') is not None
-          and all(item.get('coordinate_frame') == 'case_step_mm'
+          and all(item.get('source_coordinate_frame') == 'assembly_step_mm'
+                  and item.get('coordinate_frame') == 'case_step_mm'
+                  and item.get('translation_from_frame') == 'assembly_step_mm'
                   and len(item.get('actual_point_step_mm', [])) == 3
                   for item in connector_ports.values())
           and report.get('case_step_translation_mm') is not None
+          and report.get('case_step_translation_from') == 'assembly_step_mm'
+          and report.get('case_step_translation_to') == 'case_step_mm'
           and all(all(abs(item['actual_point_step_mm'][axis] -
                               (item['actual_point_cad_mm'][axis] + report['case_step_translation_mm'][axis])) < 0.001
                       for axis in range(3)) for item in connector_ports.values()),

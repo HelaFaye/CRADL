@@ -87,7 +87,7 @@ AXES = {'x': 0, 'y': 1, 'z': 2}
 from cradl_resins import flat, lower, modulus_of, resins, snap_length, snap_strain, strength_of  # noqa: E402,F401  (moved; names kept here)
 
 
-def load_port_cad(at, report):
+def load_port_step(at, report):
     """Resolve a connector port in the final case STEP coordinate frame used by FEM."""
     if not isinstance(at, dict) or 'port' not in at:
         return None
@@ -138,6 +138,10 @@ def load_port_cad(at, report):
     return candidates[0][1]
 
 
+# Backwards-compatible name: returns final case STEP coordinates, not source CAD coordinates.
+load_port_cad = load_port_step
+
+
 def load_port_source_cad(at, report):
     """Return the connector source CAD-frame point for provenance, never for mesh placement."""
     if not isinstance(at, dict) or 'port' not in at:
@@ -169,7 +173,7 @@ def load_target_provenance(load, report):
     """Return the configured load target and measured physical port point, if any."""
     target = load.get('at')
     if isinstance(target, dict) and 'port' in target:
-        port = load_port_cad(target, report)
+        port = load_port_step(target, report)
         source = load_port_source_cad(target, report)
         return {
             'at': dict(target),
@@ -201,7 +205,7 @@ def load_at_xy(at, spec, report):
             return [(float(box[0]) + float(box[2])) / 2.0,
                     -(float(box[1]) + float(box[3])) / 2.0]
         if 'port' in at:
-            point = load_port_cad(at, report)
+            point = load_port_step(at, report)
             return point[:2]
     raise ValueError('load location must be [X,Y], ref, pocket or a resolved port')
 
@@ -529,7 +533,7 @@ def main(argv):
                         cy_ = ymx if e_[0] == '+' else ymn
                 else:
                     cx_, cy_ = load_at_xy(at, spec, report)
-                port = load_port_cad(at, report) if isinstance(at, dict) and 'port' in at else None
+                port = load_port_step(at, report) if isinstance(at, dict) and 'port' in at else None
                 patch_z = load_patch_z(ld, zmn, zmx, AXES[ld['push'][1]],
                                        port_z=port[2] if port and AXES[ld['push'][1]] != 2 else None)
                 out.append(('ball', cx_, cy_, patch_z, ld.get('radius', 4.0) + 6.0))
@@ -550,7 +554,7 @@ def main(argv):
                 pt[i] = m.p[i].max() if e[0] == '+' else m.p[i].min()
             else:
                 pt = load_at_xy(at, spec, report) + [None]
-            port = load_port_cad(at, report) if isinstance(at, dict) and 'port' in at else None
+            port = load_port_step(at, report) if isinstance(at, dict) and 'port' in at else None
             if ax != 2:
                 pt[2] = load_patch_z(ld, zlo, zhi, ax,
                                      port_z=port[2] if port is not None else None)

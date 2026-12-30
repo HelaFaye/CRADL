@@ -89,7 +89,9 @@ check('cable port target uses measured STEP exit X/Y and CAD frame directly',
 check('mating port target uses measured STEP mating-face X/Y',
       cs.load_at_xy({'port': 'J11'}, port_spec, port_report) == [54.1, -7.5])
 check('direct mating face remains loadable when no plug insertion gauge was supplied',
-      cs.load_port_cad({'port': 'J12'}, port_report) == [27.0, -2.0, 0.5])
+      cs.load_port_step({'port': 'J12'}, port_report) == [27.0, -2.0, 0.5])
+check('load_port_cad compatibility alias returns the case STEP coordinate contract',
+      cs.load_port_cad({'port': 'J10'}, port_report) == cs.load_port_step({'port': 'J10'}, port_report))
 port_provenance = cs.load_target_provenance({'at': {'port': 'J10'}}, port_report)
 check('FEM load provenance retains the connector reference and exact measured case STEP XYZ',
       port_provenance == {'at': {'port': 'J10'}, 'port_ref': 'J10',
@@ -111,9 +113,9 @@ legacy_port_report = {
     'cable_routes': [{'ref': 'J10', 'actual_exit_cad_mm': [23.4, -10.25, 6.7]}],
 }
 check('legacy per-feature CAD coordinates are transformed when case STEP offset is recorded',
-      cs.load_port_cad({'port': 'J10'}, legacy_port_report) == [20.4, -8.25, 5.7])
+      cs.load_port_step({'port': 'J10'}, legacy_port_report) == [20.4, -8.25, 5.7])
 try:
-    cs.load_port_cad({'port': 'J10'}, {'cable_routes': legacy_port_report['cable_routes']})
+    cs.load_port_step({'port': 'J10'}, {'cable_routes': legacy_port_report['cable_routes']})
     legacy_without_frame_rejected = False
 except ValueError:
     legacy_without_frame_rejected = True
@@ -192,7 +194,7 @@ test_port_report = {
     'case_step_translation_mm': [-3.0, -2.0, -1.0],
 }
 test_port_spec = {'footprints': [], 'pockets': []}
-port_point = cs.load_port_cad({'port': 'J10'}, test_port_report)
+port_point = cs.load_port_step({'port': 'J10'}, test_port_report)
 port_xy = cs.load_at_xy({'port': 'J10'}, test_port_spec, test_port_report)
 port_patch_z = cs.load_patch_z({}, 0.0, 12.0, 0, port_z=port_point[2])
 port_facets = cs.patch(sidewall_mesh, port_xy + [port_patch_z], '-x', 1.6)

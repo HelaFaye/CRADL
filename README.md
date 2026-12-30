@@ -394,7 +394,7 @@ there is no room for that, a rib in its place.
   measured STEP port height, otherwise it uses the piece's mid-height. `port REF` is available after
   the case build in the Loads tab and targets the actual resolved cable exit or mating face. Each
   governs one wall parameter (`back_wall`, `top_wall`, `wall`). `strength.json` retains the target `port REF`,
-  its measured source CAD point and transformed XYZ point in the final case STEP coordinate frame used by FEM,
+  its measured source assembly-STEP point and transformed XYZ point in the final case STEP coordinate frame used by FEM,
   separately from the peak-stress location and patch height.
   location. Connector forces are not inferred: enter and validate insertion, withdrawal or cable-pull
   magnitudes from the actual application. The touch carrier's: a thumb (20 N)
