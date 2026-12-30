@@ -17,7 +17,7 @@ import sys
 
 import Part
 
-VERSION = 1
+VERSION = 2
 
 
 def finite(value):
@@ -69,6 +69,7 @@ def verify(out_dir, config=None):
         add('piece_manifest', 'pass', 'The report names %d case pieces.' % len(names), names)
 
     part_results = {}
+    part_shapes = {}
     for name in names:
         if os.path.basename(name) != name:
             add('piece_manifest:' + name, 'blocker', 'Unsafe case piece name in builder report.',
@@ -132,6 +133,7 @@ def verify(out_dir, config=None):
                 'size_mm': [round(v, 4) for v in actual_size],
                 'volume_cm3': round(actual_volume, 5),
             }
+            part_shapes[name] = shape
             add('step_geometry:' + name, 'pass', '%s re-imports as valid solid geometry.' % name,
                 ['Solids: %d.' % len(solids),
                  'Size mm: %s.' % [round(v, 3) for v in actual_size],
@@ -144,6 +146,82 @@ def verify(out_dir, config=None):
             add('step_import:' + name, 'blocker', 'FreeCAD could not verify the STEP geometry for %s.' % name,
                 ['%s: %s' % (type(ex).__name__, ex), path],
                 'Repair or regenerate the failed piece before relying on the case.')
+
+    # Every generated cable tunnel carries a solid gauge through the final assembly. Re-import
+    # it and prove that it clears every exported case piece, rather than trusting the CAD return code.
+    cable_routes = report.get('cable_routes', [])
+    cable_route_results = []
+    if not isinstance(cable_routes, list):
+        add('cable_routes', 'blocker', 'The builder cable-route report is malformed.',
+            ['report.json cable_routes=%r.' % cable_routes],
+            'Rebuild the case and inspect the cable-route synthesis.')
+    elif not cable_routes:
+        add('cable_routes', 'pass', 'No external connector cable passages were requested.')
+    else:
+        for route in cable_routes:
+            if not isinstance(route, dict) or not route.get('ref'):
+                add('cable_route:unknown', 'blocker', 'A cable route is missing its connector reference.',
+                    ['Malformed cable route: %r.' % route])
+                continue
+            ref = str(route['ref'])
+            route_errors = []
+            if route.get('status') != 'built':
+                route_errors.append('Builder status is %r, not built.' % route.get('status'))
+            if route.get('assembly_collision_free') is not True:
+                route_errors.append('Exact assembly collision check did not pass.')
+            if route.get('structural_collision_check') != 'passed':
+                route_errors.append('Structural feature collision check did not pass.')
+            if route.get('gauge_exported') is not True:
+                route_errors.append('Cable gauge STEP was not successfully exported.')
+            gauge_name = route.get('gauge_file')
+            if not isinstance(gauge_name, str) or os.path.basename(gauge_name) != gauge_name:
+                route_errors.append('Cable gauge file name is missing or unsafe.')
+            gauge = None
+            if isinstance(gauge_name, str) and os.path.basename(gauge_name) == gauge_name:
+                gauge_path = os.path.join(out_dir, gauge_name)
+                if not os.path.isfile(gauge_path) or os.path.getsize(gauge_path) == 0:
+                    route_errors.append('Cable gauge STEP is missing or empty: %s.' % gauge_path)
+                else:
+                    try:
+                        gauge = Part.read(gauge_path)
+                        if gauge.isNull() or not gauge.Solids or not gauge.isValid() or gauge.Volume <= 0:
+                            route_errors.append('Cable gauge STEP did not import as a valid solid.')
+                    except Exception as ex:
+                        route_errors.append('Cable gauge STEP import failed: %s: %s.' % (type(ex).__name__, ex))
+            if gauge is not None:
+                if set(part_shapes) != set(names):
+                    route_errors.append('Not every case STEP piece imported successfully for cable clearance verification.')
+                else:
+                    for piece_name in names:
+                        try:
+                            overlap = gauge.common(part_shapes[piece_name]).Volume
+                        except Exception as ex:
+                            route_errors.append('Cable gauge intersection with %s failed: %s: %s.'
+                                                % (piece_name, type(ex).__name__, ex))
+                            continue
+                        if overlap > 0.05:
+                            route_errors.append('Cable gauge intersects %s by %.4f mm3.' % (piece_name, overlap))
+            if route_errors:
+                add('cable_passage:' + ref, 'blocker',
+                    'The requested cable passage is not proven clear through the exported case pieces.',
+                    route_errors,
+                    'Inspect the cable gauge, mating face, route and case solids; correct the interference before printing.')
+                cable_route_results.append({'ref': ref, 'status': 'blocked', 'errors': route_errors})
+            else:
+                add('cable_passage:' + ref, 'pass',
+                    'The exact cable gauge clears every exported case STEP piece.',
+                    ['Profile: %s.' % route.get('profile_id'),
+                     'Cable OD mm: %s; swept radius mm: %s.' %
+                     (route.get('cable_diameter_mm'), route.get('swept_radius_mm')),
+                     'Route: %s to the %s wall; %.3f mm.' %
+                     (route.get('route_kind'), route.get('wall'), route.get('route_length_mm')),
+                     'Gauge: %s.' % gauge_name,
+                     'Exact assembly and structural-feature checks passed in the builder.'])
+                cable_route_results.append({'ref': ref, 'status': 'pass', 'gauge_file': gauge_name})
+    if cable_route_results:
+        add('cable_routes', 'pass' if all(r['status'] == 'pass' for r in cable_route_results) else 'blocker',
+            'Cable passage verification completed for %d requested connector route(s).' % len(cable_route_results),
+            ['%s: %s.' % (r['ref'], r['status']) for r in cable_route_results])
 
     # A print-scaled STEP is required only when a measured scale is present in the case config.
     scale = config.get('print_scale') if isinstance(config, dict) else None
@@ -313,6 +391,7 @@ def verify(out_dir, config=None):
         'ready_to_print': False,
         'counts': counts,
         'parts': part_results,
+        'cable_routes': cable_route_results if isinstance(cable_routes, list) else [],
         'checks': checks,
     }
 
