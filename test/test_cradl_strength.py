@@ -16,6 +16,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
 import cradl_strength as cs   # noqa: E402
+import cradl_schema as schema  # noqa: E402
 
 fails = 0
 
@@ -48,6 +49,23 @@ i1, z1 = cs.tee(1.0, 2.0, 10.0, 1.0)
 check('a rib 2 x 1 on a 10 x 1 strip: I 5.25, Z 2.333 (centroid 0.75, by hand)', abs(i1 - 5.25) < 1e-9 and abs(z1 - 7 / 3) < 1e-9, '%.4f %.4f' % (i1, z1))
 check('a rib in place of twice the wall: 3.8 x 1.2 mm', cs.rib_height(1.0, 2.0, 10.0, 1.0, 4.0) == (3.8, 1.2))
 check('no rib when it would stand too tall', cs.rib_height(1.0, 3.0, 10.0, 1.0, 2.0) == (None, None))
+load_columns = {row[0]: row[1] for row in schema.TABLES['loads'][2]}
+check('load schema exposes optional explicit Z height', load_columns.get('z_mm') == 'optional_mm')
+check('sidewall load Z defaults to the piece midpoint', cs.load_patch_z({}, -2.0, 10.0, 0) == 4.0)
+check('explicit sidewall load Z is retained in the exported case frame', cs.load_patch_z({'z_mm': 7.25}, -2.0, 10.0, 0) == 7.25)
+for invalid_z in (float('nan'), float('inf'), True, -2.01, 10.01):
+    try:
+        cs.load_patch_z({'z_mm': invalid_z}, -2.0, 10.0, 0)
+        bad_z_rejected = False
+    except ValueError:
+        bad_z_rejected = True
+    check('invalid or out-of-piece sidewall Z is rejected: %r' % (invalid_z,), bad_z_rejected)
+try:
+    cs.load_patch_z({'z_mm': 1.0}, -2.0, 10.0, 2)
+    vertical_z_rejected = False
+except ValueError:
+    vertical_z_rejected = True
+check('z_mm is not accepted for vertical +/-z patch loads', vertical_z_rejected)
 
 # snap fits: the strain they may bend to, and the length that keeps them to it
 eps = cs.snap_strain(51.0, 1800.0, 0.6)

@@ -388,7 +388,9 @@ tightest slot the real board entered, and `--apply` writes `print_scale` into th
 there is no room for that, a rib in its place.
 
 - **Loads** are listed in the case's config (`loads`): a force (N) pushing on a patch of a piece's
-  outer face, at a point on the board, a footprint, a pocket's centre or the middle of a side; each
+  outer face, at a point on the board, a footprint, a pocket's centre or the middle of a side; optional
+  `z_mm` sets the exact patch height for sidewall (+/-x, +/-y) loads in the exported case frame
+  (z=0 at the board's front face); when unset, the patch uses that piece's mid-height. Each
   governs one wall parameter (`back_wall`, `top_wall`, `wall`). The touch carrier's: a thumb (20 N)
   on the back over the antenna's air pocket and over the Supermini, a finger (20 N) on the front's
   frame either side of the screen, a grip (30 N) squeezing the front's long side.

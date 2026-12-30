@@ -43,7 +43,7 @@ CONFIG is the case's cradl.json, read for:
   pads       contact pads (cradl_case.py's 'pads'): each is a stop at its own gap, over its own face
   loads[].rib_along  "x" or "y": the rib's direction across a back or front panel (default: the
              board's shorter side, the shorter span)
-  loads      a list of {name, piece, governs, at, push, force, radius, limit}:
+  loads      a list of {name, piece, governs, at, push, force, radius, limit, z_mm}:
                governs: the config's wall parameter this load sizes (back_wall, top_wall, wall)
                at:     [X, Y] on the board, {"ref": "U1"} (a footprint's position), {"pocket": 0}
                        (a CRADL pocket's centre) or {"edge": "+y"} (the middle of that side of the
@@ -53,6 +53,8 @@ CONFIG is the case's cradl.json, read for:
                force:  N, spread evenly over that patch
                limit:  the deflection allowed at the patch, mm (the config's clear: past it the
                        part touches what it clears)
+               z_mm:   optional sidewall patch-centre height in exported case coordinates (z=0 at
+                       the board's front face); unset uses that piece's mid-height
 
 Supports: each piece is held at its screw and insert holes (every face within the counterbore's
 radius of a hole's axis is fixed), and rests, free to slide, on the faces where it meets the board
@@ -81,6 +83,23 @@ AXES = {'x': 0, 'y': 1, 'z': 2}
 
 
 from cradl_resins import flat, lower, modulus_of, resins, snap_length, snap_strain, strength_of  # noqa: E402,F401  (moved; names kept here)
+
+
+def load_patch_z(load, zlo, zhi, push_axis):
+    """Resolve an optional sidewall load-patch height in the exported case coordinate frame."""
+    value = load.get('z_mm')
+    if value is None:
+        return (float(zlo) + float(zhi)) / 2.0
+    if push_axis == 2:
+        raise ValueError('z_mm is only meaningful for sidewall loads (push +x, -x, +y or -y)')
+    if (not isinstance(value, (int, float)) or isinstance(value, bool)
+            or not np.isfinite(float(value))):
+        raise ValueError('z_mm must be a finite number')
+    value = float(value)
+    if value < float(zlo) - 1e-6 or value > float(zhi) + 1e-6:
+        raise ValueError('z_mm %.4f lies outside the case piece Z range %.4f..%.4f'
+                         % (value, zlo, zhi))
+    return value
 
 
 def needed(t0, stress, allowable, deflection, limit, min_wall):
@@ -391,7 +410,8 @@ def main(argv):
                         cx_ = xmx if e_[0] == '+' else xmn
                     else:
                         cy_ = ymx if e_[0] == '+' else ymn
-                out.append(('ball', cx_, cy_, (zmn + zmx) / 2, ld.get('radius', 4.0) + 6.0))
+                patch_z = load_patch_z(ld, zmn, zmx, AXES[ld['push'][1]])
+                out.append(('ball', cx_, cy_, patch_z, ld.get('radius', 4.0) + 6.0))
             return out
         say('%s: meshing (%.1f mm%s)' % (piece, a.size, ', %.2f mm at the lip and the loads' % a.fine if a.fine else ''))
         m = mesh_step(os.path.join(a.out, piece + '.step'), a.size, regions_fn, a.fine)
@@ -417,8 +437,8 @@ def main(argv):
                 pt[i] = m.p[i].max() if e[0] == '+' else m.p[i].min()
             else:
                 raise SystemExit('cradl_strength.py: load %r: no position' % ld['name'])
-            if ax != 2 and pt[2] is None:
-                pt[2] = (zlo + zhi) / 2
+            if ax != 2:
+                pt[2] = load_patch_z(ld, zlo, zhi, ax)
             pt_b = list(pt)
             pt[ax] = None
             fac = patch(m, pt, push, ld.get('radius', 4.0))
@@ -496,6 +516,7 @@ def main(argv):
             k = int(np.argmax(np.where(away, vm, 0)))
             res = {'load': ld['name'], 'piece': piece, 'governs': ld['governs'], 't0_mm': cfg[ld['governs']],
                    'push': ld['push'], 'at_board': [round(float(pt_b[0]), 2), round(float(-pt_b[1]), 2)],
+                   'patch_z_mm': round(float(pt_b[2]), 3) if pt_b[2] is not None else None,
                    'z_mm': [round(float(zlo), 2), round(float(zhi), 2)], 'radius': ld.get('radius', 4.0),
                    'rib_along': ld.get('rib_along'),
                    'force_n': ld['force'], 'patch_mm2': round(float(area), 1),

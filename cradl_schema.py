@@ -126,10 +126,11 @@ TABLES = {
         {'name': 'a module\'s jumper', 'side': 'front', 'at': [0.0, 0.0], 'size': [3.0, 3.0]}),
     'loads': ('Loads', 'what the case must take: a thumb, a finger, a grip', [
         ('name', 'text', 'Name'), ('piece', 'piece', 'Piece'), ('governs', 'governs', 'Sizes'),
-        ('at', 'at', 'Where'), ('push', 'push', 'Push'), ('force', 'number', 'Force (N)'), ('radius', 'mm', 'Radius'),
+        ('at', 'at', 'Where'), ('z_mm', 'optional_mm', 'Z height (sidewall loads; unset: piece mid-height)'),
+        ('push', 'push', 'Push'), ('force', 'number', 'Force (N)'), ('radius', 'mm', 'Radius'),
         ('limit', 'optional_mm', 'Deflection limit (unset: the clearance)')],
-        {'name': 'a thumb', 'piece': 'back', 'governs': 'back_wall', 'at': [0.0, 0.0], 'push': '+z', 'force': 20.0,
-         'radius': 6.0, 'limit': 0.25}),
+        {'name': 'a thumb', 'piece': 'back', 'governs': 'back_wall', 'at': [0.0, 0.0], 'z_mm': None,
+         'push': '+z', 'force': 20.0, 'radius': 6.0, 'limit': 0.25}),
 }
 
 STRENGTH_DEFAULTS = {'safety_factor': 3.0, 'min_wall': 0.8, 'rib': {'max': 4.0}, 'material': {'catalog': 'materials/resins.json', 'name': 'Blu'}}
