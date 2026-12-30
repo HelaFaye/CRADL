@@ -204,7 +204,7 @@ def read_board_text(text, path='(board)'):
         if isinstance(g, list) and g and g[0].startswith('gr_') and 'Edge.Cuts' in layers_of(g):
             edge_pts += shape_points(g)
             edge_w = max(edge_w, width_of(g))
-    out = {'board': {}, 'holes': [], 'pockets': [], 'windows': [], 'openings': [], 'footprints': [], 'rule_areas': []}
+    out = {'board': {}, 'holes': [], 'pockets': [], 'windows': [], 'openings': [], 'cable_routes': [], 'footprints': [], 'rule_areas': []}
     fps = kids(tree, 'footprint') + kids(tree, 'module')
     for fp in fps:
         place = Placement(kid(fp, 'at'))
