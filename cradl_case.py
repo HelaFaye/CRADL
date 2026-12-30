@@ -324,7 +324,11 @@ def main():
     zmin = min([s.BoundBox.ZMin for _, sh in parts for s in sh.Solids] + [zb])
     zmax = max([s.BoundBox.ZMax for _, sh in parts for s in sh.Solids] + planes)
     floor = min(zmin - c, zb) - cfg['back_wall']
+    if cfg.get('bottom') is not None:                              # a set depth (mm below the board's
+        floor = zb - cfg['bottom']                                 # back): deeper parts go out through windows
     top = max(zmax + c, planes[-1]) + cfg['top_wall']
+    if cfg.get('top') is not None:                                 # a set height (mm above the board's
+        top = zf + cfg['top']                                      # front): taller parts go out through windows
     bounds = [floor] + planes + [top]
     nl = len(bounds) - 1                                           # layers: printed parts, bottom up
     w = cfg['wall']
@@ -349,8 +353,11 @@ def main():
     # the board: its back presses on the case, its edge has edge_clear, up to the first plane
     above = [z for z in planes if z >= zf - 1e-6]
     zb_top = above[0] if above else top
-    for i in layers_of(zb, zb_top):
-        cuts[i].append(box(X0 - ec, X1 + ec, Y0 - ec, Y1 + ec, zb, zb_top))
+    zb_bot = zb
+    if not above:                                   # every plane under the board's front: the board goes
+        zb_bot, zb_top = min(planes[-1], zb), zf    # into the piece above from the plane below it
+    for i in layers_of(zb_bot, zb_top):
+        cuts[i].append(box(X0 - ec, X1 + ec, Y0 - ec, Y1 + ec, zb_bot, zb_top))
     # the skin's plate under the board (its back presses there) and the walls round it all
     for i in layers_of(zb - bw, zb):
         envs[i].append(box(X0 - ec, X1 + ec, Y0 - ec, Y1 + ec, zb - bw, zb))
