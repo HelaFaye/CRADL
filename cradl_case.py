@@ -371,7 +371,7 @@ def cable_pipe(points, radius, bend_radius):
         return App.Vector(vector.x / length, vector.y / length, vector.z / length)
 
     def add_line(start, end):
-        if start.distanceToPoint(end) > 1e-5:
+        if (start - end).Length > 1e-5:
             edges.append(Part.makeLine(start, end))
 
     for index in range(1, len(vectors) - 1):
@@ -702,9 +702,23 @@ def main():
         port = face_center + cable_axis * 0.15
         start_board = [port.x - dx, dy - port.y]
         obstacle_boxes = []
-        own_models = {name for name, _ in connector_solids}
+        own_model_bounds = [
+            (name, solid.BoundBox.Center, solid.BoundBox.XLength,
+             solid.BoundBox.YLength, solid.BoundBox.ZLength)
+            for name, solid in connector_solids
+        ]
+
+        def own_connector_solid(name, solid):
+            bb_ = solid.BoundBox
+            for own_name, center, xlen, ylen, zlen in own_model_bounds:
+                if (name == own_name and bb_.Center.distanceToPoint(center) < 0.01
+                        and abs(bb_.XLength - xlen) < 0.01
+                        and abs(bb_.YLength - ylen) < 0.01
+                        and abs(bb_.ZLength - zlen) < 0.01):
+                    return True
+            return False
         for name, solid, _ in solids:
-            if name in own_models:
+            if own_connector_solid(name, solid):
                 continue
             bb_ = solid.BoundBox
             if bb_.ZMax < port.z - cable_radius or bb_.ZMin > port.z + cable_radius:
@@ -782,13 +796,14 @@ def main():
             raise SystemExit('cradl_case.py: %s cable envelope does not intersect a case skin' % ref)
         for layer_index in affected_layers:
             cuts[layer_index].append(tube)
+        actual_route_length = sum(math.dist(a, b) for a, b in zip(points, points[1:]))
         route_record = dict(requested)
         route_record.update({
             'status': 'built',
             'route_kind': physical_route['route_kind'],
             'points': points,
             'wall': wall,
-            'route_length_mm': physical_route['route_length_mm'],
+            'route_length_mm': round(actual_route_length, 3),
             'turns': physical_route['turns'],
             'actual_exit_cad_mm': [round(port.x, 4), round(port.y, 4), round(port.z, 4)],
             'actual_exit_board_mm': [round(start_board[0], 4), round(start_board[1], 4)],
