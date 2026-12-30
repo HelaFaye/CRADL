@@ -150,9 +150,15 @@ out-of-memory killer may stop it.
    carrier the same day.
 4. **Results in KiCad**: the case footprint in the 3D viewer, strength peaks as markers, the
    calibration workflow.
-5. **Packaging**: a KiCad Plugin and Content Manager package (GPL-3.0); CI for the command line,
-   and `test/test_cradl_live.py` against a KiCad in CI (the IPC API needs a running GUI: Xvfb, as
-   the test already runs it).
+5. **Packaging** (30 December 2026): `tools/package.py` builds the Plugin and Content Manager
+   archive (GPL-3.0, an IPC plugin for KiCad 9 and later, `testing`, Linux), the plugin and CRADL
+   side by side in `plugins/` so the installed plugin finds CRADL beside itself; its metadata valid
+   against KiCad's own pcm.v2 schema, reproducible, and with --url a repository entry with its
+   checksum and sizes (`test/test_cradl_package.py`). CI (`.github/workflows/ci.yml`) runs every
+   test and mutant suite, builds the package and keeps it, installs it as the Content Manager does
+   and runs `test/test_cradl_live.py` against KiCad 9 and 10 in KiCad's own images. Still open:
+   macOS and Windows (nothing is Linux-only, but nothing is tried there), a public repository for
+   KiCad's official list (CRADL's repository is private).
 
 ## Decisions
 

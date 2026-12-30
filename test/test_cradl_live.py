@@ -5,6 +5,8 @@ started as KiCad's toolbar button starts it, and driven as a person would, every
 through KiCad's API and undone with KiCad's own undo.
 
     python3 test/test_cradl_live.py BOARD.kicad_pcb [CRADL.json]
+    CRADL_PLUGIN_DIR=INSTALLED/plugins/com_github_helafaye_cradl python3 test/test_cradl_live.py ...
+                                                 (the window from an installed package, not the source)
 
 Run it with a Python that has kicad-python and PySide6 (the plugin's environment). It touches nothing
 of the user's: the board and config are copied to a temporary folder (the board without its
@@ -33,8 +35,10 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-sys.path.insert(0, os.path.join(ROOT, 'kicad-plugin'))
-sys.path.insert(0, ROOT)
+PLUGIN = os.environ.get('CRADL_PLUGIN_DIR') or os.path.join(ROOT, 'kicad-plugin')   # an installed package's folder, or the source
+sys.path.insert(0, PLUGIN)
+if not os.environ.get('CRADL_PLUGIN_DIR'):
+    sys.path.insert(0, ROOT)
 fails = 0
 
 
@@ -217,7 +221,8 @@ try:
         return [z['name'] for z in bd['windows'] + bd['pockets']]
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(['test'])
-    w = cradl_action.Window(br, ROOT, app)
+    w = cradl_action.Window(br, cradl_action.cradl_home(), app)   # CRADL found as the plugin finds it
+    check('CRADL found beside the plugin: %s' % cradl_action.cradl_home(), bool(cradl_action.cradl_home()))
     opens = [s for s in w.shown if s['kind'] == 'opening']
     check('suggestions made from the live board (%d CRADL_OPENING fields taken off the copy)' % n_marks, bool(opens),
           str([s['id'] for s in w.shown]))

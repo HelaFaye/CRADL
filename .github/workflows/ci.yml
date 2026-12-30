@@ -20,14 +20,14 @@ jobs:
           sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 \
             libglu1-mesa libxcursor1 libxft2 libxinerama1 libxrender1
       - name: Python packages (the window's, and the strength check's)
-        run: pip install PySide6 jsonschema numpy gmsh scikit-fem meshio scipy pyamg
+        run: pip install PySide6 jsonschema numpy pillow gmsh scikit-fem meshio scipy pyamg
       - name: Tests
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
           set -e
           for t in test_cradl_kicad test_cradl_render test_cradl_suggest test_cradl_verdict test_cradl_strength \
-                   test_cradl_calibrate test_cradl_plugin test_cradl_window test_cradl_tabs; do
+                   test_cradl_calibrate test_cradl_plugin test_cradl_window test_cradl_tabs test_cradl_package; do
             echo "== $t"
             python3 test/$t.py
           done
@@ -40,6 +40,12 @@ jobs:
             echo "== $m"
             python3 tools/mutants.py "$m"
           done
+      - name: The package (KiCad's Plugin and Content Manager)
+        run: python3 tools/package.py --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CRADL-pcm-package
+          path: dist/*.zip
 
   kicad:
     name: KiCad ${{ matrix.kicad }}
@@ -59,11 +65,17 @@ jobs:
           apt-get install -y xvfb xauth x11-utils imagemagick python3-venv python3-pip libegl1 libgl1 libxkbcommon0 \
             libxkbcommon-x11-0 libfontconfig1 libdbus-1-3
           python3 -m venv --system-site-packages /opt/plugin
-          /opt/plugin/bin/pip install kicad-python PySide6
-      - name: The window against KiCad, unattended
+          /opt/plugin/bin/pip install kicad-python PySide6 pillow
+      - name: The package, installed as the Plugin and Content Manager installs it
+        run: |
+          /opt/plugin/bin/python tools/package.py --out /tmp/dist
+          mkdir -p /tmp/installed && cd /tmp/installed && python3 -m zipfile -e /tmp/dist/CRADL-*-pcm.zip unpacked
+          mkdir -p 3rdparty/plugins && mv unpacked/plugins 3rdparty/plugins/com_github_helafaye_cradl
+      - name: The window against KiCad, unattended (the installed package)
         env:
           QT_QPA_PLATFORM: offscreen
           CRADL_LIVE_ARTIFACTS: ${{ github.workspace }}/live-artifacts
+          CRADL_PLUGIN_DIR: /tmp/installed/3rdparty/plugins/com_github_helafaye_cradl
         run: /opt/plugin/bin/python test/test_cradl_live.py test/data/live.kicad_pcb
       - name: What KiCad showed, if it did not answer
         if: failure()

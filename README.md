@@ -13,6 +13,9 @@ the loads it meets, with ribs where there is no room.
     cradl suggest BOARD.kicad_pcb [CRADL.json]         # what CRADL proposes for each part
     cradl preview BOARD.kicad_pcb CRADL.json [OUTDIR]  # the case's shapes, flat, board coordinates
     cradl board BOARD.kicad_pcb OUT.json               # what CRADL reads from a board
+
+The KiCad plugin as a Plugin and Content Manager package: `python3 tools/package.py` writes
+`dist/CRADL-<version>-pcm.zip`; in KiCad, Plugin and Content Manager > Install from File...
     cradl tools                                        # the kicad-cli, FreeCAD and FEM Python it found
 
 `cradl` finds an installed FreeCAD and kicad-cli itself (or CRADL_FREECADCMD, CRADL_KICAD_CLI) and
@@ -23,7 +26,7 @@ for comparison). `cradl.sh` does the build's steps from a shell.
 
 Needs KiCad (10; its Python and kicad-cli), FreeCAD (its freecadcmd; OpenCASCADE), and for
 `cradl_strength.py` a Python with gmsh, scikit-fem, meshio, scipy, numpy and pyamg. Tests:
-`python3 test/test_cradl_strength.py`, `python3 test/test_cradl_calibrate.py`, `python3 test/test_cradl_kicad.py`, `python3 test/test_cradl_render.py`, `python3 test/test_cradl_plugin.py`, `python3 test/test_cradl_suggest.py`, `python3 test/test_cradl_window.py`, `python3 test/test_cradl_tabs.py`, `python3 test/test_cradl_verdict.py`; against a real KiCad, unattended (Xvfb, the plugin's Python): `python3 test/test_cradl_live.py BOARD.kicad_pcb [CRADL.json]` (its mesh checks skip without gmsh and scikit-fem);
+`python3 test/test_cradl_strength.py`, `python3 test/test_cradl_calibrate.py`, `python3 test/test_cradl_kicad.py`, `python3 test/test_cradl_render.py`, `python3 test/test_cradl_plugin.py`, `python3 test/test_cradl_suggest.py`, `python3 test/test_cradl_window.py`, `python3 test/test_cradl_tabs.py`, `python3 test/test_cradl_package.py`, `python3 test/test_cradl_verdict.py`; against a real KiCad, unattended (Xvfb, the plugin's Python): `python3 test/test_cradl_live.py BOARD.kicad_pcb [CRADL.json]` (its mesh checks skip without gmsh and scikit-fem);
 mutation checks: `FEM_PYTHON=<a Python with gmsh> python3 tools/mutants.py test/mutants/cradl_strength.json`.
 
 First made for the touch carrier of [gbagate](https://github.com/HelaFaye/gbagate)
