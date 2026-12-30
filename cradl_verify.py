@@ -307,6 +307,25 @@ def validate_strength_port_provenance(strength, report, read_error=None):
                           (index, ref, len(matches)))
             continue
         port = matches[0]
+        expected_source = port.get('actual_point_cad_mm')
+        result_source = load.get('port_point_cad_mm')
+        if expected_source is None:
+            reviews.append('%s has no source assembly-STEP point in report.json.' % ref)
+        elif (not isinstance(expected_source, (list, tuple)) or len(expected_source) != 3
+              or not all(finite(value) for value in expected_source)):
+            errors.append('%s has an invalid source assembly-STEP point in report.json.' % ref)
+        elif result_source is None:
+            reviews.append('strength load for %s omits port_point_cad_mm provenance.' % ref)
+        elif (not isinstance(result_source, (list, tuple)) or len(result_source) != 3
+              or not all(finite(value) for value in result_source)):
+            errors.append('strength load for %s has invalid port_point_cad_mm.' % ref)
+        elif max(abs(float(result_source[axis]) - float(expected_source[axis])) for axis in range(3)) > 0.001:
+            errors.append('strength load for %s source point disagrees with report.json.' % ref)
+        if load.get('port_source_coordinate_frame') not in ('assembly_step_mm', None):
+            errors.append('strength load for %s declares an unexpected source coordinate frame.' % ref)
+        elif load.get('port_source_coordinate_frame') is None and result_source is not None:
+            reviews.append('strength load for %s does not explicitly label its source coordinate frame.' % ref)
+
         expected_point = port.get('actual_point_step_mm')
         result_point = load.get('port_point_step_mm')
         if expected_point is None:
@@ -339,6 +358,10 @@ def validate_strength_port_provenance(strength, report, read_error=None):
                 errors.append('strength load for %s has invalid port_outward_axis_step.' % ref)
             elif max(abs(float(result_axis[axis]) - float(expected_axis[axis])) for axis in range(3)) > 1e-5:
                 errors.append('strength load for %s outward normal disagrees with report.json.' % ref)
+            if load.get('port_outward_axis_frame') not in ('case_step_axes', None):
+                errors.append('strength load for %s declares an unexpected outward-axis frame.' % ref)
+            elif load.get('port_outward_axis_frame') is None and result_axis is not None:
+                reviews.append('strength load for %s does not explicitly label its outward-axis frame.' % ref)
         elif result_axis is not None:
             reviews.append('strength load for %s has an outward normal, but report.json has none to compare.' % ref)
 

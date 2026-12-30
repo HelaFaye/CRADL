@@ -250,7 +250,9 @@ def load_target_provenance(load, report):
             'at': dict(target),
             'port_ref': str(target['port']),
             'port_outward_axis_step': [round(float(v), 6) for v in outward_axis] if outward_axis is not None else None,
+            'port_outward_axis_frame': 'case_step_axes' if outward_axis is not None else None,
             'port_point_cad_mm': [round(float(v), 4) for v in source] if source is not None else None,
+            'port_source_coordinate_frame': 'assembly_step_mm' if source is not None else None,
             'port_point_step_mm': [round(float(v), 4) for v in port],
             'coordinate_frame': 'case_step_mm',
         }

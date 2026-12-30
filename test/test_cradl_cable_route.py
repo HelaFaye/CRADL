@@ -228,9 +228,12 @@ results['legacy_report'] = cradl_verify.validate_connector_port_frames(bad)
 strength_good = {
     'loads': [{
         'load': 'cable pull', 'at': {'port': 'J10'}, 'port_ref': 'J10',
+        'port_point_cad_mm': base['connector_ports'][0]['actual_point_cad_mm'],
+        'port_source_coordinate_frame': 'assembly_step_mm',
         'port_point_step_mm': base['connector_ports'][0]['actual_point_step_mm'],
-        'port_outward_axis_step': base['connector_ports'][0]['actual_outward_axis_step'],
         'coordinate_frame': 'case_step_mm',
+        'port_outward_axis_step': base['connector_ports'][0]['actual_outward_axis_step'],
+        'port_outward_axis_frame': 'case_step_axes',
     }],
 }
 results['fem_valid'] = cradl_verify.validate_strength_port_provenance(strength_good, base)
@@ -243,6 +246,15 @@ results['fem_ref_mismatch'] = cradl_verify.validate_strength_port_provenance(bad
 bad_strength = copy.deepcopy(strength_good)
 bad_strength['loads'][0]['port_outward_axis_step'] = [0.0, 1.0, 0.0]
 results['fem_axis_mismatch'] = cradl_verify.validate_strength_port_provenance(bad_strength, base)
+bad_strength = copy.deepcopy(strength_good)
+bad_strength['loads'][0]['port_source_coordinate_frame'] = 'case_step_mm'
+results['fem_source_frame_mismatch'] = cradl_verify.validate_strength_port_provenance(bad_strength, base)
+bad_strength = copy.deepcopy(strength_good)
+bad_strength['loads'][0]['port_point_cad_mm'][0] += 0.5
+results['fem_source_point_mismatch'] = cradl_verify.validate_strength_port_provenance(bad_strength, base)
+bad_strength = copy.deepcopy(strength_good)
+bad_strength['loads'][0]['port_outward_axis_frame'] = 'assembly_step_axes'
+results['fem_axis_frame_mismatch'] = cradl_verify.validate_strength_port_provenance(bad_strength, base)
 results['fem_no_strength'] = cradl_verify.validate_strength_port_provenance(None, base)
 legacy_strength_report = {key: value for key, value in base.items() if key != 'connector_ports'}
 results['fem_legacy_report'] = cradl_verify.validate_strength_port_provenance(
@@ -298,6 +310,15 @@ json.dump(results, open(%r, 'w', encoding='utf-8'), indent=2)
     check('FEM port provenance blocks a mismatched outward normal',
           frame_probe_result.get('fem_axis_mismatch', {}).get('status') == 'blocker',
           str(frame_probe_result.get('fem_axis_mismatch')))
+    check('FEM port provenance blocks mislabeled source assembly-STEP coordinates',
+          frame_probe_result.get('fem_source_frame_mismatch', {}).get('status') == 'blocker',
+          str(frame_probe_result.get('fem_source_frame_mismatch')))
+    check('FEM port provenance blocks source-point disagreement',
+          frame_probe_result.get('fem_source_point_mismatch', {}).get('status') == 'blocker',
+          str(frame_probe_result.get('fem_source_point_mismatch')))
+    check('FEM port provenance blocks mislabeled outward-axis frame',
+          frame_probe_result.get('fem_axis_frame_mismatch', {}).get('status') == 'blocker',
+          str(frame_probe_result.get('fem_axis_frame_mismatch')))
     check('FEM port provenance remains unverified when strength.json is absent',
           frame_probe_result.get('fem_no_strength', {}).get('status') == 'unverified',
           str(frame_probe_result.get('fem_no_strength')))
