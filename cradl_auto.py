@@ -288,7 +288,7 @@ def synthesize(board, config, auto_features=True):
             'rule': suggestion.get('rule'),
             'kind': kind,
             'ref': ref,
-            'status': decision_status if accept else 'review',
+            'status': ('planned_review' if kind == 'cable_route' else 'applied') if accept else 'review',
             'review_required': bool(suggestion.get('review_required', True) or
                                     (kind == 'fastening' and accept)),
             'classification_confidence': class_conf,
