@@ -89,7 +89,22 @@ try:
                'top_wall': 1.2}, open(cfg, 'w'))
     out = os.path.join(T, 'out')
     r = subprocess.run([sys.executable, cradl, 'build', bpath, cfg, out], capture_output=True, text=True, timeout=900)
-    check('cradl build', r.returncode == 0, (r.stdout + r.stderr)[-1500:])
+    auto_report_path = os.path.join(out, 'auto.json')
+    auto_detail = ''
+    if os.path.isfile(auto_report_path):
+        try:
+            auto_report = json.load(open(auto_report_path))
+            preflight = auto_report.get('preflight', {})
+            auto_detail = str({
+                'status': auto_report.get('status'),
+                'strength': auto_report.get('strength'),
+                'verification': auto_report.get('verification'),
+                'build_blockers': [c for c in preflight.get('checks', [])
+                                   if c.get('gate') == 'build' and c.get('status') != 'pass'],
+            })
+        except (OSError, ValueError):
+            auto_detail = 'auto.json was unreadable'
+    check('cradl build', r.returncode == 0, (r.stdout + r.stderr)[-1000:] + auto_detail)
     if r.returncode:
         sys.exit(1)
     rep = json.load(open(os.path.join(out, 'report.json')))
