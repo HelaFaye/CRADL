@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""test_cradl_cable_route.py -- resolve a real connector face, sweep its cable and verify the case cut.
+
+Uses KiCad to export a tiny PCB assembly with a box-shaped connector STEP model, FreeCAD to
+build both conformal skins, and an exported solid cable gauge to verify the final passage.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+fails = 0
+
+
+def check(name, ok, detail=''):
+    global fails
+    print('%s %s %s' % ('ok  ' if ok else 'FAIL', name, detail), flush=True)
+    fails += not ok
+
+
+cradl = os.path.join(ROOT, 'cradl')
+import importlib.machinery  # noqa: E402
+import importlib.util  # noqa: E402
+spec_ = importlib.util.spec_from_loader(
+    'cradl_cli_cable', importlib.machinery.SourceFileLoader('cradl_cli_cable', cradl))
+cli = importlib.util.module_from_spec(spec_)
+spec_.loader.exec_module(cli)
+fc, kc = cli.find_freecadcmd(), cli.find_kicad_cli()
+if not fc or not kc:
+    print('skip: needs FreeCAD (freecadcmd) and kicad-cli')
+    sys.exit(0)
+
+
+def connector_fp(ref, x, y, model, extra=''):
+    return (
+        '  (footprint "Connector_USB:USB_C_Receptacle" (layer "F.Cu") (at %g %g)\n'
+        '    (property "Reference" "%s")\n'
+        '    (property "Value" "USB_C")\n'
+        '    (fp_rect (start -3 -2) (end 3 2) (stroke (width 0.05) (type solid)) '
+        '(fill none) (layer "F.CrtYd"))\n'
+        '%s'
+        '    (model "%s" (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) '
+        '(rotate (xyz 0 0 0)))\n'
+        '  )\n'
+    ) % (x, y, ref, extra, model)
+
+
+def mount_hole(ref, x, y):
+    return (
+        '  (footprint "MountingHole:MountingHole_3.2mm_M3" (layer "F.Cu") (at %g %g)\n'
+        '    (property "Reference" "%s" (at 0 -4) (layer "F.SilkS"))\n'
+        '    (property "Value" "M3")\n'
+        '    (pad "" np_thru_hole circle (at 0 0) (size 3.2 3.2) '
+        '(drill 3.2) (layers "*.Cu" "*.Mask"))\n'
+        '  )\n'
+    ) % (x, y, ref)
+
+
+T = tempfile.mkdtemp(prefix='cradl-cable-route-')
+try:
+    model_path = os.path.join(T, 'usb-c-mating-face.step')
+    make_model = os.path.join(T, 'make_model.py')
+    with open(make_model, 'w', encoding='utf-8') as stream:
+        stream.write(
+            'import Part, FreeCAD as App\n'
+            'Part.makeBox(6, 4, 4, App.Vector(-3, -2, 3)).exportStep(%r)\n' % model_path
+        )
+    made = subprocess.run(fc + [make_model], capture_output=True, text=True, timeout=300)
+    check('synthetic connector STEP model is created',
+          made.returncode == 0 and os.path.isfile(model_path) and os.path.getsize(model_path) > 0,
+          (made.stdout + made.stderr)[-600:])
+    if not os.path.isfile(model_path):
+        sys.exit(1)
+
+    access_fields = (
+        '    (property "CRADL_ROLE" "connector" (at 0 0) (layer "F.Fab") (hide yes))\n'
+        '    (property "CRADL_ACCESS_INTENT" "external" (at 0 0) (layer "F.Fab") (hide yes))\n'
+        '    (property "CRADL_CABLE_PROFILE" "usb-c-avpro-20gbps" (at 0 0) (layer "F.Fab") (hide yes))\n'
+        '    (property "CRADL_CABLE_EXIT" "right" (at 0 0) (layer "F.Fab") (hide yes))\n'
+        '    (property "CRADL_CABLE_CLEARANCE" "0.25" (at 0 0) (layer "F.Fab") (hide yes))\n'
+    )
+    board = (
+        '(kicad_pcb (version 20240108) (generator "pcbnew") (generator_version "8.0")\n'
+        '  (general (thickness 1.6) (legacy_teardrops no))\n'
+        '  (paper "A4")\n'
+        '  (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (44 "Edge.Cuts" user) '
+        '(46 "B.CrtYd" user "B.Courtyard") (47 "F.CrtYd" user "F.Courtyard") '
+        '(48 "B.Fab" user) (49 "F.Fab" user))\n'
+        '  (setup (pad_to_mask_clearance 0))\n'
+        '  (net 0 "")\n'
+        '  (gr_rect (start 0 0) (end 60 40) '
+        '(stroke (width 0.1) (type default)) (fill none) (layer "Edge.Cuts"))\n'
+        + mount_hole('H1', 5, 5)
+        + mount_hole('H2', 55, 5)
+        + connector_fp('J10', 20, 20, model_path, access_fields)
+        + ')\n'
+    )
+    board_path = os.path.join(T, 'cable.kicad_pcb')
+    with open(board_path, 'w', encoding='utf-8') as stream:
+        stream.write(board)
+    config_path = os.path.join(T, 'cable.cradl.json')
+    with open(config_path, 'w', encoding='utf-8') as stream:
+        json.dump({
+            'splits': [0.0],
+            'skin': True,
+            'recess': 'shape',
+            'fasten': 'screws',
+            'wall': 1.6,
+            'back_wall': 1.2,
+            'top_wall': 1.2,
+            'edge_clear': 0.3,
+            'material': {'catalog': os.path.join(ROOT, 'materials', 'resins.json'), 'name': 'Blu'},
+        }, stream)
+    out = os.path.join(T, 'out')
+    build = subprocess.run(
+        [sys.executable, cradl, 'build', board_path, config_path, out],
+        capture_output=True, text=True, timeout=1200,
+    )
+    auto_path = os.path.join(out, 'auto.json')
+    auto = json.load(open(auto_path, encoding='utf-8')) if os.path.isfile(auto_path) else {}
+    check('automatic build resolves the explicit external connector request and finishes',
+          build.returncode == 0 and auto.get('status') in ('built', 'review'),
+          (build.stdout + build.stderr)[-1800:] + str(auto.get('status')))
+    if build.returncode:
+        sys.exit(1)
+
+    report_path = os.path.join(out, 'report.json')
+    verify_path = os.path.join(out, 'verify.json')
+    report = json.load(open(report_path, encoding='utf-8')) if os.path.isfile(report_path) else {}
+    verify = json.load(open(verify_path, encoding='utf-8')) if os.path.isfile(verify_path) else {}
+    routes = report.get('cable_routes', [])
+    route = routes[0] if routes else {}
+    check('FreeCAD resolves the real STEP mating face and builds one route to the right wall',
+          len(routes) == 1 and route.get('ref') == 'J10'
+          and route.get('status') == 'built' and route.get('wall') == 'right'
+          and route.get('actual_model') == model_path
+          and route.get('actual_exit_cad_mm') is not None,
+          str(route))
+    check('cable envelope is collision-free against assembly and protected case features',
+          route.get('assembly_collision_free') is True
+          and route.get('assembly_collisions') == []
+          and route.get('structural_collision_check') == 'passed',
+          str((route.get('assembly_collisions'), route.get('structural_collision_check'))))
+    gauge_name = route.get('gauge_file')
+    gauge_path = os.path.join(out, gauge_name or '')
+    check('solid cable gauge is exported and traverses beyond the case outer wall',
+          route.get('gauge_exported') is True and os.path.isfile(gauge_path)
+          and os.path.getsize(gauge_path) > 0
+          and route.get('points', [[0, 0], [0, 0]])[-1][0] > 60.0,
+          str((gauge_name, route.get('points', [])[-2:] if route.get('points') else [])))
+    cable_check = next((c for c in verify.get('checks', []) if c.get('id') == 'cable_passage:J10'), {})
+    check('post-export verifier proves the gauge clears both conformal case STEP pieces',
+          verify.get('geometry_integrity_passed') is True
+          and verify.get('counts', {}).get('blockers') == 0
+          and cable_check.get('status') == 'pass',
+          str(cable_check))
+
+    probe = os.path.join(T, 'probe_cable.py')
+    with open(probe, 'w', encoding='utf-8') as stream:
+        stream.write('''import json, Part, FreeCAD as App
+out = %r
+front = Part.read(out + "/front.step")
+gauge = Part.read(out + "/cable-route-J10.step")
+# Model frame is x=X, y=-Y, z=0 at the front board face. The tunnel should be
+# air in the right wall and material immediately beside the cable envelope.
+result = {
+    "gauge_valid": gauge.isValid() and bool(gauge.Solids),
+    "wall_center_is_open": not front.isInside(App.Vector(61.0, -20.0, 3.4), 0.01, True),
+    "wall_beside_is_solid": front.isInside(App.Vector(61.0, -24.0, 3.4), 0.01, True),
+}
+json.dump(result, open(out + "/probe-cable.json", "w"))
+''' % out)
+    probed = subprocess.run(fc + [probe], capture_output=True, text=True, timeout=300)
+    probe_result_path = os.path.join(out, 'probe-cable.json')
+    probe_result = json.load(open(probe_result_path, encoding='utf-8')) if os.path.isfile(probe_result_path) else {}
+    check('STEP probe finds the cable hole through the side wall without removing adjacent wall material',
+          probed.returncode == 0 and probe_result.get('gauge_valid') is True
+          and probe_result.get('wall_center_is_open') is True
+          and probe_result.get('wall_beside_is_solid') is True,
+          (probed.stdout + probed.stderr)[-800:] + str(probe_result))
+finally:
+    import shutil
+    shutil.rmtree(T, ignore_errors=True)
+
+sys.exit(1 if fails else 0)
