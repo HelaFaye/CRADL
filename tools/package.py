@@ -31,7 +31,7 @@ IDENTIFIER = 'com.github.helafaye.cradl'
 PLUGIN_FILES = ['plugin.json', 'cradl_action.py', 'cradl_bridge.py', 'cradl_tabs.py', 'requirements.txt',
                 'icon-light.png', 'icon-light@2x.png', 'icon-dark.png', 'icon-dark@2x.png']
 CORE_FILES = ['cradl', 'cradl.sh', 'cradl_board.py', 'cradl_calibrate.py', 'cradl_case.py', 'cradl_export.py',
-              'cradl_kicad.py', 'cradl_plan.py', 'cradl_render.py', 'cradl_resins.py', 'cradl_rules.py', 'cradl_assess.py', 'cradl_schema.py',
+              'cradl_kicad.py', 'cradl_plan.py', 'cradl_render.py', 'cradl_resins.py', 'cradl_rules.py', 'cradl_assess.py', 'cradl_verify.py', 'cradl_schema.py',
               'cradl_strength.py', 'cradl_suggest.py', 'cradl_verdict.py', 'LICENSE', 'README.md']
 CORE_DIRS = ['materials']
 STAMP = (2026, 12, 30, 0, 0, 0)
