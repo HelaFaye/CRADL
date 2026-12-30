@@ -115,11 +115,11 @@ check('connector classification confidence does not imply high geometric confide
       and by['opening:J1'].get('geometry_confidence') == 'low')
 model_board_text = BOARD.replace(
     '(property "Value" "USB_C")',
-    '(property "Value" "USB_C")\\n    (model "usb.step" (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))',
+    '(property "Value" "USB_C")\n    (model "usb.step" (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))',
     1,
 ).replace(
     '(property "Value" "RESET")',
-    '(property "Value" "RESET")\\n    (model "switch.step" (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))',
+    '(property "Value" "RESET")\n    (model "switch.step" (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))',
     1,
 )
 model_board = ck.read_board_text(model_board_text)
