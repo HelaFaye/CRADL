@@ -180,8 +180,9 @@ resulting geometry.
 - [ ] Identify every place where a bounding box/courtyard is currently used as a substitute for
   functional 3D geometry, and label it approximate or replace it with functional geometry.
 - [x] Add a read-only pre-build report that distinguishes blockers, review items and unverified
-  build/print gates, with evidence and a next step for each item. It deliberately cannot declare
-  print readiness before the model, FEM, calibration and post-build geometry gates are verified.
+  build/print gates, with evidence and a next step for each item. Build clearance requires valid
+  inputs and reviewed feature decisions; print readiness remains false until model resolution,
+  FEM, calibration and post-build geometry gates are verified.
 - [ ] Implement first-pass configuration synthesis and a bounded build/verify/repair loop against a
   growing real-board and synthetic regression corpus.
 
