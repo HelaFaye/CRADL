@@ -13,6 +13,7 @@ the loads it meets, with ribs where there is no room.
     cradl suggest BOARD.kicad_pcb [CRADL.json]         # what CRADL proposes for each part
     cradl preview BOARD.kicad_pcb CRADL.json [OUTDIR]  # the case's shapes, flat, board coordinates
     cradl board BOARD.kicad_pcb OUT.json               # what CRADL reads from a board
+    cradl assess BOARD.kicad_pcb [CRADL.json] [--json] [--strict]  # pre-build design gates
 
 The KiCad plugin as a Plugin and Content Manager package: `python3 tools/package.py` writes
 `dist/CRADL-<version>-pcm.zip`; in KiCad, Plugin and Content Manager > Install from File...
