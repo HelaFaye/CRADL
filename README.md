@@ -150,6 +150,14 @@ see-through, in place or pulled apart, for `kicad-cli pcb render`.
   `:part` picks the model files whose names contain it (a module whose model
   has several files). If nothing of the model reaches the edge (a cable leaving
   a connector inside), the opening runs from the whole model to the wall.
+- A footprint field `CRADL_ROLE` overrides automatic component-name matching:
+  `connector`, `button`, `radio`, or `display` selects that feature rule;
+  `ignore` suppresses automatic suggestions for that footprint; an empty
+  field means automatic inference. Unknown values are reported as a
+  classification blocker instead of silently falling back to a guess. The
+  override improves feature classification only: it does not prove the
+  connector mouth, switch actuator, antenna region, or display active area.
+  The KiCad window exposes this choice in the Selected part panel.
 
 The rule areas restrict nothing (no keep-out, no routing effect); the fields
 are hidden.
