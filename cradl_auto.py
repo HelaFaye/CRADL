@@ -276,7 +276,8 @@ def synthesize(board, config, auto_features=True):
                         action = {'cable_route': route}
                 except (KeyError, TypeError, ValueError) as exc:
                     reason = 'Cable route inputs are incomplete or invalid: %s' % exc
-\n        elif kind == 'window':
+
+        elif kind == 'window':
             reason = 'The candidate is only a footprint courtyard; CRADL will not turn it into a screen opening without an explicit active/viewing-area outline.'
             accept = False
         else:
