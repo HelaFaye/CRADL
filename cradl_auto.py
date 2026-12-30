@@ -22,6 +22,7 @@ has supplied application-specific loads. Physical printer/resin calibration stil
 calibration print.
 """
 import copy
+import math
 import re
 
 import cradl_rules
@@ -253,7 +254,7 @@ def strength_mesh_metrics(report):
         if (not isinstance(stress, (int, float)) or isinstance(stress, bool) or
                 not isinstance(deflection, (int, float)) or isinstance(deflection, bool)):
             raise ValueError('load %r is missing finite stress/deflection values' % key)
-        if not all(map(lambda x: __import__('math').isfinite(float(x)), (stress, deflection))):
+        if not all(math.isfinite(float(x)) for x in (stress, deflection)):
             raise ValueError('load %r has non-finite stress/deflection values' % key)
         metrics[key] = {
             'stress_mpa': float(stress),
