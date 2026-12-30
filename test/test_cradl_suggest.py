@@ -89,6 +89,15 @@ internal_result = cs.suggest(ck.read_board_text(internal_board_text), {})
 check('connector explicitly marked internal gets no exterior opening or cable route',
       not [s for s in internal_result['suggestions'] if s.get('ref') == 'J1'])
 
+invalid_access_text = BOARD.replace(
+    '(property "CRADL_ACCESS_INTENT" "external")',
+    '(property "CRADL_ACCESS_INTENT" "outside-ish")')
+invalid_access_result = cs.suggest(ck.read_board_text(invalid_access_text), {})
+check('unsupported connector access intent fails closed with an explicit diagnostic',
+      not [s for s in invalid_access_result['suggestions'] if s.get('ref') == 'J1']
+      and any(c.get('ref') == 'J1' and 'unsupported CRADL_ACCESS_INTENT' in c.get('what', '')
+              for c in invalid_access_result['covered']))
+
 wrong_side_text = BOARD.replace(
     '(property "CRADL_CABLE_EXIT" "right")',
     '(property "CRADL_CABLE_EXIT" "left")')
