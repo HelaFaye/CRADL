@@ -692,6 +692,17 @@ class Window:
             self.mating_roll_box.setValue(float(fields.get('CRADL_MATING_ROLL', 0.0) or 0.0))
         except (TypeError, ValueError):
             self.mating_roll_box.setValue(0.0)
+        self._connector_access_snapshot = {
+            'intent': fields.get('CRADL_ACCESS_INTENT', ''),
+            'profile': fields.get('CRADL_CABLE_PROFILE', ''),
+            'exit': fields.get('CRADL_CABLE_EXIT', 'right'),
+            'diameter': float(fields.get('CRADL_CABLE_DIAMETER', 0.0) or 0.0),
+            'bend': float(fields.get('CRADL_CABLE_BEND_RADIUS', 0.0) or 0.0),
+            'clearance': float(fields.get('CRADL_CABLE_CLEARANCE',
+                             cradl_rules.DESIGN_DEFAULTS['cable_access.v1']['radial_clearance_mm']) or 0.0),
+            'mating_model': fields.get('CRADL_MATING_MODEL', ''),
+            'mating_roll': float(fields.get('CRADL_MATING_ROLL', 0.0) or 0.0),
+        }
         self.press.setChecked(bool(st['flaps']))
         self.flap_dir.clear()
         if st['flap']:
@@ -759,35 +770,49 @@ class Window:
                 if old_value != value:
                     self.bridge.set_field(ref, name, value)
 
+            snapshot = getattr(self, '_connector_access_snapshot', {})
             access_intent = self.access_intent_box.currentData()
-            set_connector_field('CRADL_ACCESS_INTENT', access_intent)
+            intent_changed = access_intent != snapshot.get('intent', '')
+            if intent_changed:
+                set_connector_field('CRADL_ACCESS_INTENT', access_intent)
+            profile_id = self.cable_profile_box.currentData()
+            exit_direction = self.cable_exit_box.currentText()
             if access_intent == 'external':
-                profile_id = self.cable_profile_box.currentData()
-                set_connector_field('CRADL_CABLE_EXIT', self.cable_exit_box.currentText())
+                # Only write connector-access fields whose controls actually changed. Editing
+                # a window, pocket or flap must not create unrelated KiCad undo operations.
+                if intent_changed or exit_direction != snapshot.get('exit', 'right'):
+                    set_connector_field('CRADL_CABLE_EXIT', exit_direction)
+                profile_changed = profile_id != snapshot.get('profile', '')
+                if profile_changed:
+                    if profile_id == 'custom':
+                        set_connector_field('CRADL_CABLE_PROFILE', 'custom')
+                    else:
+                        set_connector_field('CRADL_CABLE_PROFILE', profile_id or None)
+                if profile_changed and profile_id != 'custom':
+                    set_connector_field('CRADL_CABLE_DIAMETER', None)
+                    set_connector_field('CRADL_CABLE_BEND_RADIUS', None)
                 if profile_id == 'custom':
                     diameter = self.cable_diameter_box.value()
                     bend_radius = self.cable_bend_box.value()
                     if diameter <= 0 or bend_radius <= 0:
                         raise ValueError('Custom cable routing requires a positive outside diameter and minimum bend radius.')
-                    set_connector_field('CRADL_CABLE_PROFILE', 'custom')
-                    set_connector_field('CRADL_CABLE_DIAMETER', round(diameter, 3))
-                    set_connector_field('CRADL_CABLE_BEND_RADIUS', round(bend_radius, 3))
-                elif profile_id:
-                    set_connector_field('CRADL_CABLE_PROFILE', profile_id)
-                    set_connector_field('CRADL_CABLE_DIAMETER', None)
-                    set_connector_field('CRADL_CABLE_BEND_RADIUS', None)
-                else:
-                    # A direct mating aperture needs no cable profile. A recessed route without
-                    # a profile remains an explicit synthesis blocker rather than getting a guess.
-                    set_connector_field('CRADL_CABLE_PROFILE', None)
-                    set_connector_field('CRADL_CABLE_DIAMETER', None)
-                    set_connector_field('CRADL_CABLE_BEND_RADIUS', None)
+                    if abs(diameter - snapshot.get('diameter', 0.0)) > 1e-6:
+                        set_connector_field('CRADL_CABLE_DIAMETER', round(diameter, 3))
+                    if abs(bend_radius - snapshot.get('bend', 0.0)) > 1e-6:
+                        set_connector_field('CRADL_CABLE_BEND_RADIUS', round(bend_radius, 3))
                 clearance = self.cable_clearance_box.value()
-                set_connector_field('CRADL_CABLE_CLEARANCE', round(clearance, 3))
+                if (abs(clearance - snapshot.get('clearance', clearance)) > 1e-6
+                        or (intent_changed and profile_id)):
+                    set_connector_field('CRADL_CABLE_CLEARANCE', round(clearance, 3))
                 plug_model = self.mating_model_box.text().strip()
-                set_connector_field('CRADL_MATING_MODEL', plug_model)
-                set_connector_field('CRADL_MATING_ROLL',
-                                    round(self.mating_roll_box.value(), 1) if plug_model else None)
+                if plug_model != snapshot.get('mating_model', ''):
+                    set_connector_field('CRADL_MATING_MODEL', plug_model)
+                roll = round(self.mating_roll_box.value(), 1)
+                if plug_model and (plug_model != snapshot.get('mating_model', '')
+                                   or abs(roll - snapshot.get('mating_roll', 0.0)) > 1e-6):
+                    set_connector_field('CRADL_MATING_ROLL', roll)
+                elif not plug_model and snapshot.get('mating_model', ''):
+                    set_connector_field('CRADL_MATING_ROLL', None)
             self.apply_flap(st, fp, ref)
             self.note('%s: applied' % ref)
         except (cradl_bridge.NotInKiCad, ValueError) as ex:
