@@ -357,5 +357,7 @@ def main():
     return 1 if result['counts']['blockers'] else 0
 
 
-if __name__ == '__main__':
+# FreeCADCmd executes scripts in its own startup context; the case builder uses the
+# same environment-triggered convention. Do not silently exit without a verification artifact.
+if __name__ == '__main__' or 'CRADL_OUT' in os.environ:
     sys.exit(main())
