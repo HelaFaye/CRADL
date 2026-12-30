@@ -93,7 +93,7 @@ check('snap profile fills missing lip settings but preserves explicit lip and sn
       and snap_result['config']['snap'] == {'width': 8.0, 'style': 'inside'},
       str((snap_result['config'].get('lip'), snap_result['config'].get('snap'))))
 check('snap default is marked provisional for resin/load review',
-      any(d.get('id') == 'fasten.snap_lip.v1' and d.get('status') == 'applied_provisional'
+      any(d.get('id') == 'fastening.snap_lip.v1' and d.get('status') == 'applied_provisional'
           and d.get('review_required') for d in snap_result['decisions']))
 check('explicit wall-slit snap style is retained but flagged for strength review',
       any(d.get('id') == 'fastening.snap_wall_style.review.v1'
