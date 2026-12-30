@@ -85,8 +85,9 @@ check('covered: J3 (marked), DS1 (under a window)', cov == {('opening', 'J3'), (
 board_no_window = ck.read_board_text(BOARD.replace('(name "CRADL window (screen)")', '(name "not a CRADL window")'))
 no_window = {s['id']: s for s in cs.suggest(board_no_window, {})['suggestions']}
 ds1 = no_window.get('window:DS1', {})
-check('display window: courtyard is only a low-confidence candidate until active area is supplied',
-      ds1.get('confidence') == 'low' and ds1.get('review_required') is True
+check('display classification is medium-confidence, but courtyard geometry remains low-confidence until active area is supplied',
+      ds1.get('confidence') == 'medium' and ds1.get('geometry_confidence') == 'low'
+      and ds1.get('review_required') is True
       and any('not a documented active-area outline' in e for e in ds1.get('evidence', [])),
       str(ds1.get('evidence')))
 check('every generated suggestion carries a versioned rule decision',
