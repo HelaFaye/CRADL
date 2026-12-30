@@ -75,11 +75,13 @@ try:
              '  (setup (pad_to_mask_clearance 0))\n  (net 0 "")\n'
              '  (gr_rect (start 0 0) (end 40 30) (stroke (width 0.1) (type default)) (fill none) (layer "Edge.Cuts"))\n'
              + '  (footprint "MountingHole:MountingHole_3.2mm_M3" (layer "F.Cu") (at 5 5)\\n'
-             '    (property "Reference" "H1") (property "Value" "M3")\\n'
-             '    (pad "" np_thru_hole circle (at 0 0) (size 3.2 3.2) (drill 3.2) (layers "*.Cu" "*.Mask")))\\n'
+             '    (property "Reference" "H1" (at 0 -4) (layer "F.SilkS"))\\n'
+             '    (pad "" np_thru_hole circle (at 0 0) (size 3.2 3.2) (drill 3.2) (layers "*.Cu" "*.Mask"))\\n'
+             '  )\\n'
              '  (footprint "MountingHole:MountingHole_3.2mm_M3" (layer "F.Cu") (at 35 25)\\n'
-             '    (property "Reference" "H2") (property "Value" "M3")\\n'
-             '    (pad "" np_thru_hole circle (at 0 0) (size 3.2 3.2) (drill 3.2) (layers "*.Cu" "*.Mask")))\\n'
+             '    (property "Reference" "H2" (at 0 -4) (layer "F.SilkS"))\\n'
+             '    (pad "" np_thru_hole circle (at 0 0) (size 3.2 3.2) (drill 3.2) (layers "*.Cu" "*.Mask"))\\n'
+             '  )\\n'
              + fp('JP1', 'SolderJumper', 10, 10, (-1.5, -1, 1.5, 1), models['jumper'])
              + fp('JP2', 'SolderJumper', 28, 15, (-1.5, -1, 1.5, 1), models['jumper'])
              + fp('C1', 'big cap', 28, 15, (-4.2, -4.2, 4.2, 4.2), models['tall'])
