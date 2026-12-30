@@ -91,10 +91,10 @@ jobs:
     timeout-minutes: 45
     env:
       QT_QPA_PLATFORM: offscreen
-      FREECAD_USER_HOME: ${{ runner.temp }}/freecad-user-home
-      XDG_CONFIG_HOME: ${{ runner.temp }}/xdg-config
-      XDG_CACHE_HOME: ${{ runner.temp }}/xdg-cache
-      XDG_DATA_HOME: ${{ runner.temp }}/xdg-data
+      FREECAD_USER_HOME: /tmp/cradl-freecad-user-home
+      XDG_CONFIG_HOME: /tmp/cradl-xdg-config
+      XDG_CACHE_HOME: /tmp/cradl-xdg-cache
+      XDG_DATA_HOME: /tmp/cradl-xdg-data
     steps:
       - uses: actions/checkout@v4
       - name: Install KiCad 10 and runtime libraries
