@@ -121,17 +121,29 @@ try:
         capture_output=True, text=True, timeout=1200,
     )
     auto_path = os.path.join(out, 'auto.json')
-    auto = json.load(open(auto_path, encoding='utf-8')) if os.path.isfile(auto_path) else {}
-    check('automatic build resolves the explicit external connector request and finishes',
-          build.returncode == 0 and auto.get('status') == 'built_not_print_ready',
-          (build.stdout + build.stderr)[-1800:] + str(auto.get('status')))
-    if build.returncode:
-        sys.exit(1)
-
     report_path = os.path.join(out, 'report.json')
     verify_path = os.path.join(out, 'verify.json')
+    auto = json.load(open(auto_path, encoding='utf-8')) if os.path.isfile(auto_path) else {}
     report = json.load(open(report_path, encoding='utf-8')) if os.path.isfile(report_path) else {}
     verify = json.load(open(verify_path, encoding='utf-8')) if os.path.isfile(verify_path) else {}
+    verify_blockers = [
+        {'id': item.get('id'), 'title': item.get('title'), 'evidence': item.get('evidence')}
+        for item in verify.get('checks', []) if item.get('status') == 'blocker'
+    ]
+    build_detail = json.dumps({
+        'returncode': build.returncode,
+        'auto_status': auto.get('status'),
+        'route_report': report.get('cable_routes'),
+        'verification_status': verify.get('status'),
+        'verification_blockers': verify_blockers,
+        'stdout_tail': build.stdout[-3500:],
+        'stderr_tail': build.stderr[-3500:],
+    }, sort_keys=True)
+    check('automatic build resolves the explicit external connector request and finishes',
+          build.returncode == 0 and auto.get('status') == 'built_not_print_ready',
+          build_detail)
+    if build.returncode:
+        sys.exit(1)
     routes = report.get('cable_routes', [])
     route = routes[0] if routes else {}
     check('FreeCAD resolves the real STEP mating face and builds one route to the right wall',
