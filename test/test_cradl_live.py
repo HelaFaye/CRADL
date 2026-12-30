@@ -150,12 +150,16 @@ try:
         for v in ('9.0', '10.0'):
             os.makedirs(os.path.join(cfg_home, v))
     for v in glob.glob(os.path.join(cfg_home, '[0-9]*.[0-9]*')):
-        for table, head in (('fp-lib-table', '(fp_lib_table\n  (version 7)\n)\n'), ('sym-lib-table', '(sym_lib_table\n  (version 7)\n)\n')):
+        for table, head in (('fp-lib-table', '(fp_lib_table\n  (version 7)\n)\n'), ('sym-lib-table', '(sym_lib_table\n  (version 7)\n)\n'),
+                            ('design-block-lib-table', '(design_block_lib_table\n  (version 7)\n)\n')):   # KiCad 10's too
             if not os.path.exists(os.path.join(v, table)):  # else KiCad asks about library tables at its first start
                 open(os.path.join(v, table), 'w').write(head)
     for common in [os.path.join(v, 'kicad_common.json') for v in glob.glob(os.path.join(cfg_home, '[0-9]*.[0-9]*'))]:
         c = json.load(open(common)) if os.path.exists(common) else {}
         c.setdefault('api', {})['enable_server'] = True
+        ask = c.setdefault('do_not_show_again', {})       # KiCad 10's setup wizard asks these at a first start
+        ask.setdefault('data_collection_prompt', True)
+        ask.setdefault('update_check_prompt', True)
         json.dump(c, open(common, 'w'), indent=2)
     tmp = os.path.join(T, 'tmp')
     os.makedirs(tmp)
