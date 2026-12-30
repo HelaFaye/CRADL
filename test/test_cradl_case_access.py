@@ -7,7 +7,10 @@ report read and the printed pieces probed by FreeCAD:
   - JP2, a jumper under a tall part (C1): no hole, the report naming C1's model in the way;
   - JP3, a jumper on the back: an open hole through the back;
   - JP4, a jumper with CRADL_ACCESS none: no hole;
-  - U5, a DIP switch (not a jumper) with CRADL_ACCESS open: a hole all the same.
+  - U5, a DIP switch (not a jumper) with CRADL_ACCESS open: a hole all the same;
+  - J9, a socket whose model (a module's slot, its own file) sits 20 mm off its courtyard by the top
+    edge, with CRADL_OPENING top 6x2: the opening cut through the top wall where the slot is (CRADL
+    once looked for a model's parts only near its footprint and cut nothing).
 
     python3 test/test_cradl_case_access.py
 
@@ -59,9 +62,11 @@ try:
     mk = os.path.join(T, 'make_models.py')
     open(mk, 'w').write('import Part, FreeCAD as App\n'
                         'for name, (w, h, d) in {"jumper": (2.5, 1.5, 0.6), "tall": (8, 8, 6), "dip": (6, 4, 2)}.items():\n'
-                        '    Part.makeBox(w, h, d, App.Vector(-w / 2, -h / 2, 0)).exportStep(%r + "/" + name + ".step")\n' % T)
+                        '    Part.makeBox(w, h, d, App.Vector(-w / 2, -h / 2, 0)).exportStep(%r + "/" + name + ".step")\n'
+                        # a module's slot, its own file, 18..26 right of its footprint and 5..10 above it (KiCad's model y is up)
+                        'Part.makeBox(8, 5, 2, App.Vector(18, 5, 0)).exportStep(%r + "/farslot.step")\n' % (T, T))
     subprocess.run(fc + [mk], capture_output=True, timeout=300)
-    models = {n: os.path.join(T, n + '.step') for n in ('jumper', 'tall', 'dip')}
+    models = {n: os.path.join(T, n + '.step') for n in ('jumper', 'tall', 'dip', 'farslot')}
     check('the test models made', all(os.path.exists(m) for m in models.values()))
     board = ('(kicad_pcb (version 20240108) (generator "pcbnew") (generator_version "8.0")\n'
              '  (general (thickness 1.6) (legacy_teardrops no))\n  (paper "A4")\n'
@@ -75,6 +80,7 @@ try:
              + fp('JP3', 'SolderJumper', 10, 22, (-1.5, -1, 1.5, 1), models['jumper'], layer='B.Cu')
              + fp('JP4', 'SolderJumper', 20, 8, (-1.5, -1, 1.5, 1), models['jumper'], extra='    (property "CRADL_ACCESS" "none")\n')
              + fp('U5', 'DIP switch', 18, 22, (-3.2, -2.2, 3.2, 2.2), models['dip'], extra='    (property "CRADL_ACCESS" "open")\n')
+             + fp('J9', 'socket', 2, 10, (-1.3, -1.3, 1.3, 1.3), models['farslot'], extra='    (property "CRADL_OPENING" "top 6x2")\n')
              + ')\n')
     bpath = os.path.join(T, 'access.kicad_pcb')
     open(bpath, 'w').write(board)
@@ -93,6 +99,9 @@ try:
           and acc.get('JP1', {}).get('box') == [7.5, 8.0, 12.5, 12.0], str(acc.get('JP1')))
     check("JP2: no hole, C1's model named in the way", bool(acc.get('JP2', {}).get('blocked_by')), str(acc.get('JP2')))
     check('JP3: open, through the back', 'blocked_by' not in acc.get('JP3', {}) and acc.get('JP3', {}).get('side') == 'back')
+    spans = {s_['ref']: s_ for s_ in rep.get('opening_spans', [])}
+    check("J9: its far model found, its opening cut across the slot (X 21..27: 6 wide about its middle, 24)",
+          spans.get('J9', {}).get('span') == [21.0, 27.0], str(spans.get('J9')))
 
     # the pieces probed: air in each open hole, material where there is none (export frame: x = X, y = -Y)
     probe = os.path.join(T, 'probe.py')
@@ -100,7 +109,7 @@ try:
 out = %r
 front, back = Part.read(out + "/front.step"), Part.read(out + "/back.step")
 ft, bb = front.BoundBox.ZMax - 0.2, back.BoundBox.ZMin + 0.2
-pts = {"JP1": (front, 10, 10, ft), "JP2": (front, 28, 15, ft), "JP4": (front, 20, 8, ft), "U5": (front, 18, 22, ft),
+pts = {"J9 opening": (front, 24, -1.1, 1.0), "J9 wall beside": (front, 14, -1.1, 1.0), "JP1": (front, 10, 10, ft), "JP2": (front, 28, 15, ft), "JP4": (front, 20, 8, ft), "U5": (front, 18, 22, ft),
        "front, nothing below": (front, 34, 26, ft), "JP3": (back, 10, 22, bb), "back, nothing above": (back, 30, 26, bb)}
 res = {k: s.isInside(App.Vector(x, -y, z), 0.01, True) for k, (s, x, y, z) in pts.items()}
 json.dump(res, open(out + "/probe.json", "w"))
@@ -114,6 +123,8 @@ json.dump(res, open(out + "/probe.json", "w"))
     check('front: material where nothing is (the probe tells them apart)', pr['front, nothing below'] is True)
     check('back: air under JP3 (its hole)', pr['JP3'] is False)
     check('back: material where nothing is', pr['back, nothing above'] is True)
+    check("the top wall: air where J9's opening is", pr['J9 opening'] is False, str(pr))
+    check('the top wall: material beside it', pr['J9 wall beside'] is True)
 finally:
     shutil.rmtree(T, ignore_errors=True)
 sys.exit(1 if fails else 0)

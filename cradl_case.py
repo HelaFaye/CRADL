@@ -525,13 +525,23 @@ def main():
         lo, hi = (a0 - dx, a1 - dx) if o['wall'] in ('top', 'bottom') else (dy - a1, dy - a0)
         opening_spans.append({'ref': o['ref'], 'wall': o['wall'], 'size': o['size'], 'part': o['part'],
                               'shape': o['shape'], 'span': [round(lo, 3), round(hi, 3)], 'how': how})
+    # a model file only one footprint uses is that footprint's wherever it sits (a module on its socket
+    # reaches far past the socket's courtyard: the touch carrier's screen, its card slot 30-60 mm off);
+    # one several footprints share is told apart by being near the footprint
+    users = {}
+    for f in spec['footprints']:
+        for m in set(f['models']):
+            users[m] = users.get(m, 0) + 1
     for o in spec['openings']:
         cx0, cy0, cx1, cy1 = o['courtyard']
         near = (X(cx0) - 3, X(cx1) + 3, Y(cy1) - 3, Y(cy0) + 3)
         cands = [s for name, sh in parts
                  if name in o['models'] and (not o['part'] or o['part'] in name)
-                 and near[0] <= sh.BoundBox.Center.x <= near[1] and near[2] <= sh.BoundBox.Center.y <= near[3]
+                 and (users.get(name, 0) == 1
+                      or (near[0] <= sh.BoundBox.Center.x <= near[1] and near[2] <= sh.BoundBox.Center.y <= near[3]))
                  for s in sh.Solids]
+        if not cands:
+            print('opening: %s found no part of its model%s: no opening cut' % (o['ref'], ' named like "%s"' % o['part'] if o['part'] else ''))
         wall = o['wall']
         reach = {'top': lambda b: b.YMax >= Y1 - 0.5, 'bottom': lambda b: b.YMin <= Y0 + 0.5,
                  'left': lambda b: b.XMin <= X0 + 0.5, 'right': lambda b: b.XMax >= X1 - 0.5}[wall]
