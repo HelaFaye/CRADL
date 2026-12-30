@@ -34,6 +34,12 @@ BOARD = r'''(kicad_pcb (version 20240108) (generator "pcbnew")
     (property "Reference" "U1" (at 0 0) (layer "F.SilkS"))
     (property "CRADL_OPENING" "top 10x4 :metal" (at 0 0) (layer "F.Fab") (hide yes))
     (property "CRADL_TOLERANCE" "x 0.3 z 0.4" (at 0 0) (layer "F.Fab") (hide yes))
+    (property "CRADL_ACCESS_INTENT" "external" (at 0 0) (layer "F.Fab") (hide yes))
+    (property "CRADL_CABLE_PROFILE" "usb-c-avpro-20gbps" (at 0 0) (layer "F.Fab") (hide yes))
+    (property "CRADL_CABLE_EXIT" "right" (at 0 0) (layer "F.Fab") (hide yes))
+    (property "CRADL_CABLE_DIAMETER" "4.8" (at 0 0) (layer "F.Fab") (hide yes))
+    (property "CRADL_CABLE_BEND_RADIUS" "18" (at 0 0) (layer "F.Fab") (hide yes))
+    (property "CRADL_CABLE_CLEARANCE" "0.2" (at 0 0) (layer "F.Fab") (hide yes))
     (fp_rect (start -2 -1) (end 3 1) (stroke (width 0.05) (type solid)) (fill none) (layer "F.CrtYd"))
     (fp_line (start -8 0) (end 8 0) (stroke (width 0.12) (type solid)) (layer "F.SilkS"))
     (pad "1" smd rect (at -1 0) (size 0.5 0.5) (layers "F.Cu"))
@@ -81,6 +87,14 @@ check('no courtyard: the pads extent', fp['J1']['courtyard'] == [29.2, 4.2, 33.3
 check('small drills are not mounting holes', all(h['ref'] != 'J1' for h in b['holes']))
 check('3D models by name', fp['U1']['models'] == ['Part_A'] and fp['U2']['models'] == ['under'])
 check('a tolerance field', fp['U1']['tolerance'] == [0.3, 0.0, 0.4])
+check('explicit connector access and cable fields are parsed without collapsing them into jumper access',
+      fp['U1']['fields'].get('CRADL_ACCESS_INTENT') == 'external'
+      and fp['U1']['fields'].get('CRADL_CABLE_PROFILE') == 'usb-c-avpro-20gbps'
+      and fp['U1']['fields'].get('CRADL_CABLE_EXIT') == 'right'
+      and fp['U1']['fields'].get('CRADL_CABLE_DIAMETER') == '4.8'
+      and fp['U1']['fields'].get('CRADL_CABLE_BEND_RADIUS') == '18'
+      and fp['U1']['fields'].get('CRADL_CABLE_CLEARANCE') == '0.2',
+      str(fp['U1']['fields']))
 op = {o['ref']: o for o in b['openings']}
 check('an opening with a size and a part', op['U1']['wall'] == 'top' and op['U1']['size'] == [10.0, 4.0] and op['U1']['part'] == 'metal')
 check('a shaped opening and its margin', op['U2']['shape'] == 0.5 and op['U2']['side'] == 'back')
