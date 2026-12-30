@@ -32,11 +32,16 @@ and iterate or ask for the missing information rather than silently invent it.
 ## What CRADL already does
 
 - `cradl_kicad.py` reads board outlines, mounting holes, footprint courtyards, models, keep-outs,
-  CRADL fields, and rule areas from the KiCad board file without importing KiCad's deprecated SWIG
-  `pcbnew` binding.
-- `cradl_suggest.py` heuristically proposes connector openings, button flaps, antenna pockets,
-  and display windows. Its own documentation correctly calls these heuristics rather than
-  certainties; it uses reference/value/library-name patterns and fixed thresholds.
+  CRADL fields (including the per-footprint `CRADL_ROLE` override), and rule areas from the KiCad
+  board file without importing KiCad's deprecated SWIG `pcbnew` binding.
+- `cradl_rules.py` now provides a versioned v1 registry for connector, button, radio/antenna and
+  display interpretation, with explicit `CRADL_ROLE` values (`connector`, `button`, `radio`,
+  `display`, `ignore`; empty means automatic). Unknown role values block inference for that part.
+- `cradl_suggest.py` proposes connector openings, button flaps, antenna pockets and display
+  windows with rule IDs, evidence, classification confidence, geometry confidence, and review
+  reasons. The Selected part panel lets a designer supply an explicit role when library names are
+  vague. Bulk acceptance is restricted to suggestions that do not require review; all current
+  heuristics still require review.
 - `cradl_plan.py` previews the board-relative outline, openings, flaps, fasteners, access holes,
   pockets, and windows.
 - `cradl_case.py` uses KiCad's STEP export and FreeCAD/OpenCASCADE to build the parts, conformal
@@ -48,10 +53,12 @@ and iterate or ask for the missing information rather than silently invent it.
   print/export workflows.
 
 These are important building blocks, but they do not yet constitute a complete rule-driven design
-system. In particular, board classification still relies heavily on names and heuristics; some
-features intentionally start from courtyards and need human trimming; load cases are entered by the
-designer; the build does not yet guarantee that every generated part is collision-free, printable,
-serviceable, and mechanically adequate as one checked design.
+system. The initial registry only centralizes four feature-classification rules, not all mechanical
+and manufacturing defaults. Some features intentionally start from courtyards and need human
+measurements or trimming; load cases are entered by the designer; the build does not yet guarantee
+that every generated part is collision-free, printable, serviceable, and mechanically adequate as
+one checked design. A high-confidence classification is explicitly separate from confidence in the
+resulting geometry.
 
 ## Design principles
 
@@ -155,17 +162,24 @@ serviceable, and mechanically adequate as one checked design.
 8. **Regression corpus** — keep representative real boards and synthetic edge cases, golden rule
    decisions, geometric assertions, FEM verification cases and mutation tests.
 
-## Immediate next work
+## Progress and immediate next work
 
-- [ ] Create a single, versioned rule inventory from the existing defaults and fixed heuristics.
+- [x] Define the initial versioned classification registry for connectors, buttons, radios/antennas,
+  and displays; retain each rule's thresholds and provenance.
+- [x] Define the per-footprint `CRADL_ROLE` override, an explicit ignore role, and fail-closed handling
+  for unrecognized values.
+- [x] Return evidence, classification confidence, geometry confidence, review reasons, and rule IDs
+  from suggestions; show them in the plugin.
+- [x] Add regression checks for overrides, fail-closed role handling, review gating and package
+  installation of the shared registry.
+- [ ] Extend the rule inventory from feature classification to all mechanical defaults, dimensions,
+  fastening, topology, material limits and printer/process constraints.
 - [ ] Identify every place where a bounding box/courtyard is currently used as a substitute for
-  functional 3D geometry, and mark the resulting proposal as approximate.
-- [ ] Define an explicit classification result: detected feature, evidence, confidence, geometry
-  source, action, and review/block status.
-- [ ] Add a design-level report that explains which hard constraints pass, which are unverified, and
-  what remains before a case can be called ready to print.
-- [ ] Then implement the first-pass synthesizer and bounded build/verify/repair loop against the
-  regression corpus.
+  functional 3D geometry, and label it approximate or replace it with functional geometry.
+- [ ] Add a design-level report that distinguishes passed, failed and unverified hard constraints,
+  and states what remains before a case can be called ready to print.
+- [ ] Implement first-pass configuration synthesis and a bounded build/verify/repair loop against a
+  growing real-board and synthetic regression corpus.
 
 ## Supporting CI
 
