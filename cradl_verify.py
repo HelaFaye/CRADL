@@ -61,8 +61,8 @@ def sampled_wall_thickness(shape, max_samples=128, deflection_mm=0.6):
             point = App.Vector((a.x + b.x + d.x) / 3.0,
                                (a.y + b.y + d.y) / 3.0,
                                (a.z + b.z + d.z) / 3.0)
-            plus_inside = shape.isInside(point + normal * probe, 1e-5, False)
-            minus_inside = shape.isInside(point - normal * probe, 1e-5, False)
+            plus_inside = shape.isInside(point + normal * probe, False, 1e-5)
+            minus_inside = shape.isInside(point - normal * probe, False, 1e-5)
             if plus_inside == minus_inside:
                 unresolved += 1
                 continue
