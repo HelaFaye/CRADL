@@ -16,12 +16,96 @@ import os
 import sys
 
 import Part
+import FreeCAD as App
 
 VERSION = 2
 
 
 def finite(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+
+
+def sampled_wall_thickness(shape, max_samples=384, deflection_mm=0.6):
+    """Measure sampled normal thicknesses on a final solid; this is not a guaranteed global minimum.
+
+    Surface triangle centroids are sampled deterministically. For each sample, the facet normal is
+    oriented by inside/outside probes and a line is sectioned against the same solid to the next
+    boundary. The reported minimum is explicitly sample-limited and remains a review/unverified
+    result until calibrated feature limits and sampling coverage are established.
+    """
+    if max_samples < 1 or not finite(deflection_mm) or deflection_mm <= 0:
+        raise ValueError('wall-thickness sampling requires a positive sample limit and deflection')
+    vertices, triangles = shape.tessellate(float(deflection_mm), math.radians(25.0))
+    if not vertices or not triangles:
+        raise ValueError('case solid could not be tessellated for wall-thickness sampling')
+    facet_count = len(triangles)
+    stride = max(1, int(math.ceil(facet_count / float(max_samples))))
+    selected = triangles[::stride][:max_samples]
+    box = shape.BoundBox
+    diagonal = math.sqrt(box.XLength ** 2 + box.YLength ** 2 + box.ZLength ** 2)
+    ray_length = max(2.0, diagonal * 1.5)
+    probe = max(0.025, min(0.08, float(deflection_mm) * 0.1))
+    samples = []
+    unresolved = 0
+    degenerate = 0
+    for indices in selected:
+        try:
+            a, b, d = (vertices[int(i)] for i in indices)
+            normal = (b - a).cross(d - a)
+            if normal.Length < 1e-8:
+                degenerate += 1
+                continue
+            normal.normalize()
+            point = App.Vector((a.x + b.x + d.x) / 3.0,
+                               (a.y + b.y + d.y) / 3.0,
+                               (a.z + b.z + d.z) / 3.0)
+            plus_inside = shape.isInside(point + normal * probe, 1e-5, False)
+            minus_inside = shape.isInside(point - normal * probe, 1e-5, False)
+            if plus_inside == minus_inside:
+                unresolved += 1
+                continue
+            outward = normal if minus_inside else normal * -1.0
+            start = point - outward * probe
+            end = start - outward * ray_length
+            section = shape.section(Part.makeLine(start, end))
+            distances = []
+            for vertex in section.Vertexes:
+                distance = (vertex.Point - start).dot(outward * -1.0)
+                if probe * 0.5 < distance <= ray_length:
+                    distances.append(float(distance))
+            if not distances:
+                unresolved += 1
+                continue
+            thickness = min(distances)
+            samples.append({
+                'thickness_mm': thickness,
+                'at_mm': [float(point.x), float(point.y), float(point.z)],
+            })
+        except Exception:
+            unresolved += 1
+    samples.sort(key=lambda item: item['thickness_mm'])
+    result = {
+        'method': 'deterministic tessellated surface-centroid inward normal rays',
+        'guaranteed_global_minimum': False,
+        'deflection_mm': float(deflection_mm),
+        'mesh_facets': facet_count,
+        'sample_limit': int(max_samples),
+        'sampled_facets': len(selected),
+        'resolved_samples': len(samples),
+        'unresolved_samples': unresolved,
+        'degenerate_facets': degenerate,
+        'sample_cap_reached': facet_count > max_samples,
+        'minimum_sampled_mm': round(samples[0]['thickness_mm'], 4) if samples else None,
+        'minimum_location_mm': [round(v, 4) for v in samples[0]['at_mm']] if samples else None,
+        'thin_samples': [
+            {'thickness_mm': round(item['thickness_mm'], 4),
+             'at_mm': [round(v, 4) for v in item['at_mm']]}
+            for item in samples[:10]
+        ],
+    }
+    return result
 
 
 def verify(out_dir, config=None):
@@ -455,10 +539,35 @@ def verify(out_dir, config=None):
     else:
         add('snap_flexures', 'pass', 'Snap flexures are not used by this fastening configuration.')
 
-    # These require independent measurements/solvers and are intentionally not inferred from STEP validity.
-    add('wall_thickness', 'unverified', 'Minimum local wall thickness has not been measured on the exported case.',
-        ['The builder report records overall piece dimensions, not a minimum-thickness map.'],
-        'Add a local thickness/clearance analysis before declaring thin walls printable.')
+    # Sample local thickness on every final piece. These measurements are not a guaranteed global
+    # minimum and must not be treated as a pass until process/material-specific limits are calibrated.
+    wall_thickness = {}
+    for name, shape in part_shapes.items():
+        try:
+            wall_thickness[name] = sampled_wall_thickness(shape)
+        except Exception as ex:
+            wall_thickness[name] = {
+                'method': 'deterministic tessellated surface-centroid inward normal rays',
+                'guaranteed_global_minimum': False,
+                'status': 'unavailable',
+                'error': '%s: %s' % (type(ex).__name__, ex),
+            }
+    wall_evidence = []
+    for name in sorted(wall_thickness):
+        sample = wall_thickness[name]
+        if sample.get('minimum_sampled_mm') is None:
+            wall_evidence.append('%s: no resolved thickness samples (%s).' %
+                                 (name, sample.get('error', 'all rays unresolved')))
+        else:
+            wall_evidence.append(
+                '%s: %.4f mm minimum sampled at %s; %d/%d rays resolved; cap reached=%s.' %
+                (name, sample['minimum_sampled_mm'], sample['minimum_location_mm'],
+                 sample['resolved_samples'], sample['sampled_facets'], sample['sample_cap_reached']))
+    add('wall_thickness', 'unverified',
+        'Local wall thickness was sampled on the final STEP solids, but the result is not a guaranteed global minimum.',
+        wall_evidence or ['No final case solids were available for sampling.'],
+        'Define resin/process-specific minimums, validate sampling against known thin-wall coupons and higher-resolution local meshes, then compare every sampled region against those limits.')
+
     add('assembly_interference', 'unverified', 'Piece-to-piece mating and insertion/removal paths have not been proven by this check.',
         ['Designed lips, snaps and pegs require assembly-aware contact checks; simple pairwise intersection is insufficient.'],
         'Verify the assembled stack, snap engagement and straight removal path for every piece.')
@@ -484,6 +593,7 @@ def verify(out_dir, config=None):
         'ready_to_print': False,
         'counts': counts,
         'parts': part_results,
+        'wall_thickness': wall_thickness,
         'cable_routes': cable_route_results if isinstance(cable_routes, list) else [],
         'checks': checks,
     }
