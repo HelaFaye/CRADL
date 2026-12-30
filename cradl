@@ -3,6 +3,7 @@
 
     cradl build BOARD.kicad_pcb CRADL.json OUTDIR      the case: OUTDIR/back.step, front.step, report.json
     cradl board BOARD.kicad_pcb OUT.json               what CRADL reads from the board (no KiCad needed)
+    cradl assess BOARD.kicad_pcb [CRADL.json] [--json] [--strict] pre-build readiness gates
     cradl strength CRADL.json OUTDIR [--all] [--apply] [--size MM] [--fine MM] [--resin NAME]
     cradl calibrate make OUTDIR/board.json CRADL.json CALDIR
     cradl calibrate measure CALDIR/calibration.json [--apply CRADL.json]
