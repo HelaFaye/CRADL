@@ -495,13 +495,17 @@ class Window:
             txt.setWordWrap(True)
             h.addWidget(txt, 1)
             show = QtWidgets.QPushButton('Show')
-            acc = QtWidgets.QPushButton('Review & accept' if review else 'Accept')
-            if review:
+            pending_cable_route = s.get('kind') == 'cable_route'
+            acc = QtWidgets.QPushButton('CAD route pending' if pending_cable_route else
+                                        'Review & accept' if review else 'Accept')
+            if pending_cable_route:
+                acc.setToolTip('The centerline is a review-only candidate. FreeCAD swept-solid routing and the case slot cut are not implemented yet.')
+            elif review:
                 acc.setToolTip(s.get('review_reason', 'This heuristic needs human review.'))
 
             skip = QtWidgets.QPushButton('Skip')
             show.setEnabled(live)
-            acc.setEnabled(live or 'config' in s['change'])
+            acc.setEnabled((live or 'config' in s['change']) and not pending_cable_route)
             show.clicked.connect(lambda _=False, r=s['ref']: self.bridge.select(r))
             acc.clicked.connect(lambda _=False, s_=s: self.accept(s_))
             skip.clicked.connect(lambda _=False, s_=s: self.skip(s_['id']))
