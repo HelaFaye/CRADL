@@ -179,7 +179,7 @@ the case. It reports hard blockers (invalid dimensions, unknown roles, missing r
 holes or unusable material data), review items (unmodeled components and heuristic feature
 suggestions), and unverified gates (component model resolution, FEM results, process calibration
 and final STEP geometry). Each item includes evidence and a next step. Use `--json` for automation
-or `--strict` to return a non-zero status unless the design is cleared for printing.
+or `--strict` to return a non-zero status until build inputs and feature decisions are cleared.
 
 The report deliberately does not claim that a successful CAD export makes a case printable.
 Model paths still need resolving through KiCad, the built STEP parts need geometric checks, the
