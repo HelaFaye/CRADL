@@ -69,7 +69,10 @@ try:
         stream.write(
             'import Part, FreeCAD as App\n'
             'Part.makeBox(6, 4, 4, App.Vector(-3, -2, 3)).exportStep(%r)\n'
-            'Part.makeBox(12, 4, 3, App.Vector(0, -2, -1.5)).exportStep(%r)\n'
+            'plug = Part.makeBox(12, 4, 3, App.Vector(0, -2, -1.5))\n'
+            'plug = plug.fuse(Part.makeBox(2, 2, 1, App.Vector(6, 2, -0.5)))\n'
+            'plug = plug.fuse(Part.makeBox(8, 2, 1, App.Vector(8, 4, -0.5))).removeSplitter()\n'
+            'plug.exportStep(%r)\n'
             % (model_path, plug_model_path)
 
         )
@@ -165,10 +168,11 @@ try:
     mating = next((item for item in report.get('mating_envelopes', []) if item.get('ref') == 'J11'), {})
     mating_check = next((item for item in verify.get('checks', []) if item.get('id') == 'connector_mating:J11'), {})
     mating_gauge_path = os.path.join(out, mating.get('gauge_file') or '')
-    check('a real plug STEP envelope is aligned to J11 and clears the finished case solids',
+    check('an asymmetric plug STEP envelope uses its centred mating datum and clears the finished case solids',
           mating.get('status') == 'built' and mating.get('case_clearance_check') == 'passed'
           and mating.get('gauge_exported') is True and os.path.isfile(mating_gauge_path)
-          and mating_check.get('status') == 'pass',
+          and mating_check.get('status') == 'pass'
+          and 'local X=0 mating plane' in mating.get('datum_convention', ''),
           str((mating, mating_check)))
     routes = report.get('cable_routes', [])
     route = routes[0] if routes else {}
