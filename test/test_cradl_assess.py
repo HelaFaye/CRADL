@@ -105,13 +105,22 @@ check('unknown CRADL_ROLE fails closed as a hard blocker',
       str(role_check['evidence']))
 
 calibrated = dict(cfg, print_scale=[1.0183, 1.0163, 1.0101],
-                  calibration={'shrink_pct': {'x': 1.8, 'y': 1.6, 'z': 1.0}})
+                  calibration={'shrink_pct': {'x': 1.8, 'y': 1.6, 'z': 1.0},
+                               'print_scale': [1.0183, 1.0163, 1.0101]})
 calibrated_report = ca.assess(board, calibrated, ROOT)
 calibrated_by_id = {c['id']: c for c in calibrated_report['checks']}
 check('calibration metadata written by calibrate --apply is accepted by the config schema',
       calibrated_by_id['config_schema']['status'] == 'pass'
       and calibrated_by_id['print_calibration']['status'] == 'pass',
       str(calibrated_by_id['config_schema']['evidence']))
+
+partial_calibration = dict(cfg, print_scale=[1.0183, 1.0163, 1.0101],
+                          calibration={'shrink_pct': {'x': 1.8}, 'print_scale': [1.0183, 1.0163, 1.0101]})
+partial_report = ca.assess(board, partial_calibration, ROOT)
+partial_gate = next(c for c in partial_report['checks'] if c['id'] == 'print_calibration')
+check('a one-axis calibration record cannot certify a three-axis print scale',
+      partial_gate['status'] == 'review' and not partial_report['ready_to_print'],
+      str(partial_gate['evidence']))
 
 bad_calibration = ca.assess(board, dict(cfg, calibration='not-a-record'), ROOT)
 calibration_schema = next(c for c in bad_calibration['checks'] if c['id'] == 'config_schema')
