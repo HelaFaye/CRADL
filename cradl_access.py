@@ -143,13 +143,16 @@ def _grid_route(outline, start, initial_direction, obstacles, grid_mm, bend_radi
     # A turn needs a full 2R straight run between consecutive bends, leaving at least
     # R tangent length on both sides of a rounded 90-degree transition.
     min_run = 2.0 * bend_radius
+    max_expansions = 250000
+    expansions = 0
     initial_state = (ix, iy, initial_direction, 0.0)
     queue = [(0.0, 0.0, initial_state)]
     best = {initial_state: 0.0}
     parent = {}
     goal = None
-    while queue:
+    while queue and expansions < max_expansions:
         _, cost, state = heapq.heappop(queue)
+        expansions += 1
         if cost > best.get(state, float('inf')) + 1e-9:
             continue
         i, j, direction, run_mm = state
@@ -171,7 +174,7 @@ def _grid_route(outline, start, initial_direction, obstacles, grid_mm, bend_radi
             if not _clear_segment(here, there, obstacles):
                 continue
             step_length = math.dist(here, there)
-            next_run = round(run_mm + step_length, 4) if next_direction == direction else round(step_length, 4)
+            next_run = min(min_run, round(run_mm + step_length, 4)) if next_direction == direction else round(step_length, 4)
             next_state = (ni, nj, next_direction, next_run)
             turn_cost = 0.2 * min(grid_mm, step_length) if next_direction != direction else 0.0
             next_cost = cost + step_length + turn_cost
