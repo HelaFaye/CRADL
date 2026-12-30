@@ -239,6 +239,8 @@ def check(cfg):
     for k in cfg:
         if not k.startswith('_') and k not in known:
             out.append('unknown setting: %s' % k)
+    if 'calibration' in cfg and not isinstance(cfg['calibration'], dict):
+        out.append('calibration: %r is not a calibration record (object)' % cfg['calibration'])
     for _, path, kind, label, _, _ in fields():
         v = get(cfg, path)
         if v is None:
