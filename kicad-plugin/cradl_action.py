@@ -407,6 +407,7 @@ class Window:
         live = bool(self.bridge and self.bridge.live)
         self.plan_btn.setEnabled(live and self.board is not None)
         self.accept_all.setEnabled(live and any(not s.get('review_required', True) for s in self.shown))
+        self.accept_all.setToolTip('Bulk acceptance only applies to suggestions that do not require review.')
 
     # ---------------------------------------------------------------- suggestions
     def fill_suggestions(self, items, skipped):
