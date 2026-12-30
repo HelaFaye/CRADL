@@ -55,7 +55,8 @@ CONFIG is the case's cradl.json, read for:
                limit:  the deflection allowed at the patch, mm (the config's clear: past it the
                        part touches what it clears)
                z_mm:   optional sidewall patch-centre height in exported case coordinates (z=0 at
-                       the board's front face); unset uses that piece's mid-height
+                       the board's front face); unset uses resolved port Z for `port REF`,
+                       otherwise the piece's mid-height
 
 Supports: each piece is held at its screw and insert holes (every face within the counterbore's
 radius of a hole's axis is fixed), and rests, free to slide, on the faces where it meets the board

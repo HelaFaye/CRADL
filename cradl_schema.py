@@ -126,7 +126,7 @@ TABLES = {
         {'name': 'a module\'s jumper', 'side': 'front', 'at': [0.0, 0.0], 'size': [3.0, 3.0]}),
     'loads': ('Loads', 'what the case must take: a thumb, a finger, a grip', [
         ('name', 'text', 'Name'), ('piece', 'piece', 'Piece'), ('governs', 'governs', 'Sizes'),
-        ('at', 'at', 'Where'), ('z_mm', 'optional_mm', 'Z height (sidewall loads; unset: piece mid-height)'),
+        ('at', 'at', 'Where'), ('z_mm', 'optional_mm', 'Z height (sidewall loads; unset: port Z or piece mid-height)'),
         ('push', 'push', 'Push'), ('force', 'number', 'Force (N)'), ('radius', 'mm', 'Radius'),
         ('limit', 'optional_mm', 'Deflection limit (unset: the clearance)')],
         {'name': 'a thumb', 'piece': 'back', 'governs': 'back_wall', 'at': [0.0, 0.0], 'z_mm': None,
