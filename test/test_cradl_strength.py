@@ -174,7 +174,7 @@ port_xy = cs.load_at_xy({'port': 'J10'}, test_port_spec, test_port_report)
 port_patch_z = cs.load_patch_z({}, 0.0, 12.0, 0, port_z=port_point[2])
 port_facets = cs.patch(sidewall_mesh, port_xy + [port_patch_z], '-x', 1.6)
 port_centres = sidewall_centres[2][np.isin(sidewall_bf, port_facets)]
-override_z = cs.load_patch_z({'z_mm': 9.5}, 0.0, 12.0, 0, port_z=port_point[2])
+override_z = cs.load_patch_z({'z_mm': 11.0}, 0.0, 12.0, 0, port_z=port_point[2])
 override_facets = cs.patch(sidewall_mesh, port_xy + [override_z], '-x', 1.6)
 override_centres = sidewall_centres[2][np.isin(sidewall_bf, override_facets)]
 check('resolved port J10 selects an actual sidewall FE patch centred at its measured Z',
@@ -184,7 +184,7 @@ check('resolved port J10 selects an actual sidewall FE patch centred at its meas
       str({'port': port_point, 'selected_z': port_centres}))
 check('explicit z_mm moves a port-targeted FE patch away from the measured port height',
       len(override_facets) > 0 and len(override_centres) > 0
-      and np.abs(override_centres - 9.5).max() < 1.6
+      and np.abs(override_centres - 11.0).max() < 1.6
       and not np.intersect1d(port_facets, override_facets).size,
       str({'port_z': port_centres, 'override_z': override_centres}))
 check('sidewall FE patch at low explicit Z selects the lower port band',
