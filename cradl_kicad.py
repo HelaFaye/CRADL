@@ -248,7 +248,7 @@ def read_board_text(text, path='(board)'):
                                   'models': models, 'tolerance': parse_tolerance(tol_text) if tol_text else None,
                                   'lib': lib, 'value': field(fp, 'Value') or '',
                                   'angle': at[2] if len(at) > 2 else 0.0, 'keepouts': keepouts,
-                                  'fields': {k: field(fp, k) for k in ('CRADL_OPENING', 'CRADL_TOLERANCE', 'CRADL_ACCESS', 'CRADL_ROLE')
+                                  'fields': {k: field(fp, k) for k in ('CRADL_OPENING', 'CRADL_TOLERANCE', 'CRADL_ACCESS', 'CRADL_ROLE', 'CRADL_ACCESS_INTENT', 'CRADL_CABLE_PROFILE', 'CRADL_CABLE_EXIT', 'CRADL_CABLE_DIAMETER', 'CRADL_CABLE_BEND_RADIUS', 'CRADL_CABLE_CLEARANCE')
                                              if field(fp, k)},
                                   'role': field(fp, 'CRADL_ROLE') or '',
                                   'jumper': bool(JUMPER_REF.match(ref) or JUMPER_WORDS.search(lib + ' ' + (field(fp, 'Value') or ''))),
