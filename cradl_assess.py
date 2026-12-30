@@ -69,7 +69,15 @@ def assess(board, cfg=None, base_dir=None, catalog_path=None):
     else:
         add('config_schema', 'pass', 'Explicit configuration settings match the current schema.')
 
-    effective = cradl_plan.settings(cfg)
+    effective = cradl_schema.defaults()
+    def merge_effective(dst, src):
+        for key, value in src.items():
+            if isinstance(value, dict) and isinstance(dst.get(key), dict):
+                merge_effective(dst[key], value)
+            else:
+                dst[key] = value
+        return dst
+    merge_effective(effective, cfg)
     outline = board.get('board', {}).get('outline')
     thickness = board.get('board', {}).get('thickness')
     valid_outline = (isinstance(outline, list) and len(outline) == 4 and
@@ -118,6 +126,10 @@ def assess(board, cfg=None, base_dir=None, catalog_path=None):
         add('fastening', 'blocker', 'The selected fastening method needs board mounting holes, but none were detected.',
             ['Selected fastening: %s.' % fasten],
             'Add mounting holes or choose a fastening method that does not rely on holes.')
+    elif fasten == 'snap' and len(holes) < 2:
+        add('fastening', 'blocker', 'Snap closure needs at least two mounting holes to locate and retain the board stack.',
+            ['Detected mounting holes: %d.' % len(holes)],
+            'Add or explicitly redesign the snap locating pattern; CRADL will not invent pin locations.')
     elif fasten in ('screws', 'snap'):
         add('fastening', 'pass', 'The board has mounting holes for the selected fastening method.',
             ['Detected mounting holes: %d.' % len(holes), 'Selected fastening: %s.' % fasten])
@@ -166,7 +178,7 @@ def assess(board, cfg=None, base_dir=None, catalog_path=None):
         add('component_models', 'review', 'Some footprints have no 3D model reference; their physical envelope is not represented in the board-derived model.',
             ['Missing model references: %s.' % ', '.join(missing_models[:40])],
             'Add or explicitly account for each missing component model before trusting its recess and clearance.',
-            missing_models)
+            missing_models, gate='print')
     else:
         add('component_models', 'pass', 'Every parsed footprint has at least one 3D model reference.',
             ['Footprints checked: %d.' % len(footprints)])
@@ -201,7 +213,7 @@ def assess(board, cfg=None, base_dir=None, catalog_path=None):
         add('feature_review', 'review', 'Feature suggestions need explicit review before their geometry is applied.',
             evidence + (['Low-geometry-confidence candidates: %d.' % len(low_geometry)] if low_geometry else []),
             'Review each candidate against the connector interface, actuator, antenna region or active display area.',
-            [s.get('id', '') for s in proposed])
+            [s.get('id', '') for s in proposed], gate='print')
     else:
         add('feature_review', 'pass', 'No unapplied automatic feature suggestions remain.',
             ['The current board/config pair produced no new connector, button, radio or display suggestions.'])
@@ -277,14 +289,17 @@ def assess(board, cfg=None, base_dir=None, catalog_path=None):
         status = 'unverified'
     else:
         status = 'ready'
-    build_gates_clear = all(check['status'] == 'pass' for check in checks if check['gate'] == 'build')
-    print_gates_clear = all(check['status'] == 'pass' for check in checks
-                            if check['gate'] in ('build', 'print', 'postbuild'))
+    build_checks = [check for check in checks if check['gate'] == 'build']
+    build_gates_clear = all(check['status'] == 'pass' for check in build_checks)
+    print_checks = [check for check in checks if check['gate'] in ('build', 'print', 'postbuild')]
+    print_gates_clear = all(check['status'] == 'pass' for check in print_checks)
+    build_blockers = sum(check['status'] == 'blocker' for check in build_checks)
+    build_reviews = sum(check['status'] == 'review' for check in build_checks)
     return {
         'assessment_version': ASSESSMENT_VERSION,
         'status': status,
-        'ready_to_build': blockers == 0 and review_count == 0 and build_gates_clear,
-        'ready_to_print': blockers == 0 and review_count == 0 and print_gates_clear,
+        'ready_to_build': build_blockers == 0 and build_reviews == 0 and build_gates_clear,
+        'ready_to_print': print_gates_clear,
         'counts': {'blockers': blockers, 'review': review_count, 'unverified': unverified,
                    'passed': sum(s == 'pass' for s in statuses)},
         'board': {'footprints': len(footprints), 'mounting_holes': len(holes),

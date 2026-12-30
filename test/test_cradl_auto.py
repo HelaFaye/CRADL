@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""test_cradl_auto.py -- first-pass synthesis is evidence-gated, repeatable and non-mutating."""
+import copy
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, HERE)
+
+import cradl_auto as ca  # noqa: E402
+import cradl_kicad as ck  # noqa: E402
+from window_fixtures import BOARD  # noqa: E402
+
+fails = 0
+
+
+def check(name, ok, detail=''):
+    global fails
+    print('%s %s %s' % ('ok  ' if ok else 'FAIL', name, detail), flush=True)
+    fails += not ok
+
+
+board = ck.read_board_text(BOARD)
+by_ref = {fp['ref']: fp for fp in board['footprints']}
+# Stand-ins for model references on a board whose geometry is resolved by the test build.
+by_ref['J1']['models'] = ['usb-c-body.step', 'usb-c-shell.step']
+by_ref['SW1']['models'] = ['tactile-switch.step']
+by_ref['U1']['models'] = ['esp32-module.step']
+by_ref['U1']['keepouts'] = [{'name': 'antenna', 'box': [21.0, 15.0, 39.0, 21.0]}]
+source_board = copy.deepcopy(board)
+config = {'fasten': 'screws', 'material': {'catalog': 'materials/resins.json', 'name': 'Blu'}}
+source_config = copy.deepcopy(config)
+
+result = ca.synthesize(board, config)
+decisions = {d.get('id'): d for d in result['decisions']}
+derived_fps = {fp['ref']: fp for fp in result['board']['footprints']}
+check('synthesis does not mutate source board or config',
+      board == source_board and config == source_config)
+check('model-backed USB-C candidate creates an actual opening spec',
+      any(o['ref'] == 'J1' and o['wall'] == 'right' and o['shape'] == 0.5
+          for o in result['board']['openings'])
+      and derived_fps['J1']['fields']['CRADL_OPENING'] == 'right shape+0.5',
+      str([o for o in result['board']['openings'] if o['ref'] == 'J1']))
+check('model-backed tactile switch adds a flap to derived config',
+      len(result['config'].get('buttons', [])) == 1
+      and result['config']['buttons'][0]['name'] == 'SW1'
+      and result['config']['buttons'][0]['piece'] == 'back',
+      str(result['config'].get('buttons')))
+check('antenna pocket comes from its own keep-out, not its courtyard',
+      any(p['name'] == 'CRADL pocket (U1 antenna)' and p['box'] == [21.0, 15.0, 39.0, 21.0]
+          for p in result['board']['pockets']),
+      str(result['board']['pockets']))
+check('automatic decisions retain evidence and state that applied features still need review',
+      all(d.get('evidence') and d.get('status') == 'applied' and d.get('review_required') is True
+          for d in result['decisions'] if d.get('kind') in ('opening', 'button', 'pocket')),
+      str([(d.get('id'), d.get('status'), d.get('review_required')) for d in result['decisions']]))
+
+# Without a physical model, a connector proposal is recorded but not cut into the derived case.
+no_model = copy.deepcopy(board)
+next(fp for fp in no_model['footprints'] if fp['ref'] == 'J1')['models'] = []
+skipped = ca.synthesize(no_model, {'fasten': 'screws'})
+skip_decision = next(d for d in skipped['decisions'] if d.get('id') == 'opening:J1')
+check('connector without a model is left for review instead of cutting a guessed opening',
+      skip_decision['status'] == 'review'
+      and 'No 3D model' in skip_decision['reason']
+      and not any(o['ref'] == 'J1' for o in skipped['board']['openings']))
+
+# Even with an explicit display role and a model, the courtyard cannot stand in for active pixels.
+display_board = copy.deepcopy(board)
+display = copy.deepcopy(next(fp for fp in display_board['footprints'] if fp['ref'] == 'U1'))
+display.update({'ref': 'DS1', 'lib': 'Display:OLED', 'value': 'OLED display',
+                'role': 'display', 'models': ['oled.step'], 'courtyard': [44.0, 18.0, 56.0, 26.0],
+                'keepouts': []})
+display_board['footprints'].append(display)
+display_result = ca.synthesize(display_board, {'fasten': 'screws'})
+display_decision = next(d for d in display_result['decisions'] if d.get('id') == 'window:DS1')
+check('display role does not turn the courtyard into a screen aperture',
+      display_decision['status'] == 'review'
+      and 'active/viewing-area outline' in display_decision['reason']
+      and not any(w['name'].endswith('DS1') for w in display_result['board']['windows']))
+
+# Snap closure defaults only when the user explicitly selected snap, and preserves all overrides.
+snap_cfg = {'fasten': 'snap', 'lip': {'clear': 0.2, 'custom_note': 'keep'}, 'snap': {'width': 8.0}}
+snap_source = copy.deepcopy(snap_cfg)
+snap_result = ca.synthesize(board, snap_cfg, auto_features=False)
+check('snap profile fills missing lip settings but preserves explicit lip and snap overrides',
+      snap_cfg == snap_source
+      and snap_result['config']['lip'] == {
+          'clear': 0.2, 'custom_note': 'keep', 'height': 1.5, 'radius': 0.6, 'thickness': 0.6
+      }
+      and snap_result['config']['snap'] == {'width': 8.0, 'style': 'inside'},
+      str((snap_result['config'].get('lip'), snap_result['config'].get('snap'))))
+check('snap default is marked provisional for resin/load review',
+      any(d.get('id') == 'fasten.snap_lip.v1' and d.get('status') == 'applied_provisional'
+          and d.get('review_required') for d in snap_result['decisions']))
+check('explicit wall-slit snap style is retained but flagged for strength review',
+      any(d.get('id') == 'fastening.snap_wall_style.review.v1'
+          for d in ca.synthesize(board, {'fasten': 'snap', 'lip': {'height': 1.5},
+                                        'snap': {'style': 'wall'}}, auto_features=False)['decisions']))
+
+sys.exit(1 if fails else 0)

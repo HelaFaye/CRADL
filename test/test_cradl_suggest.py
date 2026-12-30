@@ -112,11 +112,25 @@ check('radio pocket: own keep-out yields high geometry confidence but RF remains
       and by['pocket:U1']['review_required'])
 check('connector classification confidence does not imply high geometric confidence',
       by['opening:J1'].get('classification_confidence') == 'medium'
-      and by['opening:J1'].get('geometry_confidence') == 'medium')
+      and by['opening:J1'].get('geometry_confidence') == 'low')
+model_board_text = BOARD.replace(
+    '(property "Value" "USB_C")',
+    '(property "Value" "USB_C")\\n    (model "usb.step" (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))',
+    1,
+).replace(
+    '(property "Value" "RESET")',
+    '(property "Value" "RESET")\\n    (model "switch.step" (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))',
+    1,
+)
+model_board = ck.read_board_text(model_board_text)
+model_suggestions = {s['id']: s for s in cs.suggest(model_board, {})['suggestions']}
+check('model-backed connector and button candidates have medium geometry confidence',
+      model_suggestions['opening:J1'].get('geometry_confidence') == 'medium'
+      and model_suggestions['button:SW1'].get('geometry_confidence') == 'medium')
 check('display geometry confidence remains low even when its role is known',
       ds1.get('geometry_confidence') == 'low')
-check('button geometry confidence is medium only when a physical switch model is recorded',
-      by['button:SW1'].get('geometry_confidence') == 'medium'
+check('button geometry confidence stays low when the fixture has no physical switch model',
+      by['button:SW1'].get('geometry_confidence') == 'low'
       and by['button:SW1'].get('classification_confidence') == 'medium')
  
 # A generic footprint explicitly tagged as a connector must be classified without reference/name clues.
@@ -130,7 +144,7 @@ gcon = generic.get('opening:U9', {})
 check('CRADL_ROLE=connector overrides generic reference/library names',
       gcon.get('classification_source') == 'CRADL_ROLE'
       and gcon.get('classification_confidence') == 'high'
-      and gcon.get('geometry_confidence') == 'medium'
+      and gcon.get('geometry_confidence') == 'low'
       and any('CRADL_ROLE explicitly' in e for e in gcon.get('evidence', [])),
       str(gcon))
  

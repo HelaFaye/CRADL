@@ -93,7 +93,9 @@ def synthesize(board, config, auto_features=True):
         existing_lip = cfg.get('lip')
         if not isinstance(existing_lip, dict):
             existing_lip = {}
-        filled = {key: existing_lip.get(key, value) for key, value in lip_values.items()}
+        filled = copy.deepcopy(existing_lip)
+        for key, value in lip_values.items():
+            filled.setdefault(key, value)
         if cfg.get('lip') != filled:
             cfg['lip'] = filled
             decisions.append({
@@ -123,6 +125,18 @@ def synthesize(board, config, auto_features=True):
                     'Inside tabs preserve the upper outer wall; wall-slit tongues weakened the GBAGate touch-carrier long wall in the recorded load iteration.',
                 ],
                 'action': {'snap.style': 'inside'},
+            })
+        elif snap.get('style') == 'wall':
+            decisions.append({
+                'id': 'fastening.snap_wall_style.review.v1',
+                'rule': 'fastening.snap_wall_style.review.v1',
+                'kind': 'fastening',
+                'status': 'review',
+                'review_required': True,
+                'evidence': [
+                    'The GBAGate touch-carrier iteration found that wall-slit tongues weakened the long wall; inside tabs preserve the outer wall apart from release windows.',
+                ],
+                'reason': 'The explicit wall-slit style is retained, not silently overwritten. Review the grip load and local mesh before printing.',
             })
         if len(source_board.get('holes', [])) < 2:
             decisions.append({
