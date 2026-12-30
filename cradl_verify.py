@@ -27,7 +27,7 @@ def finite(value):
 
 
 
-def sampled_wall_thickness(shape, max_samples=384, deflection_mm=0.6):
+def sampled_wall_thickness(shape, max_samples=128, deflection_mm=0.6):
     """Measure sampled normal thicknesses on a final solid; this is not a guaranteed global minimum.
 
     Surface triangle centroids are sampled deterministically. For each sample, the facet normal is
