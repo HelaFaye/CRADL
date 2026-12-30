@@ -82,6 +82,33 @@ check("U1's pocket: its own antenna keep-out, on the back", u1 == {'name': 'CRAD
 cov = {(c['kind'], c['ref']) for c in res['covered']}
 check('covered: J3 (marked), DS1 (under a window)', cov == {('opening', 'J3'), ('window', 'DS1')}, str(cov))
 
+board_no_window = ck.read_board_text(BOARD.replace('(name "CRADL window (screen)")', '(name "not a CRADL window")'))
+no_window = {s['id']: s for s in cs.suggest(board_no_window, {})['suggestions']}
+ds1 = no_window.get('window:DS1', {})
+check('display window: courtyard is only a low-confidence candidate until active area is supplied',
+      ds1.get('confidence') == 'low' and ds1.get('review_required') is True
+      and any('not a documented active-area outline' in e for e in ds1.get('evidence', [])),
+      str(ds1.get('evidence')))
+check('every generated suggestion carries a versioned rule decision',
+      all(s.get('rule') and s.get('rule_version') == 1 and s.get('confidence') in ('high', 'medium', 'low')
+          and s.get('review_required') is True and s.get('evidence') and s.get('review_reason')
+          for s in res['suggestions']))
+check('USB-C opening: reference, name and board-edge evidence; still needs mouth/plug review',
+      by['opening:J1'].get('rule') == 'connector.edge_opening.v1'
+      and by['opening:J1'].get('confidence') == 'medium'
+      and any('courtyard is' in e for e in by['opening:J1']['evidence'])
+      and by['opening:J1']['review_required'])
+check('switch flap: paired-switch evidence and explicit actuator/force review',
+      by['button:SW1'].get('rule') == 'button.flexure_flap.v1'
+      and by['button:SW1'].get('confidence') == 'medium'
+      and any('nearest same-side switch SW2' in e for e in by['button:SW1']['evidence'])
+      and 'actuator direction' in by['button:SW1']['review_reason'])
+check('radio pocket: own keep-out yields high confidence but RF remains a review item',
+      by['pocket:U1'].get('rule') == 'radio.antenna_pocket.v1'
+      and by['pocket:U1'].get('confidence') == 'high'
+      and any('own keep-out' in e for e in by['pocket:U1']['evidence'])
+      and by['pocket:U1']['review_required'])
+
 # with SW1's flap in the config, it is covered and SW2 is now alone
 cfg = cs.apply_config({}, by['button:SW1'])
 res2 = cs.suggest(board, cfg)
