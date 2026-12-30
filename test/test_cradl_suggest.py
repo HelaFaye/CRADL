@@ -147,5 +147,35 @@ check("J3 unchanged since the build: the build's span, labelled so", len(o3) == 
 rep['opening_spans'][0]['wall'] = 'left'
 o3b = [x for x in cp.plan(board, cfg, rep) if x['kind'] == 'opening' and x['ref'] == 'J3']
 check('J3 changed since (another wall then): estimated, labelled approx.', not o3b[0]['from_build'] and 'approx.' in o3b[0]['label'])
+# jumpers: recognised, their access holes by rule (covered, nothing to accept), turned off or forced by CRADL_ACCESS
+JB = ('(kicad_pcb (version 20240108) (general (thickness 1.6))\n'
+      '  (gr_rect (start 0 0) (end 60 40) (stroke (width 0.1)) (layer "Edge.Cuts"))\n'
+      + fp('Jumper:SolderJumper-2_P1.3mm_Open_Pad1.0x1.5mm', 'JP1', '3V3', 10, 10, (-1.5, -1, 1.5, 1))
+      + fp('Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical', 'J8', 'Jumper', 30, 10, (-1.3, -1.3, 1.3, 6.4))
+      + fp('Jumper:SolderJumper-2', 'JP2', 'off', 40, 20, (-1.5, -1, 1.5, 1), extra='    (property "CRADL_ACCESS" "none")\n')
+      + fp('Button_Switch_THT:SW_DIP_SPSTx02', 'SW9', 'DIP', 20, 30, (-3, -2, 3, 2), extra='    (property "CRADL_ACCESS" "6x5")\n')
+      + fp('Resistor_SMD:R_0805', 'R1', '10k', 50, 30, (-1.5, -1, 1.5, 1))
+      + ')\n')
+jb = ck.read_board_text(JB)
+fl = {f['ref']: (f['jumper'], f['access']) for f in jb['footprints']}
+check('jumpers recognised: JP1 (a solder jumper), J8 (a header whose value says jumper), JP2; not SW9 or R1',
+      fl == {'JP1': (True, None), 'J8': (True, None), 'JP2': (True, 'none'), 'SW9': (False, [6.0, 5.0]), 'R1': (False, None)}, str(fl))
+rj = cs.suggest(jb, {})
+covj = {c['ref']: c['what'] for c in rj['covered'] if c['kind'] == 'access'}
+check('covered: JP1, J8, SW9 by rule; JP2 turned off; nothing to accept for them',
+      sorted(covj) == ['J8', 'JP1', 'JP2', 'SW9'] and 'turned off' in covj['JP2'] and 'by rule' in covj['JP1']
+      and not [x for x in rj['suggestions'] if x['ref'] in ('JP1', 'J8', 'JP2', 'SW9')], str(covj))
+acc_sh = {x['label'].split()[0]: x['polygon'] for x in cp.plan(jb, {}) if x['kind'] == 'access'}
+check('the preview: JP1 grown 1 mm (5 x 4), J8 (4.6 x 9.7), SW9 at its own 6 x 5; not JP2',
+      sorted(acc_sh) == ['J8', 'JP1', 'SW9'] and acc_sh['JP1'][0] == [7.5, 8.0] and acc_sh['JP1'][2] == [12.5, 12.0]
+      and acc_sh['SW9'][0] == [17.0, 27.5] and acc_sh['SW9'][2] == [23.0, 32.5], str(acc_sh))
+tiny = cp.plan(jb, {'access': {'margin': 0.2, 'min': 3.0}})
+t1 = [x['polygon'] for x in tiny if x['kind'] == 'access' and x['label'].startswith('JP1')][0]
+check('a small jumper: its short side raised to the smallest hole (3.4 x 3, not 3.4 x 2.4)', t1[0] == [8.3, 8.5] and t1[2] == [11.7, 11.5], str(t1))
+built = cp.plan(jb, {}, {'access': [{'name': 'JP1', 'side': 'front', 'box': [7.5, 8, 12.5, 12]},
+                                    {'name': 'J8', 'side': 'front', 'box': [27, 7, 33, 18], 'blocked_by': ['big cap']}]})
+bl = {x['label']: x['blocked'] for x in built if x['kind'] == 'access'}
+check("after a build: the build's holes, a blocked one labelled with what is in the way",
+      bl == {'JP1 access': False, 'J8 access BLOCKED by big cap': True}, str(bl))
 check("defaults read from cradl_case.py's DEFAULTS", cp.case_defaults()['wall'] == 1.6 and 'buttons' in cp.case_defaults())
 sys.exit(1 if fails else 0)

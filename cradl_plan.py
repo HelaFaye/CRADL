@@ -15,6 +15,8 @@ Shapes, each a polygon or a circle with a label:
   - each button flap: its trapezoid (hinge, free end, widths) and the slot round it, its length from
     the resin as the build sizes it (cradl_strength.snap_length);
   - each pin (a snapped case) or screw at the mounting holes;
+  - each jumper's access hole (the last build's, with what blocks it where something does; else
+    estimated from the footprint as the build sizes it);
   - the air pockets and windows (the rule areas, labelled).
 
 The defaults are cradl_case.py's own (read from its DEFAULTS), so the preview and the build agree.
@@ -136,6 +138,27 @@ def plan(board, cfg, report=None):
         r = (h['drill'] - 2 * s['peg']['clear']) / 2 if snap else s['screw'][0] / 2
         shapes.append({'kind': 'pin' if snap else 'screw', 'label': '%s %s' % (h['ref'], 'pin' if snap else 'screw'),
                        'circle': [h['x'], h['y'], round(r, 3)]})
+    if report and 'access' in report:
+        for a in report['access']:
+            blocked = a.get('blocked_by')
+            shapes.append({'kind': 'access', 'label': '%s access%s' % (a['name'], ' BLOCKED by %s' % ', '.join(blocked) if blocked else ''),
+                           'polygon': rect(*a['box']), 'side': a['side'], 'blocked': bool(blocked)})
+    else:
+        acc = dict(s['access'])
+        for f in board['footprints']:
+            a = f.get('access')
+            if a == 'none' or not (f.get('jumper') or a):
+                continue
+            cx0, cy0, cx1, cy1 = f['courtyard']
+            mx, my = (cx0 + cx1) / 2, (cy0 + cy1) / 2
+            W, H = a if isinstance(a, list) else (max(cx1 - cx0 + 2 * acc['margin'], acc['min']), max(cy1 - cy0 + 2 * acc['margin'], acc['min']))
+            shapes.append({'kind': 'access', 'label': '%s access (approx.)' % f['ref'], 'side': f['side'],
+                           'polygon': rect(mx - W / 2, my - H / 2, mx + W / 2, my + H / 2), 'blocked': False})
+        for ap in s.get('access_points', []):
+            w_, h_ = ap.get('size', [acc['min'], acc['min']])
+            x_, y_ = ap['at']
+            shapes.append({'kind': 'access', 'label': '%s access (approx.)' % ap.get('name', 'access point'),
+                           'side': ap.get('side', 'front'), 'polygon': rect(x_ - w_ / 2, y_ - h_ / 2, x_ + w_ / 2, y_ + h_ / 2), 'blocked': False})
     for p in board.get('pockets', []):
         shapes.append({'kind': 'pocket', 'label': p['name'], 'polygon': rect(*p['box']), 'side': p['side']})
     for w in board.get('windows', []):

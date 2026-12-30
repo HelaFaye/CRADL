@@ -1,29 +1,89 @@
 {
  "command": "python3 test/test_cradl_tabs.py",
  "mutants": [
-  {"name": "defaults written into the config", "file": "kicad-plugin/cradl_tabs.py",
-   "old": "        if v == sc.effective(cfg, self.path) and sc.get(cfg, self.path) is None:\n            return", "new": ""},
-  {"name": "a bad cell saved anyway", "file": "kicad-plugin/cradl_tabs.py",
-   "old": "                        raise ValueError('%s, row %d, %s: \"%s\" is not a %s' % (self.title, r + 1, label, text,", "new": "                        v = None\n                        _ = ('%s, row %d, %s: \"%s\" is not a %s' % (self.title, r + 1, label, text,"},
-  {"name": "snaps without a lip", "file": "kicad-plugin/cradl_tabs.py",
-   "old": "        if cfg['fasten'] == 'snap' and not cfg.get('lip'):\n            cfg['lip'] = {'height': 1.5, 'clear': 0.1, 'thickness': 0.6}    # snaps catch in the lip\n        return cfg", "new": "        return cfg"},
-  {"name": "the careful check without the fine mesh", "file": "kicad-plugin/cradl_tabs.py",
-   "old": "            args += ['--fine', '0.6']", "new": "            pass"},
-  {"name": "size the walls does not apply", "file": "kicad-plugin/cradl_tabs.py",
-   "old": "            if code == 0 and apply_after:\n                self.do_apply()", "new": "            pass"},
-  {"name": "the comb's slot off by one", "file": "kicad-plugin/cradl_tabs.py",
-   "old": "                f['measured'] = None if i == 0 else i - 1", "new": "                f['measured'] = None if i == 0 else i"},
-  {"name": "a comma not read as a point", "file": "kicad-plugin/cradl_tabs.py",
-   "old": "                        f['measured'] = float(text.replace(',', '.'))", "new": "                        f['measured'] = float(text)"},
-  {"name": "the chosen tools not passed to jobs", "file": "kicad-plugin/cradl_action.py",
-   "old": "        for k, v in self.ct.tool_env().items():            # the tools chosen in Settings\n            env.insert(k, v)", "new": ""},
-  {"name": "a suggested flap's direction replaced", "file": "kicad-plugin/cradl_action.py",
-   "old": "        elif any(s_['id'] == 'button:%s' % ref for s_ in self.res['suggestions']):\n            self.flap_dir.addItem('as suggested')", "new": ""},
-  {"name": "a per-axis fit ignored", "file": "kicad-plugin/cradl_action.py",
-   "old": "            tol = FITS[i][1] if i < len(FITS) - 1 else tolerance_text(*[round(sp.value(), 2) for sp in self.tol])", "new": "            tol = FITS[i][1] if i < len(FITS) - 1 else None"},
-  {"name": "restore does not forget the skips", "file": "kicad-plugin/cradl_action.py",
-   "old": "        if cfg.pop('_skip', None) is not None:", "new": "        if False:"},
-  {"name": "the opening's model file dropped", "file": "kicad-plugin/cradl_action.py",
-   "old": "    if part:\n        words.append(':' + part)", "new": ""}
+  {
+   "name": "defaults written into the config",
+   "file": "kicad-plugin/cradl_tabs.py",
+   "old": "        if v == sc.effective(cfg, self.path) and sc.get(cfg, self.path) is None:\n            return",
+   "new": ""
+  },
+  {
+   "name": "a bad cell saved anyway",
+   "file": "kicad-plugin/cradl_tabs.py",
+   "old": "                        raise ValueError('%s, row %d, %s: \"%s\" is not a %s' % (self.title, r + 1, label, text,",
+   "new": "                        v = None\n                        _ = ('%s, row %d, %s: \"%s\" is not a %s' % (self.title, r + 1, label, text,"
+  },
+  {
+   "name": "snaps without a lip",
+   "file": "kicad-plugin/cradl_tabs.py",
+   "old": "        if cfg['fasten'] == 'snap' and not cfg.get('lip'):\n            cfg['lip'] = {'height': 1.5, 'clear': 0.1, 'thickness': 0.6}    # snaps catch in the lip\n        return cfg",
+   "new": "        return cfg"
+  },
+  {
+   "name": "the careful check without the fine mesh",
+   "file": "kicad-plugin/cradl_tabs.py",
+   "old": "            args += ['--fine', '0.6']",
+   "new": "            pass"
+  },
+  {
+   "name": "size the walls does not apply",
+   "file": "kicad-plugin/cradl_tabs.py",
+   "old": "            if code == 0 and apply_after:\n                self.do_apply()",
+   "new": "            pass"
+  },
+  {
+   "name": "the comb's slot off by one",
+   "file": "kicad-plugin/cradl_tabs.py",
+   "old": "                f['measured'] = None if i == 0 else i - 1",
+   "new": "                f['measured'] = None if i == 0 else i"
+  },
+  {
+   "name": "a comma not read as a point",
+   "file": "kicad-plugin/cradl_tabs.py",
+   "old": "                        f['measured'] = float(text.replace(',', '.'))",
+   "new": "                        f['measured'] = float(text)"
+  },
+  {
+   "name": "the chosen tools not passed to jobs",
+   "file": "kicad-plugin/cradl_action.py",
+   "old": "        for k, v in self.ct.tool_env().items():            # the tools chosen in Settings\n            env.insert(k, v)",
+   "new": ""
+  },
+  {
+   "name": "a suggested flap's direction replaced",
+   "file": "kicad-plugin/cradl_action.py",
+   "old": "        elif any(s_['id'] == 'button:%s' % ref for s_ in self.res['suggestions']):\n            self.flap_dir.addItem('as suggested')",
+   "new": ""
+  },
+  {
+   "name": "a per-axis fit ignored",
+   "file": "kicad-plugin/cradl_action.py",
+   "old": "            tol = FITS[i][1] if i < len(FITS) - 1 else tolerance_text(*[round(sp.value(), 2) for sp in self.tol])",
+   "new": "            tol = FITS[i][1] if i < len(FITS) - 1 else None"
+  },
+  {
+   "name": "restore does not forget the skips",
+   "file": "kicad-plugin/cradl_action.py",
+   "old": "        if cfg.pop('_skip', None) is not None:",
+   "new": "        if False:"
+  },
+  {
+   "name": "the opening's model file dropped",
+   "file": "kicad-plugin/cradl_action.py",
+   "old": "    if part:\n        words.append(':' + part)",
+   "new": ""
+  },
+  {
+   "name": "a jumper's hole cannot be turned off",
+   "file": "kicad-plugin/cradl_action.py",
+   "old": "                self.bridge.set_field(ref, 'CRADL_ACCESS', ('none' if not self.reach.isChecked() else None) if fp.get('jumper')",
+   "new": "                self.bridge.set_field(ref, 'CRADL_ACCESS', None if fp.get('jumper')"
+  },
+  {
+   "name": "a jumper shown as not reached",
+   "file": "kicad-plugin/cradl_action.py",
+   "old": "                'reach': (fp.get('access') != 'none') if fp.get('jumper') else bool(fp.get('access'))}",
+   "new": "                'reach': bool(fp.get('access'))}"
+  }
  ]
 }

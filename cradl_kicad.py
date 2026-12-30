@@ -11,8 +11,11 @@ either:
   - holes: every mounting hole (a footprint from the MountingHole library, or any footprint whose
     only pads are holes of 2.5 mm or more): X, Y, drill;
   - footprints: reference, side, position, courtyard box (or the footprint's whole extent where it
-    has no courtyard), 3D model names, CRADL_TOLERANCE; and, for cradl_suggest.py, its library
-    name, value, angle and any keep-out zones of its own (a radio module's antenna area);
+    has no courtyard), 3D model names, CRADL_TOLERANCE; whether it is a jumper (a reference JP, SJ,
+    SB or JMP, or a library or value naming a jumper or solder bridge: the case gives it an access
+    hole) and its CRADL_ACCESS field (none: no hole; open: a hole, though not a jumper; WxH: its size);
+    and, for cradl_suggest.py, its library name, value, angle and any keep-out zones of its own (a
+    radio module's antenna area);
   - openings: footprints with a CRADL_OPENING field (wall, size, part, shape);
   - pockets and windows: rule areas named 'CRADL pocket...' / 'CRADL window...', their side and box;
     the board's other rule areas, named, in rule_areas (an antenna's keep-out, for cradl_suggest.py).
@@ -27,6 +30,20 @@ import math
 import os
 import re
 import sys
+
+JUMPER_REF = re.compile(r'^(JP|SJ|SB|JMP)\d', re.I)
+JUMPER_WORDS = re.compile(r'jumper|solder.?bridge|\bbridge\b', re.I)
+
+
+def parse_access(text):
+    """a CRADL_ACCESS field: 'none' (no hole), 'open' (a hole, though not a jumper) or 'WxH' (a hole that
+    size, mm); None for anything else"""
+    t = (text or '').strip().lower()
+    if t in ('none', 'open'):
+        return t
+    m = re.match(r'^([0-9.]+)\s*x\s*([0-9.]+)$', t)
+    return [float(m.group(1)), float(m.group(2))] if m else None
+
 
 TOKEN = re.compile(r'\s*(?:(\()|(\))|"((?:[^"\\]|\\.)*)"|([^\s()"]+))', re.S)
 
@@ -231,7 +248,10 @@ def read_board_text(text, path='(board)'):
                                   'models': models, 'tolerance': parse_tolerance(tol_text) if tol_text else None,
                                   'lib': lib, 'value': field(fp, 'Value') or '',
                                   'angle': at[2] if len(at) > 2 else 0.0, 'keepouts': keepouts,
-                                  'fields': {k: field(fp, k) for k in ('CRADL_OPENING', 'CRADL_TOLERANCE') if field(fp, k)}})
+                                  'fields': {k: field(fp, k) for k in ('CRADL_OPENING', 'CRADL_TOLERANCE', 'CRADL_ACCESS')
+                                             if field(fp, k)},
+                                  'jumper': bool(JUMPER_REF.match(ref) or JUMPER_WORDS.search(lib + ' ' + (field(fp, 'Value') or ''))),
+                                  'access': parse_access(field(fp, 'CRADL_ACCESS'))})
         drilled = []
         for pd in pads:
             d = kid(pd, 'drill')

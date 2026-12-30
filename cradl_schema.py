@@ -51,6 +51,9 @@ SECTIONS = [
         ('shape_margin', 'mm', 'Shaped opening margin', 'a shaped opening\'s growth round the part\'s outline'),
         ('window_radius', 'mm', 'Window corner radius', 'rounds a window\'s corners, spreading the stress a '
          'sharp corner gathers'),
+        ('access.margin', 'mm', 'Jumper access: room round it', 'every jumper gets an open hole out of the case, '
+         'its courtyard grown by this'),
+        ('access.min', 'mm', 'Jumper access: smallest hole', 'room for tweezers or a soldering iron\'s tip'),
     ]),
     ('Closing', [
         ('fasten', 'choice', 'How it closes', 'snap: no extra parts, pins through the boards\' holes and '
@@ -116,6 +119,11 @@ TABLES = {
         ('piece', 'piece', 'Piece'), ('from.0', 'mm', 'From X'), ('from.1', 'mm', 'Y'), ('to.0', 'mm', 'To X'),
         ('to.1', 'mm', 'Y'), ('width', 'mm', 'Width'), ('height', 'optional_mm', 'Height'), ('load', 'text', 'For load')],
         {'piece': 'back', 'from': [0.0, 0.0], 'to': [10.0, 0.0], 'width': 1.2, 'height': 1.0}),
+    'access_points': ('Jumpers that are not footprints', 'a hole out of the case for a jumper on a module or '
+                      'another board (the board\'s own jumper footprints get theirs by rule)', [
+        ('name', 'text', 'Name'), ('side', 'edge2', 'Side'), ('at.0', 'mm', 'X'), ('at.1', 'mm', 'Y'),
+        ('size.0', 'mm', 'Width'), ('size.1', 'mm', 'Height')],
+        {'name': 'a module\'s jumper', 'side': 'front', 'at': [0.0, 0.0], 'size': [3.0, 3.0]}),
     'loads': ('Loads', 'what the case must take: a thumb, a finger, a grip', [
         ('name', 'text', 'Name'), ('piece', 'piece', 'Piece'), ('governs', 'governs', 'Sizes'),
         ('at', 'at', 'Where'), ('push', 'push', 'Push'), ('force', 'number', 'Force (N)'), ('radius', 'mm', 'Radius'),

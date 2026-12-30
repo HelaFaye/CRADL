@@ -96,6 +96,36 @@
    "file": "cradl_plan.py",
    "old": "        if same:\n            spans, note = same, 'from the last build'",
    "new": "        if False:\n            spans, note = same, 'from the last build'"
+  },
+  {
+   "name": "jumpers known by reference only",
+   "file": "cradl_kicad.py",
+   "old": "                                  'jumper': bool(JUMPER_REF.match(ref) or JUMPER_WORDS.search(lib + ' ' + (field(fp, 'Value') or ''))),",
+   "new": "                                  'jumper': bool(JUMPER_REF.match(ref)),"
+  },
+  {
+   "name": "a hole size in CRADL_ACCESS not read",
+   "file": "cradl_kicad.py",
+   "old": "    return [float(m.group(1)), float(m.group(2))] if m else None",
+   "new": "    return None"
+  },
+  {
+   "name": "the smallest hole not kept",
+   "file": "cradl_plan.py",
+   "old": "            W, H = a if isinstance(a, list) else (max(cx1 - cx0 + 2 * acc['margin'], acc['min']), max(cy1 - cy0 + 2 * acc['margin'], acc['min']))",
+   "new": "            W, H = a if isinstance(a, list) else (cx1 - cx0 + 2 * acc['margin'], cy1 - cy0 + 2 * acc['margin'])"
+  },
+  {
+   "name": "a jumper turned off still drawn",
+   "file": "cradl_plan.py",
+   "old": "            if a == 'none' or not (f.get('jumper') or a):\n                continue\n            cx0, cy0, cx1, cy1 = f['courtyard']\n            mx, my",
+   "new": "            if not (f.get('jumper') or a):\n                continue\n            cx0, cy0, cx1, cy1 = f['courtyard']\n            mx, my"
+  },
+  {
+   "name": "a blocked hole not marked",
+   "file": "cradl_plan.py",
+   "old": "            blocked = a.get('blocked_by')",
+   "new": "            blocked = None"
   }
  ]
 }

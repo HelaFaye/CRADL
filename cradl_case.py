@@ -106,6 +106,11 @@ DEFAULTS = {
     #                          board's edge (its outline) over z, so the board stops the wall at once
     #                          (cradl_strength.py counts it as a stop); added after the reliefs are cut,
     #                          which would carve it back to the clearance
+    'access': {'margin': 1.0, 'min': 3.0},   # every jumper's hole out of the case: its courtyard grown by margin,
+    #                          at least min across (room for tweezers or an iron's tip); a footprint's
+    #                          CRADL_ACCESS field: none (no hole), open (a hole, though not a jumper), WxH
+    'access_points': [],     # holes for jumpers that are not footprints of their own (a module's):
+    #                          {"name": "J1 on the display", "at": [X, Y], "size": [w, h], "side": "front"|"back"}
     'window_radius': 1.5,    # a window's corners rounded (mm): each covers r(sqrt2 - 1) of the window
     #                          along its diagonal, and spreads the stress a sharp corner gathers
     'ribs': [],              # stiffening ribs (cradl_strength.py --apply sizes and places them):
@@ -457,6 +462,61 @@ def main():
             cuts[nl - 1].append(rbox(X(px0), X(px1), Y(py1), Y(py0), bounds[nl - 1] - 1, top + 1, cfg['window_radius']))
         if wdw['side'] in ('back', 'both'):
             cuts[0].append(rbox(X(px0), X(px1), Y(py1), Y(py0), floor - 1, zb, cfg['window_radius']))
+    # access holes: every jumper (a footprint the board reader marks so, or one marked CRADL_ACCESS open
+    # or WxH, or the config's access_points) gets an open hole straight out through its side of the case,
+    # sized to work it, unless something else in the case is in the way (a module plugged on it, a board
+    # stacked over it): then no hole, and the report names what is in the way
+    acc = dict(DEFAULTS['access'], **cfg.get('access', {}))
+    access_report = []
+    wanted = []
+    for f in spec['footprints']:
+        a = f.get('access')
+        if a == 'none' or not (f.get('jumper') or a):
+            continue
+        wanted.append((f['ref'], f['side'], f['courtyard'], a if isinstance(a, list) else None, set(f['models'])))
+    for ap in cfg.get('access_points', []):
+        sw, sh = ap.get('size', [acc['min'], acc['min']])
+        x_, y_ = ap['at']
+        wanted.append((ap.get('name', 'access point'), ap.get('side', 'front'), [x_ - sw / 2, y_ - sh / 2, x_ + sw / 2, y_ + sh / 2],
+                       [sw, sh], set()))
+    for name, side, crt, size, own in wanted:
+        cx0, cy0, cx1, cy1 = crt
+        mx, my = (cx0 + cx1) / 2, (cy0 + cy1) / 2
+        W, H = size or (max(cx1 - cx0 + 2 * acc['margin'], acc['min']), max(cy1 - cy0 + 2 * acc['margin'], acc['min']))
+        hx0, hx1, hy0, hy1 = mx - W / 2, mx + W / 2, my - H / 2, my + H / 2           # the hole, board coordinates
+        # the way out: the column over the jumper itself (just inside its courtyard), from the board's
+        # face to beyond the case; anything else in it blocks the way
+        ins = min(0.2, (cx1 - cx0) / 4, (cy1 - cy0) / 4)
+        z0c, z1c = (floor - 1, zb - 0.05) if side == 'back' else (zf + 0.05, top + 1)
+        col = box(X(cx0) + ins, X(cx1) - ins, Y(cy1) + ins, Y(cy0) - ins, z0c, z1c)
+        cb = col.BoundBox
+        blockers = []
+        for nm, s_, _ in solids:
+            bb_ = s_.BoundBox
+            if bb_.XMax < cb.XMin or bb_.XMin > cb.XMax or bb_.YMax < cb.YMin or bb_.YMin > cb.YMax \
+                    or bb_.ZMax < cb.ZMin or bb_.ZMin > cb.ZMax:
+                continue
+            if nm in own and X(cx0) - 3 <= bb_.Center.x <= X(cx1) + 3 and Y(cy1) - 3 <= bb_.Center.y <= Y(cy0) + 3:
+                continue                                   # the jumper's own model (its pins, its shunt)
+            try:
+                if s_.common(col).Volume > 0.05:
+                    blockers.append(nm)
+            except Exception:
+                blockers.append(nm)
+        entry = {'name': name, 'side': side, 'box': [round(v, 3) for v in (hx0, hy0, hx1, hy1)]}
+        if blockers:
+            entry['blocked_by'] = sorted(set(blockers))
+            access_report.append(entry)
+            print('access: %s has no straight way out of the case: %s in the way' % (name, ', '.join(entry['blocked_by'])))
+            continue
+        r_ = max(0.0, min(cfg['window_radius'], W / 2 - 0.05, H / 2 - 0.05))
+        if side == 'back':
+            for i in layers_of(floor - 1, zb):
+                cuts[i].append(rbox(X(hx0), X(hx1), Y(hy1), Y(hy0), floor - 1, min(bounds[i + 1], zb), r_))
+        else:
+            for i in layers_of(zf, top + 1):
+                cuts[i].append(rbox(X(hx0), X(hx1), Y(hy1), Y(hy0), max(bounds[i], zf), top + 1, r_))
+        access_report.append(entry)
     opening_spans = []                                     # each opening along its wall, board coordinates (the preview)
 
     def span_record(o, a0, a1, how):
@@ -960,7 +1020,7 @@ def main():
                  '' if shape.isValid() else ', NOT VALID'))
     report.update({'parts': len(parts), 'solids': len(solids), 'files': names, 'cuts': [len(x) for x in cuts],
                    'recess': cfg['recess'], 'boxed_solids': boxed, 'tolerated_solids': tolerated,
-                   'shaped_openings': shaped, 'opening_spans': opening_spans, 'module_boards': modules, 'ribs': len(cfg.get('ribs', [])), 'lips': len(lips),
+                   'shaped_openings': shaped, 'opening_spans': opening_spans, 'access': access_report, 'module_boards': modules, 'ribs': len(cfg.get('ribs', [])), 'lips': len(lips),
                    'lip_radius': lip_rounded[0], 'skin_blends': blended[0],
                    'fasten': cfg.get('fasten', 'screws'), 'pegs': len(pegs), 'front_pins': len(front_pins),
                    'buttons': button_report, 'peg_clashes': peg_clashes, 'snaps': snap_report, 'pads': len(cfg.get('pads', [])),

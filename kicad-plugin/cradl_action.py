@@ -236,6 +236,8 @@ class Window:
         bl.addWidget(self.r_pocket, 4, 0, 1, 3)
         pl.addWidget(box)
         flap = QtWidgets.QHBoxLayout()
+        self.reach = QtWidgets.QCheckBox('Reach it from outside (an open hole over it; jumpers have one unless turned off)')
+        pl.addWidget(self.reach)
         self.press = QtWidgets.QCheckBox('Press it through the case (a flap over it), its free end')
         self.flap_dir = QtWidgets.QComboBox()
         self.flap_wr, self.flap_wf = QtWidgets.QDoubleSpinBox(), QtWidgets.QDoubleSpinBox()
@@ -269,7 +271,7 @@ class Window:
         self.part_apply = QtWidgets.QPushButton('Apply')
         pl.addWidget(self.part_apply)
         pl.addStretch(1)
-        self.part_widgets = [box, self.press, self.flap_dir, self.flap_wr, self.flap_wf, self.fit, self.part_apply] + self.tol
+        self.part_widgets = [box, self.reach, self.press, self.flap_dir, self.flap_wr, self.flap_wf, self.fit, self.part_apply] + self.tol
         self.fit.currentIndexChanged.connect(lambda i: [sp.setVisible(i == len(FITS) - 1) for sp in self.tol])
         self.size_box.currentIndexChanged.connect(lambda i: [sp.setEnabled(i == 1) for sp in (self.size_w, self.size_h)])
         self.tabs.addTab(part, 'Selected part')
@@ -517,7 +519,8 @@ class Window:
         return {'fp': fp, 'mode': mode, 'opening': op, 'wall': wall, 'shaped': bool(op and 'shape' in op),
                 'size': size, 'part': part,
                 'window': windows[0]['name'] if windows else None, 'pocket': pockets[0]['name'] if pockets else None,
-                'flaps': flaps, 'flap': cfg['buttons'][flaps[0]] if flaps else None, 'tolerance': tol}
+                'flaps': flaps, 'flap': cfg['buttons'][flaps[0]] if flaps else None, 'tolerance': tol,
+                'reach': (fp.get('access') != 'none') if fp.get('jumper') else bool(fp.get('access'))}
 
     def show_part(self, ref):
         st = self.part_state(ref) if ref else None
@@ -550,6 +553,7 @@ class Window:
             self._part_text = st['part']
         else:
             self._part_text = None
+        self.reach.setChecked(st['reach'])
         self.press.setChecked(bool(st['flaps']))
         self.flap_dir.clear()
         if st['flap']:
@@ -604,6 +608,9 @@ class Window:
             tol = FITS[i][1] if i < len(FITS) - 1 else tolerance_text(*[round(sp.value(), 2) for sp in self.tol])
             if tol != st['tolerance']:
                 self.bridge.set_field(ref, 'CRADL_TOLERANCE', tol)
+            if self.reach.isChecked() != st['reach']:      # jumpers: on unless 'none'; other parts: off unless 'open'
+                self.bridge.set_field(ref, 'CRADL_ACCESS', ('none' if not self.reach.isChecked() else None) if fp.get('jumper')
+                                      else ('open' if self.reach.isChecked() else None))
             self.apply_flap(st, fp, ref)
             self.note('%s: applied' % ref)
         except cradl_bridge.NotInKiCad as ex:

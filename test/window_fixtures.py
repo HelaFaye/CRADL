@@ -15,6 +15,7 @@ BOARD = ('(kicad_pcb (version 20240108) (general (thickness 1.6))\n'
               extra='    (property "CRADL_OPENING" "bottom 6x3")\n')
          + fp('Button_Switch_SMD:SW_Push_6x6mm', 'SW1', 'RESET', 30, 10, (-3, -3, 3, 3), 'B.Cu')
          + fp('RF_Module:ESP32-S3-WROOM-1', 'U1', 'ESP32-S3-WROOM-1', 30, 28, (-9, -10, 9, 10), 'B.Cu')
+         + fp('Jumper:SolderJumper-2_P1.3mm_Open', 'JP1', '3V3', 45, 5, (-1.5, -1, 1.5, 1))
          + fp('MountingHole:MountingHole_3.2mm_M3', 'H1', 'M3', 4, 4, (-2, -2, 2, 2),
               extra='    (pad "" np_thru_hole circle (at 0 0) (size 3.2 3.2) (drill 3.2))\n')
          + ')\n')

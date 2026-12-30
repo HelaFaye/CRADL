@@ -205,6 +205,23 @@ try:
     b = [x for x in json.load(open(cfg_path))['buttons'] if x['name'] == 'SW1']
     check('turned left and narrowed: changed in place', len(b) == 1 and b[0]['free_toward'] == [21.0, 10.0] and b[0]['width'] == [3.0, 4.0], str(b))
 
+    # reach from outside: a jumper's hole turned off, a part that is not a jumper given one
+    k.calls.clear()
+    k.sel = ['J3']
+    w.poll_selection()
+    check('J3 (not a jumper): not reached from outside by default', not w.reach.isChecked())
+    w.reach.setChecked(True)
+    w.part_apply.click()
+    check('reach it: CRADL_ACCESS open', ('set_field', 'J3', 'CRADL_ACCESS', 'open') in k.calls, str(k.calls))
+
+    k.calls.clear()
+    k.sel = ['JP1']
+    w.poll_selection()
+    check('JP1 (a jumper): reached from outside by rule', w.reach.isChecked())
+    w.reach.setChecked(False)
+    w.part_apply.click()
+    check("untick: its hole turned off, CRADL_ACCESS none", ('set_field', 'JP1', 'CRADL_ACCESS', 'none') in k.calls, str(k.calls))
+
     # skipped suggestions back
     w.skip('opening:J1')
     check('skipped', 'opening:J1' not in [s['id'] for s in w.shown] and w.restore_btn.isEnabled())

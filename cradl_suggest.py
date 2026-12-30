@@ -18,6 +18,8 @@ It reads the board (cradl_kicad.py) and the config, and looks for:
     air pocket over the antenna, the module's own keep-out if it has one, else a rule area of the
     board's whose name says antenna over it, else the module's courtyard (move it over the antenna
     end). A rule area named 'CRADL pocket (REF antenna)'.
+  - jumpers need nothing proposed: the case gives each an access hole by rule (cradl_case.py's
+    'access'); they are listed under 'covered', as are those turned off with CRADL_ACCESS none.
   - displays (LCD, OLED, TFT, e-paper...): a window over it. 'CRADL window (REF)', to be trimmed to the
     active area.
 
@@ -90,6 +92,12 @@ def suggest(board, cfg):
     for fp in fps:
         ref, w, box = fp['ref'], words_of(fp), fp['courtyard']
         if ref in holes:
+            continue
+        if fp.get('access') == 'none' and fp.get('jumper'):
+            covered.append({'kind': 'access', 'ref': ref, 'what': 'a jumper, its access hole turned off (CRADL_ACCESS none)'})
+        elif fp.get('jumper') or fp.get('access') in ('open',) or isinstance(fp.get('access'), list):
+            covered.append({'kind': 'access', 'ref': ref, 'what': '%s: an open hole out of the case over it, by rule'
+                            % ('a jumper' if fp.get('jumper') else 'marked for access')})
             continue
         if ref in marked:                                  # its opening is set, wherever it is
             covered.append({'kind': 'opening', 'ref': ref, 'what': 'its opening is set: %s' % fp['fields'].get('CRADL_OPENING', '')})

@@ -13,7 +13,7 @@ import sys
 
 from PySide6 import QtCore, QtWidgets
 
-CHOICE_KINDS = {'piece': None, 'edge': ['top', 'bottom', 'left', 'right'], 'push': ['+z', '-z', '+x', '-x', '+y', '-y'],
+CHOICE_KINDS = {'piece': None, 'edge2': ['front', 'back'], 'edge': ['top', 'bottom', 'left', 'right'], 'push': ['+z', '-z', '+x', '-x', '+y', '-y'],
                 'governs': ['back_wall', 'top_wall', 'wall']}
 
 
@@ -262,7 +262,7 @@ class CaseTab:
                 self.fields.append(f)
             al.addWidget(box)
         self.tables = {}
-        for key in ('buttons', 'stops', 'pads', 'ribs'):
+        for key in ('buttons', 'access_points', 'stops', 'pads', 'ribs'):
             t = Table(sc, key, w.piece_names())
             al.addWidget(t.box)
             self.tables[key] = t
