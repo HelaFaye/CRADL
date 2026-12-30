@@ -39,6 +39,14 @@ before_cfg = copy.deepcopy(cfg)
 report = ca.assess(board, cfg, ROOT)
 by_id = {c['id']: c for c in report['checks']}
 
+default_report = ca.assess(board, {}, ROOT)
+default_by_id = {c['id']: c for c in default_report['checks']}
+check('empty config resolves documented schema defaults including a unique Blu material',
+      default_by_id['material']['status'] == 'pass'
+      and default_by_id['case_dimensions']['status'] == 'pass'
+      and default_report['ready_to_build'] is True,
+      str((default_by_id['material']['evidence'], default_report['counts'])))
+
 check('assessment is versioned and returns a structured status',
       report['assessment_version'] == 1 and report['status'] in ('blocked', 'review', 'unverified', 'ready'))
 check('known resin and mounting-hole fastening pass their input checks',
@@ -179,8 +187,16 @@ with tempfile.TemporaryDirectory(prefix='cradl-assess-') as tmp:
           cli_ok, plain.stderr[-500:])
     strict = subprocess.run([sys.executable, script, board_path, '--strict'],
                             capture_output=True, text=True, cwd=tmp)
-    check('--strict exits non-zero while pre-build blockers/review items remain',
-          strict.returncode == 1 and 'Inputs cleared to start a build: no' in strict.stdout,
+    check('--strict allows a first build when mandatory inputs pass even if print gates remain unverified',
+          strict.returncode == 0 and 'Inputs cleared to start a build: yes' in strict.stdout,
           'return code %d' % strict.returncode)
+    bad_config = os.path.join(tmp, 'invalid.cradl.json')
+    with open(bad_config, 'w', encoding='utf-8') as stream:
+        json.dump({'wall': -1}, stream)
+    blocked = subprocess.run([sys.executable, script, board_path, bad_config, '--strict'],
+                             capture_output=True, text=True, cwd=tmp)
+    check('--strict blocks mandatory invalid dimensions',
+          blocked.returncode == 1 and 'Inputs cleared to start a build: no' in blocked.stdout,
+          'return code %d' % blocked.returncode)
 
 sys.exit(1 if fails else 0)
