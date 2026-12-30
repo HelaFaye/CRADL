@@ -95,6 +95,16 @@ check('unknown material is a hard blocker, not a guessed substitution',
       material_check['status'] == 'blocker' and bad_material['status'] == 'blocked',
       str(material_check['evidence']))
 
+ambiguous_material = ca.assess(board, {
+    'fasten': 'snap',
+    'material': {'catalog': catalog, 'name': 'Siraya Tech'},
+}, ROOT)
+ambiguous_check = next(c for c in ambiguous_material['checks'] if c['id'] == 'material_catalog')
+check('ambiguous partial material names are rejected rather than taking the first match',
+      ambiguous_check['status'] == 'blocker'
+      and 'matches multiple catalog entries' in ambiguous_check['evidence'][0],
+      str(ambiguous_check['evidence']))
+
 bad_catalog = ca.assess(board, {
     'fasten': 'snap',
     'material': {'catalog': 42, 'name': 'Blu'},
