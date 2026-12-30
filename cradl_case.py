@@ -524,6 +524,7 @@ def main():
     protected_cable_features = []       # ribs, stops and joints that a cable passage may not weaken
     cable_tools = []                    # exact cable envelopes appended to the case cuts
     cable_routes_report = []
+    connector_ports_report = []
     mating_tools = []                   # explicit plug-insertion envelopes aligned to resolved port faces
     mating_envelopes_report = []
     bw, tw = cfg['back_wall'], cfg['top_wall']
@@ -913,6 +914,12 @@ def main():
         })
         cable_tools.append({'ref': ref, 'shape': tube, 'record': route_record})
         cable_routes_report.append(route_record)
+        connector_ports_report.append({
+            'ref': ref, 'kind': 'cable_exit', 'wall': wall,
+            'actual_point_cad_mm': [round(port.x, 4), round(port.y, 4), round(port.z, 4)],
+            'actual_model': face_model,
+            'source': 'resolved connector STEP exit face plus 0.15 mm outward offset',
+        })
 
     # An optional STEP plug envelope proves the volume needed for insertion at a direct
     # mating aperture. No generic connector-family dimensions are invented.
@@ -962,6 +969,13 @@ def main():
                 model_path, face_center, mating_axis, fields.get('CRADL_MATING_ROLL', 0.0))
         except Exception as ex:
             raise SystemExit('cradl_case.py: %s plug insertion STEP is invalid or mis-datumed: %s' % (ref, ex))
+        if not any(item.get('ref') == ref for item in connector_ports_report):
+            connector_ports_report.append({
+                'ref': ref, 'kind': 'mating_face', 'wall': direction,
+                'actual_point_cad_mm': [round(face_center.x, 4), round(face_center.y, 4), round(face_center.z, 4)],
+                'actual_model': face_model,
+                'source': 'resolved directional connector STEP mating face',
+            })
         gauge_name = 'mating-gauge-%s.step' % re.sub(r'[^A-Za-z0-9_.-]', '_', str(ref))
         mating_record = {
             'ref': ref, 'status': 'built', 'model': os.path.relpath(model_path, board_dir),
@@ -978,14 +992,37 @@ def main():
     for o in spec['openings']:
         cx0, cy0, cx1, cy1 = o['courtyard']
         near = (X(cx0) - 3, X(cx1) + 3, Y(cy1) - 3, Y(cy0) + 3)
-        cands = [s for name, sh in parts
-                 if name in o['models'] and (not o['part'] or o['part'] in name)
-                 and (users.get(name, 0) == 1
-                      or (near[0] <= sh.BoundBox.Center.x <= near[1] and near[2] <= sh.BoundBox.Center.y <= near[3]))
-                 for s in sh.Solids]
+        named_cands = [
+            (name, solid)
+            for name, sh in parts
+            if name in o['models'] and (not o['part'] or o['part'] in name)
+            and (users.get(name, 0) == 1
+                 or (near[0] <= sh.BoundBox.Center.x <= near[1]
+                     and near[2] <= sh.BoundBox.Center.y <= near[3]))
+            for solid in sh.Solids
+        ]
+        cands = [solid for _, solid in named_cands]
         if not cands:
             print('opening: %s found no part of its model%s: no opening cut' % (o['ref'], ' named like "%s"' % o['part'] if o['part'] else ''))
         wall = o['wall']
+        fp_record = next((item for item in spec.get('footprints', [])
+                          if item.get('ref') == o.get('ref')), {})
+        access_fields = fp_record.get('fields', {}) if isinstance(fp_record, dict) else {}
+        if (access_fields.get('CRADL_ACCESS_INTENT') == 'external'
+                and str(access_fields.get('CRADL_CABLE_EXIT') or '').strip().lower() == wall
+                and not any(item.get('ref') == o.get('ref') for item in connector_ports_report)
+                and named_cands):
+            try:
+                face_center, _, face_model = connector_exit_face(named_cands, wall)
+                connector_ports_report.append({
+                    'ref': o['ref'], 'kind': 'mating_face', 'wall': wall,
+                    'actual_point_cad_mm': [round(face_center.x, 4), round(face_center.y, 4), round(face_center.z, 4)],
+                    'actual_model': face_model,
+                    'source': 'resolved directional connector STEP mating face; plug insertion envelope not supplied',
+                    'plug_insertion_gauge': 'not supplied',
+                })
+            except Exception as ex:
+                print('opening: %s connector port unresolved: %s' % (o['ref'], ex), flush=True)
         reach = {'top': lambda b: b.YMax >= Y1 - 0.5, 'bottom': lambda b: b.YMin <= Y0 + 0.5,
                  'left': lambda b: b.XMin <= X0 + 0.5, 'right': lambda b: b.XMax >= X1 - 0.5}[wall]
         hits = [s.BoundBox for s in cands if reach(s.BoundBox)]
@@ -1531,7 +1568,8 @@ def main():
                    'buttons': button_report, 'peg_clashes': peg_clashes, 'snaps': snap_report, 'pads': len(cfg.get('pads', [])),
                    'pockets': len(spec['pockets']), 'windows': len(spec['windows']),
                    'openings': len(spec['openings']), 'holes': len(spec['holes']),
-                   'cable_routes': cable_routes_report, 'mating_envelopes': mating_envelopes_report})
+                   'cable_routes': cable_routes_report, 'mating_envelopes': mating_envelopes_report,
+                   'connector_ports': connector_ports_report})
     for cable in cable_tools:
         gauge = cable['shape'].copy()
         gauge.translate(move)
