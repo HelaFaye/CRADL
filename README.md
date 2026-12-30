@@ -176,6 +176,34 @@ are hidden.
 ([4.0, 4.6]: hole, depth), `tolerance` (by reference, as above), `recess`
 (`shape` or `box`). Any left out take these defaults.
 
+### Connector mating access and cable egress
+
+Connector classification is not the same as an instruction to expose a connector. An externally
+accessible connector must be routed to the case exterior in one of two ways:
+
+- If its actual mating face and plug-insertion envelope can meet an exterior face directly, create a
+  local mating-side aperture whose boundary follows the resolved interface geometry.
+- If the connector is recessed inside the assembly, route a cable slot from the connector's cable
+  exit to a suitable case wall. Size the passage from the selected cable's outside diameter plus
+  radial fit clearance, and keep the route within the cable's minimum bend radius.
+
+The slot is a routed passage through the case, not merely an enlarged connector opening. Its swept
+volume must avoid component solids, support/contact features, fasteners and structurally critical
+regions. Final STEP geometry must prove the cable can pass; a board-edge distance estimate is not
+enough.
+
+The versioned `connector.access_path.v1` rule and cable-profile resolver currently include
+manufacturer-specific examples: a 5.8 mm USB-C cable, a 5.5 mm USB-A-to-USB-C cable, a 5.7 mm
+HDMI Type-A cable and a 6.2 mm RJ45 Cat 6 cable, each with its cited manufacturer's minimum bend
+radius where specified. These are sample cable products, not universal cable-family dimensions.
+Unknown cables require an explicit cable diameter and bend-radius input. The calculated passage
+diameter is the cable diameter plus twice the selected radial clearance.
+
+**Implementation status:** the profile resolver is implemented and unit-tested. The current
+suggestion/build path still only automatically proposes connectors at the PCB edge; it does not
+yet infer mating-face orientation, generate mating windows, or route/verify an interior cable slot.
+Those remain explicit automation milestones, not capabilities implied by the profile registry.
+
 ### Automatic first-pass case design
 
 `cradl build BOARD.kicad_pcb CRADL.json OUTDIR` now runs the design workflow, not just the CAD
