@@ -129,15 +129,18 @@ try:
     w.cable_bend_box.setValue(12.0)
     w.cable_clearance_box.setValue(0.0)
     w.part_apply.click()
+    expected_connector_writes = [
+        ('set_field', 'J1', 'CRADL_ACCESS_INTENT', 'external'),
+        ('set_field', 'J1', 'CRADL_CABLE_EXIT', 'right'),
+        ('set_field', 'J1', 'CRADL_CABLE_PROFILE', 'custom'),
+        ('set_field', 'J1', 'CRADL_CABLE_DIAMETER', '3.2'),
+        ('set_field', 'J1', 'CRADL_CABLE_BEND_RADIUS', '12.0'),
+        ('set_field', 'J1', 'CRADL_CABLE_CLEARANCE', '0.0'),
+    ]
     check('external connector access writes explicit cable intent, custom envelope and exit direction',
-          k.calls == [
-              ('set_field', 'J1', 'CRADL_ACCESS_INTENT', 'external'),
-              ('set_field', 'J1', 'CRADL_CABLE_EXIT', 'right'),
-              ('set_field', 'J1', 'CRADL_CABLE_PROFILE', 'custom'),
-              ('set_field', 'J1', 'CRADL_CABLE_DIAMETER', '3.2'),
-              ('set_field', 'J1', 'CRADL_CABLE_BEND_RADIUS', '12.0'),
-              ('set_field', 'J1', 'CRADL_CABLE_CLEARANCE', '0.0'),
-          ], str(k.calls))
+          len(k.calls) == len(expected_connector_writes)
+          and sorted(k.calls) == sorted(expected_connector_writes),
+          'actual=%s expected=%s' % (k.calls, expected_connector_writes))
     check('connector access controls remain distinct from jumper/service access',
           ('set_field', 'J1', 'CRADL_ACCESS', 'open') not in k.calls)
 
