@@ -206,6 +206,7 @@ try:
         sys.exit(1)
     import cradl_action
     import cradl_bridge
+    sys.path.insert(0, cradl_action.cradl_home() or ROOT)  # CRADL where the plugin finds it (beside it, or one up)
     import cradl_kicad
     br = cradl_bridge.KiCadBridge()
     check('KiCad started on the copy, the API answering', os.path.realpath(br.name()) == os.path.realpath(board), br.name())
