@@ -1,0 +1,6 @@
+{
+ "_note": "the config for test/data/live.kicad_pcb (test_cradl_live.py): a small hand-made board, CRADL's own",
+ "splits": [0.0], "wall": 1.8, "back_wall": 1.2, "top_wall": 1.2, "fasten": "snap",
+ "lip": {"height": 1.5, "clear": 0.1, "thickness": 0.6},
+ "material": {"catalog": "materials/resins.json", "name": "Blu"}
+}
