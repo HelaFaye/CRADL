@@ -4,7 +4,7 @@
   {
    "name": "a module the window imports left out",
    "file": "tools/package.py",
-   "old": "'cradl_render.py', 'cradl_resins.py', 'cradl_rules.py', 'cradl_assess.py', 'cradl_auto.py', 'cradl_verify.py', 'cradl_schema.py',",
+   "old": "'cradl_render.py', 'cradl_resins.py', 'cradl_rules.py', 'cradl_access.py', 'cradl_assess.py', 'cradl_verify.py', 'cradl_schema.py',",
    "new": "'cradl_render.py', 'cradl_resins.py', 'cradl_rules.py', 'cradl_assess.py', 'cradl_verify.py', 'cradl_schema.py',"
   },
   {
