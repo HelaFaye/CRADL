@@ -310,9 +310,12 @@ process. The assessment is a conservative input gate, not a replacement for thos
 
 After `cradl build`, run `cradl verify OUTDIR [CRADL.json]`. CRADL re-imports every case STEP
 piece through FreeCAD and compares solid validity, dimensions and volume against the builder
-report. It also checks that requested connector openings have built spans, reports peg/component
-interferences, checks the recorded snap/button strain limits, and identifies blocked service access
-or bounding-box recess approximations. The complete result is saved as `OUTDIR/verify.json`.
+report. It also checks that requested connector openings have built spans, verifies optional cable
+and physical plug gauges against every final case piece, reports peg/component interferences, checks
+the recorded snap/button strain limits, and identifies blocked service access or bounding-box recess
+approximations. A bounded tessellated normal-ray screen records the minimum sampled wall thickness
+and its location for each case piece; this is a sample, not a guaranteed global minimum. The complete
+result is saved as `OUTDIR/verify.json`.
 
 A missing, invalid or inconsistent STEP piece, a requested connector opening that was not built,
 a peg clash, or a flexure over its recorded strain limit is a hard verification failure. Known
