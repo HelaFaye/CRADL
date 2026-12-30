@@ -68,10 +68,13 @@ before.
    reach an edge (moulded for shelled plugs), flaps over push switches (pairs facing each other), an
    air pocket over a radio's antenna (its own keep-out, else a rule area naming the antenna, else
    its courtyard), a window over a display. What is already set is listed. Skips are remembered.
-2. **Selected part** (done 30 December 2026). Click a footprint in KiCad and choose what the case
-   does there: cover it; an opening in a wall (shaped to the part or not); a window over it; an air
-   pocket over it; press it through the case (a flap); how loose it fits (standard, +0.3 mm,
-   +0.6 mm). Behind the scenes: the footprint's fields, a named rule area, the config's buttons.
+2. **Selected part** (done 30 December 2026; role override added 30 December 2026). Click a
+   footprint in KiCad and choose its interpretation (automatic, connector, push button, radio,
+   display, or ignore), then what the case does there: cover it; an opening in a wall (shaped to the
+   part or not); a window over it; an air pocket over it; press it through the case (a flap); how
+   loose it fits (standard, +0.3 mm, +0.6 mm). The role is written to the hidden `CRADL_ROLE`
+   footprint field; it overrides name heuristics but does not assert geometry certainty. Behind the
+   scenes: footprint fields, a named rule area, and the config's buttons.
 3. **The plan on the board** (`cradl_plan.py`, done 30 December 2026). The case's shapes drawn on a
    user layer in a second: outline, openings (as the last build cut them while unchanged, else an
    estimate, labelled), flaps sized from the resin, pins, pockets, windows; redrawn after each
