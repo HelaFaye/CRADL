@@ -417,7 +417,14 @@ class LoadsTab:
                         has_transformable_point = bool(item.get('actual_point_cad_mm')) and has_translation
                         if item.get('ref') and (has_step_point or has_transformable_point):
                             label = 'cable exit' if item.get('kind') == 'cable_exit' else 'mating face'
-                            out.append(('%s %s (resolved STEP port)' % (label, item['ref']),
+                            axis = item.get('actual_outward_axis_step')
+                            direction_label = ''
+                            if isinstance(axis, (list, tuple)) and len(axis) == 3:
+                                dominant = max(range(3), key=lambda index: abs(float(axis[index])))
+                                if abs(abs(float(axis[dominant])) - 1.0) <= 1e-4:
+                                    direction_label = ' (outward %s%s)' % (
+                                        '+' if axis[dominant] >= 0 else '-', ('X', 'Y', 'Z')[dominant])
+                            out.append(('%s %s%s (resolved STEP port)' % (label, item['ref'], direction_label),
                                         {'port': item['ref']}))
                 else:
                     # Older reports are surfaced only when their source CAD point can be

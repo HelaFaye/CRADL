@@ -71,9 +71,11 @@ check('z_mm is not accepted for vertical +/-z patch loads', vertical_z_rejected)
 port_report = {
     'connector_ports': [
         {'ref': 'J10', 'kind': 'cable_exit', 'actual_point_cad_mm': [23.4, -10.25, 6.7],
-         'actual_point_step_mm': [20.4, -8.25, 5.7]},
+         'actual_point_step_mm': [20.4, -8.25, 5.7],
+         'actual_outward_axis_step': [1.0, 0.0, 0.0], 'axis_coordinate_frame': 'case_step_axes'},
         {'ref': 'J11', 'kind': 'mating_face', 'actual_point_cad_mm': [57.1, -9.5, 3.2],
-         'actual_point_step_mm': [54.1, -7.5, 2.2]},
+         'actual_point_step_mm': [54.1, -7.5, 2.2],
+         'actual_outward_axis_step': [0.0, -1.0, 0.0], 'axis_coordinate_frame': 'case_step_axes'},
         {'ref': 'J12', 'kind': 'mating_face', 'actual_point_cad_mm': [30.0, -4.0, 1.5],
          'actual_point_step_mm': [27.0, -2.0, 0.5], 'plug_insertion_gauge': 'not supplied'},
     ],
@@ -90,6 +92,12 @@ check('mating port target uses transformed case STEP mating-face X/Y',
       cs.load_at_xy({'port': 'J11'}, port_spec, port_report) == [54.1, -7.5])
 check('direct mating face remains loadable when no plug insertion gauge was supplied',
       cs.load_port_step({'port': 'J12'}, port_report) == [27.0, -2.0, 0.5])
+check('cable port returns measured outward normal in final case STEP axes',
+      cs.load_port_axis_step({'port': 'J10'}, port_report) == [1.0, 0.0, 0.0])
+check('mating port returns its independently measured outward normal',
+      cs.load_port_axis_step({'port': 'J11'}, port_report) == [0.0, -1.0, 0.0])
+check('port without a measured normal remains loadable without inventing one',
+      cs.load_port_axis_step({'port': 'J12'}, port_report) is None)
 check('load_port_cad compatibility alias returns the case STEP coordinate contract',
       cs.load_port_cad({'port': 'J10'}, port_report) == cs.load_port_step({'port': 'J10'}, port_report))
 port_provenance = cs.load_target_provenance({'at': {'port': 'J10'}}, port_report)
@@ -97,7 +105,7 @@ check('FEM load provenance retains the connector reference and exact measured ca
       port_provenance == {'at': {'port': 'J10'}, 'port_ref': 'J10',
                           'port_point_cad_mm': [23.4, -10.25, 6.7],
                           'port_point_step_mm': [20.4, -8.25, 5.7],
-                          'coordinate_frame': 'case_step_mm'})
+                          'port_outward_axis_step': [1.0, 0.0, 0.0], 'coordinate_frame': 'case_step_mm'})
 check('resolved cable port automatically supplies the FE patch Z if no override is given',
       cs.load_patch_z({}, -2.0, 12.0, 0, port_z=6.7) == 6.7)
 check('an explicit load Z overrides the resolved port Z',
@@ -195,6 +203,23 @@ try:
 except ValueError:
     bad_source_frame_rejected = True
 check('source CAD provenance with an unexpected frame label is rejected', bad_source_frame_rejected)
+try:
+    cs.load_port_axis_step({'port': 'J10'}, {'connector_ports': [{
+        'ref': 'J10', 'axis_coordinate_frame': 'assembly_step_mm',
+        'actual_outward_axis_step': [1.0, 0.0, 0.0],
+    }]})
+    bad_axis_frame_rejected = False
+except ValueError:
+    bad_axis_frame_rejected = True
+check('outward normal with the wrong coordinate frame is rejected', bad_axis_frame_rejected)
+try:
+    cs.load_port_axis_step({'port': 'J10'}, {'connector_ports': [{
+        'ref': 'J10', 'actual_outward_axis_step': [2.0, 0.0, 0.0],
+    }]})
+    non_unit_axis_rejected = False
+except ValueError:
+    non_unit_axis_rejected = True
+check('non-unit connector outward normal is rejected', non_unit_axis_rejected)
 try:
     cs.load_port_source_cad({'port': 'J10'}, {'connector_ports': 'not-a-list'})
     malformed_ports_rejected = False

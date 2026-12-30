@@ -102,9 +102,11 @@ try:
         'files': ['back', 'front'],
         'connector_ports': [
             {'ref': 'J10', 'kind': 'cable_exit', 'actual_point_cad_mm': [23.4, -10.25, 6.7],
-             'actual_point_step_mm': [20.4, -8.25, 5.7]},
+             'actual_point_step_mm': [20.4, -8.25, 5.7],
+             'actual_outward_axis_step': [1.0, 0.0, 0.0]},
             {'ref': 'J11', 'kind': 'mating_face', 'actual_point_cad_mm': [57.1, -9.5, 3.2],
-             'actual_point_step_mm': [54.1, -7.5, 2.2]},
+             'actual_point_step_mm': [54.1, -7.5, 2.2],
+             'actual_outward_axis_step': [0.0, -1.0, 0.0]},
         ],
     }, open(os.path.join(port_preview_dir, 'report.json'), 'w'))
     k.sel = ['U1']
@@ -112,15 +114,15 @@ try:
     L.refresh_places()
     check('the places: selected part first and resolved physical connector ports are offered',
           L.place.itemText(0) == 'the selected part, U1'
-          and L.place.findText('cable exit J10 (resolved STEP port)') >= 0
-          and L.place.findText('mating face J11 (resolved STEP port)') >= 0,
+          and L.place.findText('cable exit J10 (outward +X) (resolved STEP port)') >= 0
+          and L.place.findText('mating face J11 (outward -Y) (resolved STEP port)') >= 0,
           [L.place.itemText(i) for i in range(L.place.count())])
     L.preset.setCurrentText('thumb on the back')
     L.place.setCurrentIndex(0)
     L.do_add()
     L.preset.setCurrentText('grip on a long side')
     L.do_add()
-    L.place.setCurrentIndex(L.place.findText('cable exit J10 (resolved STEP port)'))
+    L.place.setCurrentIndex(L.place.findText('cable exit J10 (outward +X) (resolved STEP port)'))
     L.do_add()
     L.do_save()
     loads = json.load(open(cfg_path))['loads']

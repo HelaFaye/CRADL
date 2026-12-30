@@ -174,6 +174,8 @@ try:
           and all(item.get('source_coordinate_frame') == 'assembly_step_mm'
                   and item.get('coordinate_frame') == 'case_step_mm'
                   and item.get('translation_from_frame') == 'assembly_step_mm'
+                  and item.get('axis_coordinate_frame') == 'case_step_axes'
+                  and item.get('actual_outward_axis_step') == [1.0, 0.0, 0.0]
                   and len(item.get('actual_point_step_mm', [])) == 3
                   for item in connector_ports.values())
           and report.get('case_step_translation_mm') is not None
