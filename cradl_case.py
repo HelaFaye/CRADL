@@ -739,9 +739,19 @@ def main():
             if other.get('ref') == ref:
                 continue
             other_models = set(other.get('models') or [])
-            other_model_resolved = any(
-                name in other_models for name, _ in parts
-            )
+            other_model_resolved = False
+            if other_models and other.get('courtyard'):
+                ox0_, oy0_, ox1_, oy1_ = other['courtyard']
+                other_near = (X(ox0_) - 3, X(ox1_) + 3, Y(oy1_) - 3, Y(oy0_) + 3)
+                for model_name, model_shape in parts:
+                    if model_name not in other_models:
+                        continue
+                    model_center = model_shape.BoundBox.Center
+                    if (users.get(model_name, 0) == 1 or
+                            (other_near[0] <= model_center.x <= other_near[1]
+                             and other_near[2] <= model_center.y <= other_near[3])):
+                        other_model_resolved = True
+                        break
             if not other_model_resolved and other.get('courtyard'):
                 # An unmodelled component has unknown height/shape. Reserve its courtyard
                 # rather than route through an area that is only empty because its STEP is absent.
