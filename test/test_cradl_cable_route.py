@@ -172,6 +172,75 @@ try:
           and port_frame_summary.get('points_checked') == 3
           and port_frame_summary.get('axes_checked') == 3,
           str((port_frame_check, port_frame_summary)))
+
+    # The verifier must validate its own builder input, not just trust the builder's return code.
+    frame_probe = os.path.join(T, 'port-frame-verifier-probe.py')
+    frame_probe_json = os.path.join(T, 'port-frame-verifier-probe.json')
+    with open(frame_probe, 'w', encoding='utf-8') as stream:
+        stream.write('''import copy, json, sys
+sys.path.insert(0, %r)
+import cradl_verify
+base = json.load(open(%r, encoding='utf-8'))
+results = {}
+results['valid'] = cradl_verify.validate_connector_port_frames(base)
+bad = copy.deepcopy(base)
+bad['connector_ports'][0]['actual_point_step_mm'][0] += 1.0
+results['point_mismatch'] = cradl_verify.validate_connector_port_frames(bad)
+bad = copy.deepcopy(base)
+bad['case_step_translation_mm'] = [1.0, 2.0]
+results['bad_translation'] = cradl_verify.validate_connector_port_frames(bad)
+bad = copy.deepcopy(base)
+bad['connector_ports'][0]['actual_outward_axis_step'] = [2.0, 0.0, 0.0]
+results['non_unit_axis'] = cradl_verify.validate_connector_port_frames(bad)
+bad = copy.deepcopy(base)
+bad['connector_ports'][0]['coordinate_frame'] = 'assembly_step_mm'
+results['wrong_point_frame'] = cradl_verify.validate_connector_port_frames(bad)
+bad = copy.deepcopy(base)
+bad['connector_ports'].append(copy.deepcopy(bad['connector_ports'][0]))
+results['duplicate_ref'] = cradl_verify.validate_connector_port_frames(bad)
+bad = copy.deepcopy(base)
+bad['connector_ports'][0].pop('actual_outward_axis_step', None)
+bad['connector_ports'][0].pop('axis_coordinate_frame', None)
+results['missing_axis'] = cradl_verify.validate_connector_port_frames(bad)
+bad = copy.deepcopy(base)
+bad['connector_ports'] = []
+bad['cable_routes'] = []
+bad['mating_envelopes'] = []
+results['no_ports'] = cradl_verify.validate_connector_port_frames(bad)
+bad = copy.deepcopy(base)
+bad.pop('connector_ports', None)
+results['legacy_report'] = cradl_verify.validate_connector_port_frames(bad)
+json.dump(results, open(%r, 'w', encoding='utf-8'), indent=2)
+''' % (ROOT, report_path, frame_probe_json))
+    frame_probe_run = subprocess.run(fc + [frame_probe], capture_output=True, text=True, timeout=300)
+    frame_probe_result = json.load(open(frame_probe_json, encoding='utf-8')) if os.path.isfile(frame_probe_json) else {}
+    check('independent port verifier passes complete builder frame data',
+          frame_probe_run.returncode == 0 and frame_probe_result.get('valid', {}).get('status') == 'pass',
+          (frame_probe_run.stdout + frame_probe_run.stderr)[-600:] + str(frame_probe_result.get('valid')))
+    check('independent port verifier blocks contradictory source/STEP coordinates',
+          frame_probe_result.get('point_mismatch', {}).get('status') == 'blocker',
+          str(frame_probe_result.get('point_mismatch')))
+    check('independent port verifier blocks malformed translation vectors',
+          frame_probe_result.get('bad_translation', {}).get('status') == 'blocker',
+          str(frame_probe_result.get('bad_translation')))
+    check('independent port verifier blocks non-unit outward normals',
+          frame_probe_result.get('non_unit_axis', {}).get('status') == 'blocker',
+          str(frame_probe_result.get('non_unit_axis')))
+    check('independent port verifier blocks mislabeled final STEP coordinates',
+          frame_probe_result.get('wrong_point_frame', {}).get('status') == 'blocker',
+          str(frame_probe_result.get('wrong_point_frame')))
+    check('independent port verifier blocks duplicate connector references',
+          frame_probe_result.get('duplicate_ref', {}).get('status') == 'blocker',
+          str(frame_probe_result.get('duplicate_ref')))
+    check('independent port verifier keeps missing legacy normals unverified, not green',
+          frame_probe_result.get('missing_axis', {}).get('status') == 'unverified',
+          str(frame_probe_result.get('missing_axis')))
+    check('independent port verifier passes builds with no connector ports',
+          frame_probe_result.get('no_ports', {}).get('status') == 'pass',
+          str(frame_probe_result.get('no_ports')))
+    check('independent port verifier leaves pre-port legacy reports unverified',
+          frame_probe_result.get('legacy_report', {}).get('status') == 'unverified',
+          str(frame_probe_result.get('legacy_report')))
     connector_ports = {item.get('ref'): item for item in report.get('connector_ports', [])}
     j10_route_for_port = next((item for item in report.get('cable_routes', []) if item.get('ref') == 'J10'), {})
     check('builder records the exact cable exit and mating face independently of plug-gauge status',
