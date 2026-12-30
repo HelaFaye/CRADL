@@ -333,7 +333,7 @@ def connector_exit_face(candidates, direction):
                     continue
                 u0, u1, v0, v1 = face.ParameterRange
                 normal = face.normalAt((u0 + u1) / 2.0, (v0 + v1) / 2.0)
-                alignment = abs(normal.dot(axis))
+                alignment = normal.dot(axis)
                 if alignment < 0.9:
                     continue
                 area = float(face.Area)

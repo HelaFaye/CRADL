@@ -162,7 +162,8 @@ try:
           len(routes) == 1 and route.get('ref') == 'J10'
           and route.get('status') == 'built' and route.get('wall') == 'right'
           and bool(route.get('actual_model'))
-          and route.get('actual_exit_cad_mm') is not None,
+          and route.get('actual_exit_cad_mm') is not None
+          and abs(route.get('actual_exit_cad_mm', [0, 0, 0])[0] - 23.15) < 0.1,
           str(route))
     check('cable envelope is collision-free against assembly and protected case features',
           route.get('assembly_collision_free') is True
