@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""cradl_verify.py -- inspect the built STEP case, not just the CAD process exit status.
+
+Run through FreeCAD's Python:
+
+    CRADL_OUT=OUTDIR CRADL_CONFIG=CRADL.json freecadcmd cradl_verify.py
+
+Writes OUTDIR/verify.json. Exit 1 for hard geometry failures; review and unverified gates are
+reported separately. A passing geometry check is not a claim that the case is mechanically or
+manufacturing-ready: FEM, calibrated fit, minimum local wall thickness, assembly interactions,
+thermal and RF behaviour still need their own evidence.
+"""
+import json
+import math
+import os
+import sys
+
+import Part
+
+VERSION = 1
+
+
+def finite(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def verify(out_dir, config=None):
+    out_dir = os.path.abspath(out_dir)
+    checks = []
+
+    def add(check_id, status, summary, evidence=None, next_step=None):
+        checks.append({
+            'id': check_id,
+            'status': status,
+            'summary': summary,
+            'evidence': list(evidence or []),
+            'next_step': next_step,
+        })
+
+    board_path = os.path.join(out_dir, 'board.json')
+    report_path = os.path.join(out_dir, 'report.json')
+    board = report = None
+    try:
+        with open(board_path, encoding='utf-8') as stream:
+            board = json.load(stream)
+        add('board_manifest', 'pass', 'The exact board manifest used by the build is available.')
+    except Exception as ex:
+        add('board_manifest', 'blocker', 'The build output is missing a readable board manifest.',
+            ['%s: %s' % (type(ex).__name__, ex)], 'Re-run cradl build and retain OUTDIR/board.json.')
+    try:
+        with open(report_path, encoding='utf-8') as stream:
+            report = json.load(stream)
+        add('build_report', 'pass', 'The case builder report is readable.')
+    except Exception as ex:
+        add('build_report', 'blocker', 'The case builder report is missing or unreadable.',
+            ['%s: %s' % (type(ex).__name__, ex)], 'Re-run cradl build and retain OUTDIR/report.json.')
+
+    if not isinstance(report, dict):
+        report = {}
+    if not isinstance(board, dict):
+        board = {}
+
+    names = report.get('files')
+    if not isinstance(names, list) or not names or not all(isinstance(n, str) and n for n in names):
+        add('piece_manifest', 'blocker', 'The builder report does not name any case STEP pieces.',
+            ['report.json files=%r' % names], 'Rebuild the case and inspect the builder report.')
+        names = []
+    else:
+        add('piece_manifest', 'pass', 'The report names %d case pieces.' % len(names), names)
+
+    part_results = {}
+    for name in names:
+        metrics = report.get(name)
+        if not isinstance(metrics, dict):
+            add('step_metrics:' + name, 'blocker', 'The builder report has no metrics for %s.' % name,
+                ['Missing report.json entry.'], 'Rebuild the case so each exported part has its own metrics.')
+            continue
+        path = os.path.join(out_dir, name + '.step')
+        if not os.path.isfile(path) or os.path.getsize(path) == 0:
+            add('step_file:' + name, 'blocker', 'The exported STEP file for %s is missing or empty.' % name,
+                [path], 'Re-run the case export and verify that every named part was written.')
+            continue
+        try:
+            shape = Part.read(path)
+            if shape.isNull():
+                raise ValueError('FreeCAD imported a null shape')
+            solids = list(shape.Solids)
+            if not solids:
+                raise ValueError('STEP contains no solid')
+            valid = bool(shape.isValid())
+            if not valid:
+                add('step_validity:' + name, 'blocker', '%s is an invalid OpenCASCADE shape.' % name,
+                    ['Imported solid count: %d.' % len(solids)], 'Repair the case geometry before using this STEP.')
+                continue
+            if metrics.get('valid') is False:
+                add('builder_validity:' + name, 'blocker', 'The builder itself reported %s as invalid.' % name,
+                    ['report.json valid=false despite the exported STEP importing.'],
+                    'Investigate the source geometry; a later import must not override the builder failure.')
+                continue
+
+            bb = shape.BoundBox
+            actual_size = [float(bb.XLength), float(bb.YLength), float(bb.ZLength)]
+            expected_size = metrics.get('size_mm')
+            if not isinstance(expected_size, list) or len(expected_size) != 3 or not all(finite(x) for x in expected_size):
+                add('step_dimensions:' + name, 'blocker', 'The builder dimensions for %s are missing or invalid.' % name,
+                    ['size_mm=%r' % expected_size], 'Rebuild the case with a valid per-piece report.')
+                continue
+            size_errors = [abs(actual_size[i] - float(expected_size[i])) for i in range(3)]
+            if any(v > 0.03 for v in size_errors):
+                add('step_dimensions:' + name, 'blocker', 'The imported STEP dimensions disagree with the builder report for %s.' % name,
+                    ['Reported mm: %s.' % expected_size, 'Imported mm: %s.' % [round(v, 4) for v in actual_size],
+                     'Absolute deltas mm: %s.' % [round(v, 4) for v in size_errors]],
+                    'Check STEP export/import transforms and regenerate the case.')
+                continue
+
+            actual_volume = float(shape.Volume) / 1000.0
+            expected_volume = metrics.get('volume_cm3')
+            if not finite(expected_volume) or abs(actual_volume - float(expected_volume)) > max(0.02, abs(float(expected_volume)) * 0.01):
+                add('step_volume:' + name, 'blocker', 'The imported STEP volume disagrees with the builder report for %s.' % name,
+                    ['Reported cm3: %r.' % expected_volume, 'Imported cm3: %.5f.' % actual_volume],
+                    'Check for lost or changed solids during STEP export/import.')
+                continue
+
+            part_results[name] = {
+                'path': path,
+                'valid': True,
+                'solid_count': len(solids),
+                'size_mm': [round(v, 4) for v in actual_size],
+                'volume_cm3': round(actual_volume, 5),
+            }
+            add('step_geometry:' + name, 'pass', '%s re-imports as valid solid geometry.' % name,
+                ['Solids: %d.' % len(solids),
+                 'Size mm: %s.' % [round(v, 3) for v in actual_size],
+                 'Volume cm3: %.4f.' % actual_volume])
+            if len(solids) > 1:
+                add('connected_solid:' + name, 'review', '%s contains multiple disconnected solids.' % name,
+                    ['Imported solid count: %d.' % len(solids)],
+                    'Confirm that multiple islands are intentional and printable as one case piece.')
+        except Exception as ex:
+            add('step_import:' + name, 'blocker', 'FreeCAD could not verify the STEP geometry for %s.' % name,
+                ['%s: %s' % (type(ex).__name__, ex), path],
+                'Repair or regenerate the failed piece before relying on the case.')
+
+    # A print-scaled STEP is required only when a measured scale is present in the case config.
+    scale = config.get('print_scale') if isinstance(config, dict) else None
+    if scale is None:
+        add('print_step', 'unverified', 'No print-scaled STEP validation was requested by the current config.',
+            ['No print_scale is configured.'], 'Measure the intended printer/resin process and export calibrated print parts.')
+    elif (not isinstance(scale, list) or len(scale) != 3 or
+          not all(finite(v) and v > 0 for v in scale)):
+        add('print_step', 'blocker', 'print_scale is not three positive finite axis scales.',
+            ['print_scale=%r' % scale], 'Re-measure the calibration coupon and correct print_scale.')
+    else:
+        missing_print = []
+        bad_print = []
+        for name in names:
+            path = os.path.join(out_dir, name + '_print.step')
+            if not os.path.isfile(path) or os.path.getsize(path) == 0:
+                missing_print.append(path)
+                continue
+            try:
+                shape = Part.read(path)
+                if shape.isNull() or not shape.Solids or not shape.isValid():
+                    bad_print.append('%s: invalid or no solid' % path)
+            except Exception as ex:
+                bad_print.append('%s: %s: %s' % (path, type(ex).__name__, ex))
+        if missing_print or bad_print:
+            add('print_step', 'blocker', 'One or more calibrated print STEP files are missing or invalid.',
+                ['Missing: %s.' % missing_print, 'Invalid: %s.' % bad_print],
+                'Regenerate and re-import every calibrated print STEP file.')
+        else:
+            add('print_step', 'pass', 'Every configured print-scaled STEP file imports as valid solid geometry.',
+                ['Scale: %s.' % scale, 'Parts: %d.' % len(names)])
+
+    # Compare requested connector openings with openings the builder actually located and cut.
+    expected_openings = board.get('openings', [])
+    spans = report.get('opening_spans', [])
+    if isinstance(expected_openings, list) and isinstance(spans, list):
+        expected_refs = sorted({o.get('ref') for o in expected_openings if isinstance(o, dict) and o.get('ref')})
+        cut_refs = {s.get('ref') for s in spans if isinstance(s, dict)}
+        missing = [ref for ref in expected_refs if ref not in cut_refs]
+        if missing:
+            add('connector_openings', 'blocker', 'One or more requested connector openings were not represented in the built geometry.',
+                ['Missing opening spans for: %s.' % ', '.join(missing)],
+                'Check each connector model, selected part, wall and opening definition.')
+        else:
+            add('connector_openings', 'pass', 'Every requested connector opening has at least one recorded cut span.',
+                ['Requested refs: %s.' % (', '.join(expected_refs) if expected_refs else 'none'),
+                 'Recorded spans: %d.' % len(spans)])
+    else:
+        add('connector_openings', 'unverified', 'Opening intent could not be compared with built spans.',
+            ['board.json openings or report.json opening_spans is missing or malformed.'])
+
+    peg_clashes = report.get('peg_clashes', [])
+    if peg_clashes:
+        add('peg_clearance', 'blocker', 'One or more locating pegs intersect a component model.',
+            ['%s: %s mm3 at hole %s.' % (p.get('part'), p.get('mm3'), p.get('hole')) for p in peg_clashes],
+            'Move the affected mounting feature or component, then rebuild and verify.')
+    else:
+        add('peg_clearance', 'pass', 'No peg/component interferences were reported by the builder.')
+
+    access = report.get('access', [])
+    blocked_access = [a for a in access if isinstance(a, dict) and a.get('blocked_by')]
+    if blocked_access:
+        add('service_access', 'review', 'Some requested access holes are intentionally blocked by other hardware.',
+            ['%s blocked by %s.' % (a.get('name'), ', '.join(a.get('blocked_by', []))) for a in blocked_access],
+            'Confirm that the named jumpers or service points do not need external access in the finished assembly.')
+    else:
+        add('service_access', 'pass', 'No requested service-access hole is reported as blocked.')
+
+    boxed = report.get('boxed_solids', 0)
+    if finite(boxed) and boxed > 0 or report.get('recess') == 'box':
+        add('recess_accuracy', 'review', 'At least part of the component relief uses bounding boxes rather than exact component shape.',
+            ['Builder recess mode: %r.' % report.get('recess'), 'Box-fallback component solids: %r.' % boxed],
+            'Inspect the affected reliefs and use shaped recesses where the component geometry supports them.')
+    else:
+        add('recess_accuracy', 'pass', 'The builder reports shaped component reliefs without box fallbacks.')
+
+    buttons = report.get('buttons', [])
+    failed_buttons = [b for b in buttons if isinstance(b, dict) and
+                      finite(b.get('strain_at_hinge')) and finite(b.get('strain_allowed')) and
+                      b['strain_at_hinge'] > b['strain_allowed'] + 1e-4]
+    if failed_buttons:
+        add('button_flexures', 'blocker', 'One or more button flexures exceed their configured allowable hinge strain.',
+            ['Hinge strain %.4f exceeds %.4f.' % (b['strain_at_hinge'], b['strain_allowed'])
+             for b in failed_buttons],
+            'Re-size the flap from the selected resin and travel, or choose a different button mechanism.')
+    else:
+        add('button_flexures', 'pass', 'No button flap exceeds its recorded allowable hinge strain.')
+
+    snap = report.get('snaps')
+    if report.get('fasten') == 'snap':
+        if not isinstance(snap, dict):
+            add('snap_flexures', 'blocker', 'Snap fastening was selected but no snap verification data was emitted.',
+                ['report.json snaps=%r.' % snap], 'Rebuild with a supported snap/lip configuration.')
+        elif finite(snap.get('strain_at_root')) and finite(snap.get('strain_allowed')) and snap['strain_at_root'] > snap['strain_allowed'] + 1e-4:
+            add('snap_flexures', 'blocker', 'The snap tongue root strain exceeds its configured allowable strain.',
+                ['Root strain %.4f; allowable %.4f.' % (snap['strain_at_root'], snap['strain_allowed'])],
+                'Re-size the snap geometry for the selected resin and opening deflection.')
+        else:
+            add('snap_flexures', 'pass', 'Snap tongue strain is within its recorded allowable value.',
+                ['Root strain: %r; allowable: %r.' % (snap.get('strain_at_root'), snap.get('strain_allowed'))])
+    else:
+        add('snap_flexures', 'pass', 'Snap flexures are not used by this fastening configuration.')
+
+    # These require independent measurements/solvers and are intentionally not inferred from STEP validity.
+    add('wall_thickness', 'unverified', 'Minimum local wall thickness has not been measured on the exported case.',
+        ['The builder report records overall piece dimensions, not a minimum-thickness map.'],
+        'Add a local thickness/clearance analysis before declaring thin walls printable.')
+    add('assembly_interference', 'unverified', 'Piece-to-piece mating and insertion/removal paths have not been proven by this check.',
+        ['Designed lips, snaps and pegs require assembly-aware contact checks; simple pairwise intersection is insufficient.'],
+        'Verify the assembled stack, snap engagement and straight removal path for every piece.')
+    add('fem_strength', 'unverified', 'No finite-element strength result is validated by this geometry check.',
+        ['STEP validity does not prove stress, deflection, contact or fatigue margins.'],
+        'Run cradl strength with application-specific load cases and review every wall, rib and flexure verdict.')
+    add('process_calibration', 'unverified', 'Printer/resin shrinkage and fit are not established by this geometry check.',
+        ['A print_scale alone is not proof that the intended process calibration is current.'],
+        'Measure the calibration coupon using the intended printer, resin, orientation and cure process.')
+    add('thermal_rf', 'unverified', 'Thermal and RF behaviour are outside this STEP geometry check.',
+        ['Material HDT and antenna detuning require separate component/material evidence.'],
+        'Review hot-component keep-outs and measure RF behaviour where the case surrounds an antenna.')
+
+    counts = {key: sum(c['status'] == status for c in checks)
+              for key, status in (('blockers', 'blocker'), ('review', 'review'),
+                                  ('unverified', 'unverified'), ('passed', 'pass'))}
+    status = 'blocked' if counts['blockers'] else 'review' if counts['review'] else 'verified'
+    return {
+        'verification_version': VERSION,
+        'status': status,
+        'geometry_integrity_passed': counts['blockers'] == 0,
+        'ready_to_print': False,
+        'counts': counts,
+        'parts': part_results,
+        'checks': checks,
+    }
+
+
+def main():
+    out_dir = os.path.abspath(os.environ.get('CRADL_OUT', ''))
+    if not out_dir or out_dir == os.path.abspath('.'):
+        print('cradl_verify.py: CRADL_OUT must name the existing build output directory', file=sys.stderr)
+        return 2
+    config = None
+    config_path = os.environ.get('CRADL_CONFIG')
+    if config_path and os.path.isfile(config_path):
+        try:
+            with open(config_path, encoding='utf-8') as stream:
+                config = json.load(stream)
+        except Exception as ex:
+            print('cradl_verify.py: config unreadable: %s: %s' % (type(ex).__name__, ex), file=sys.stderr)
+            return 2
+    try:
+        result = verify(out_dir, config)
+    except Exception as ex:
+        result = {
+            'verification_version': VERSION,
+            'status': 'blocked',
+            'geometry_integrity_passed': False,
+            'ready_to_print': False,
+            'counts': {'blockers': 1, 'review': 0, 'unverified': 0, 'passed': 0},
+            'parts': {},
+            'checks': [{'id': 'verifier_internal', 'status': 'blocker',
+                        'summary': 'The geometry verifier could not complete.',
+                        'evidence': ['%s: %s' % (type(ex).__name__, ex)],
+                        'next_step': 'Inspect the verifier exception and rerun after correcting the build output.'}],
+        }
+    path = os.path.join(out_dir, 'verify.json')
+    with open(path, 'w', encoding='utf-8') as stream:
+        json.dump(result, stream, indent=2)
+        stream.write('\n')
+    print('CRADL geometry verification: %s (%d blockers, %d review items, %d unverified gates)' %
+          (result['status'].upper(), result['counts']['blockers'],
+           result['counts']['review'], result['counts']['unverified']), flush=True)
+    print('wrote %s' % path, flush=True)
+    return 1 if result['counts']['blockers'] else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
