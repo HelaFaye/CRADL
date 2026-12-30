@@ -43,7 +43,7 @@ up, build it, see it, check its strength, make the calibration print, export wha
                                           ├─ synthesize  (evidence-backed first-pass case config)
                                           ├─ kicad-cli  (board STEP export, renders)
                                           ├─ freecadcmd (case build, STEP verification, calibration print)
-                                          └─ FEM loop    (configured loads → wall/rib sizing → bounded rebuild)
+                                          └─ FEM loop    (wall/rib sizing → bounded rebuild → mesh convergence)
                                           └─ FEM Python (gmsh, scikit-fem, pyamg: strength)
 
 - **Heavy work stays out of KiCad.** A case build takes minutes and gigabytes; the plugin starts
@@ -53,7 +53,8 @@ up, build it, see it, check its strength, make the calibration print, export wha
   (S-expressions: outline, holes, footprints with fields, positions, sides, 3D models, courtyards,
   rule areas). That works headless, in CI, and in KiCad 11.
 - **One command line** first, which the plugin then drives: `cradl assess`, automatic `cradl build`
-  (synthesis, optional configured-load FEM sizing, bounded rebuilds and verification), `cradl verify`,
+  (synthesis, configured-load sizing, bounded rebuilds, final-geometry mesh convergence and verification),
+  `cradl verify`,
   `cradl strength`, `cradl calibrate make|measure`, `cradl render`,
   `cradl export` (scaled print files). The shell workflow and the plugin are then the same thing.
 
