@@ -139,7 +139,11 @@ out-of-memory killer may stop it.
    Suggestions and Selected part tabs and its plan button, through `kicad-plugin/cradl_bridge.py`;
    tested offscreen with a stand-in for KiCad); the Case, Loads, Strength and Print tabs and
    Settings the same day, so nothing needs writing by hand (`cradl_schema.py`, `cradl_verdict.py`,
-   `kicad-plugin/cradl_tabs.py`).
+   `kicad-plugin/cradl_tabs.py`). Checked against a live KiCad 10.0.9 the same day (a scratch copy
+   of gbagate's carrier): a field added, changed and removed (hidden, on F.Fab like KiCad's own),
+   a rule area added and removed (every restriction allowed: a marker only), the plan drawn (17
+   shapes, 63 items on User.4) and erased, the selection set and read, the board's other fields
+   untouched. Not yet checked: that each change undoes with Ctrl+Z as one step.
 4. **Results in KiCad**: the case footprint in the 3D viewer, strength peaks as markers, the
    calibration workflow.
 5. **Packaging**: a KiCad Plugin and Content Manager package (GPL-3.0); CI for the command line,
