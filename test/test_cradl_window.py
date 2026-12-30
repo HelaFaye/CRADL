@@ -73,9 +73,13 @@ try:
     w.poll_selection()
     check('select J3: its opening shown as set, bottom wall', w.r_open.isChecked() and w.wall_box.currentText() == 'bottom'
           and not w.shaped.isChecked() and w.part_apply.isEnabled())
+    check('selected-part role defaults to automatic inference', w.role_box.currentData() == '')
+    w.role_box.setCurrentIndex(w.role_box.findData('connector'))
     w.shaped.setChecked(True)
     w.part_apply.click()
-    check('shaped: the field rewritten, its size kept', k.calls == [('set_field', 'J3', 'CRADL_OPENING', 'bottom shape+0.5 6x3')], str(k.calls))
+    check('role override and shaped opening are both written as footprint fields',
+          k.calls == [('set_field', 'J3', 'CRADL_ROLE', 'connector'),
+                      ('set_field', 'J3', 'CRADL_OPENING', 'bottom shape+0.5 6x3')], str(k.calls))
     k.calls.clear()
     w.r_window.setChecked(True)
     w.fit.setCurrentIndex(1)
