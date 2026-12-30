@@ -121,7 +121,7 @@ try:
     w.cable_exit_box.setCurrentText('right')
     w.cable_diameter_box.setValue(3.2)
     w.cable_bend_box.setValue(12.0)
-    w.cable_clearance_box.setValue(0.2)
+    w.cable_clearance_box.setValue(0.0)
     w.part_apply.click()
     check('external connector access writes explicit cable intent, custom envelope and exit direction',
           k.calls == [
@@ -130,7 +130,7 @@ try:
               ('set_field', 'J1', 'CRADL_CABLE_EXIT', 'right'),
               ('set_field', 'J1', 'CRADL_CABLE_DIAMETER', '3.2'),
               ('set_field', 'J1', 'CRADL_CABLE_BEND_RADIUS', '12.0'),
-              ('set_field', 'J1', 'CRADL_CABLE_CLEARANCE', '0.2'),
+              ('set_field', 'J1', 'CRADL_CABLE_CLEARANCE', '0.0'),
           ], str(k.calls))
     check('connector access controls remain distinct from jumper/service access',
           ('set_field', 'J1', 'CRADL_ACCESS', 'open') not in k.calls)
