@@ -28,6 +28,7 @@ import re
 import cradl_rules
 import cradl_suggest
 import cradl_schema
+import cradl_access
 
 
 def _merge(dst, src):
@@ -165,6 +166,8 @@ def synthesize(board, config, auto_features=True):
         evidence = list(suggestion.get('evidence', []))
         accept = False
         reason = ''
+        decision_status = 'review'
+        action = None
 
         if kind == 'opening':
             accept = _confidence(class_conf) >= _confidence('medium') and bool(model_refs) and _confidence(geom_conf) >= _confidence('medium')
@@ -208,7 +211,72 @@ def synthesize(board, config, auto_features=True):
                 })
                 evidence.append('Pocket boundary comes from a footprint keep-out or a named board antenna rule area, never the footprint courtyard.')
                 action = {'pocket': source_board['pockets'][-1]}
-        elif kind == 'window':
+
+        elif kind == 'cable_route':
+            request = suggestion.get('change', {}).get('cable_route', {})
+            fields = fp.get('fields', {})
+            direction = str(request.get('exit_direction') or '').strip().lower()
+            profile_id = str(request.get('profile_id') or '').strip()
+            if not model_refs:
+                reason = 'No connector STEP model is recorded; the cable-exit face cannot be grounded in physical geometry.'
+            elif direction not in cradl_access.DIRECTIONS:
+                reason = 'Set CRADL_CABLE_EXIT to the physical cable-exit side (left, right, top or bottom) before routing.'
+            else:
+                clearance_value = (request.get('radial_clearance_mm') or
+                                   cfg.get('cable_clearance_mm') or
+                                   cradl_rules.DESIGN_DEFAULTS['cable_access.v1']['radial_clearance_mm'])
+                try:
+                    profile = cradl_rules.resolve_cable_profile(
+                        profile_id, clearance_value,
+                        cable_diameter_mm=request.get('custom_diameter_mm'),
+                        minimum_bend_radius_mm=request.get('custom_bend_radius_mm'))
+                    start = cradl_access.cable_exit_point(fp['courtyard'], direction)
+                    obstacles = []
+                    for other in source_board.get('footprints', []):
+                        if other.get('ref') == ref or other.get('side', 'front') != fp.get('side', 'front'):
+                            continue
+                        if other.get('courtyard'):
+                            obstacles.append({'ref': other.get('ref'), 'box': other['courtyard']})
+                        obstacles.extend(other.get('keepouts', []))
+                    for area in source_board.get('rule_areas', []):
+                        if area.get('side') in (fp.get('side', 'front'), 'both'):
+                            obstacles.append(area)
+                    route = cradl_access.plan_cable_route(
+                        source_board['board']['outline'], start, direction, obstacles,
+                        profile['cable_diameter_mm'], profile['radial_clearance_mm'],
+                        profile['minimum_bend_radius_mm'])
+                    if route.get('status') != 'candidate':
+                        reason = route.get('reason', 'No feasible cable route was found.')
+                    else:
+                        route.update({
+                            'ref': ref,
+                            'side': fp.get('side', 'front'),
+                            'profile': profile,
+                            'profile_id': profile['profile_id'],
+                            'source_exit_direction': direction,
+                            'geometry_confidence': 'low',
+                            'geometry_basis': 'KiCad footprint courtyard and keep-out bounding boxes; STEP cable-exit and swept-solid verification pending',
+                        })
+                        source_board.setdefault('cable_routes', []).append(route)
+                        accept = True
+                        decision_status = 'planned_review'
+                        reason = (
+                            'A 2D cable centerline candidate was planned. It is not yet cut into either '
+                            'conformal skin; resolve the connector STEP exit, sweep the cable solid through '
+                            'the assembly, and verify contact/structure before applying the slot.'
+                        )
+                        evidence.extend([
+                            'Cable profile: %s (%s mm OD).' % (profile['profile_id'], profile['cable_diameter_mm']),
+                            'Cable passage envelope: %.3f x %.3f mm.' % (route['slot_width_mm'], route['slot_height_mm']),
+                            'Minimum bend radius: %s mm.' % profile['minimum_bend_radius_mm'],
+                            'Planner route: %s, %s mm, to the %s case edge.'
+                            % (route['route_kind'], route['route_length_mm'], route['wall']),
+                            'Route obstructions use courtyard/keep-out bounding boxes; exact STEP sweep is mandatory.',
+                        ])
+                        action = {'cable_route': route}
+                except (KeyError, TypeError, ValueError) as exc:
+                    reason = 'Cable route inputs are incomplete or invalid: %s' % exc
+\n        elif kind == 'window':
             reason = 'The candidate is only a footprint courtyard; CRADL will not turn it into a screen opening without an explicit active/viewing-area outline.'
             accept = False
         else:
@@ -220,7 +288,7 @@ def synthesize(board, config, auto_features=True):
             'rule': suggestion.get('rule'),
             'kind': kind,
             'ref': ref,
-            'status': 'applied' if accept else 'review',
+            'status': decision_status if accept else 'review',
             'review_required': bool(suggestion.get('review_required', True) or
                                     (kind == 'fastening' and accept)),
             'classification_confidence': class_conf,
