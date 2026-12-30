@@ -26,7 +26,7 @@ for comparison). `cradl.sh` does the build's steps from a shell.
 
 Needs KiCad (10; its Python and kicad-cli), FreeCAD (its freecadcmd; OpenCASCADE), and for
 `cradl_strength.py` a Python with gmsh, scikit-fem, meshio, scipy, numpy and pyamg. Tests:
-`python3 test/test_cradl_strength.py`, `python3 test/test_cradl_calibrate.py`, `python3 test/test_cradl_kicad.py`, `python3 test/test_cradl_render.py`, `python3 test/test_cradl_plugin.py`, `python3 test/test_cradl_suggest.py`, `python3 test/test_cradl_window.py`, `python3 test/test_cradl_tabs.py`, `python3 test/test_cradl_package.py`, `python3 test/test_cradl_case_access.py` (a real build: kicad-cli and FreeCAD), `python3 test/test_cradl_verdict.py`; against a real KiCad, unattended (Xvfb, the plugin's Python): `python3 test/test_cradl_live.py BOARD.kicad_pcb [CRADL.json]` (its mesh checks skip without gmsh and scikit-fem);
+`python3 test/test_cradl_strength.py`, `python3 test/test_cradl_calibrate.py`, `python3 test/test_cradl_kicad.py`, `python3 test/test_cradl_render.py`, `python3 test/test_cradl_plugin.py`, `python3 test/test_cradl_suggest.py`, `python3 test/test_cradl_window.py`, `python3 test/test_cradl_tabs.py`, `python3 test/test_cradl_assess.py`, `python3 test/test_cradl_package.py`, `python3 test/test_cradl_case_access.py` (a real build: kicad-cli and FreeCAD), `python3 test/test_cradl_verdict.py`; against a real KiCad, unattended (Xvfb, the plugin's Python): `python3 test/test_cradl_live.py BOARD.kicad_pcb [CRADL.json]` (its mesh checks skip without gmsh and scikit-fem);
 mutation checks: `FEM_PYTHON=<a Python with gmsh> python3 tools/mutants.py test/mutants/cradl_strength.json`.
 
 First made for the touch carrier of [gbagate](https://github.com/HelaFaye/gbagate)
@@ -171,6 +171,20 @@ are hidden.
 `screw` ([3.4, 6.2, 2.2]: clearance, counterbore diameter and depth), `insert`
 ([4.0, 4.6]: hole, depth), `tolerance` (by reference, as above), `recess`
 (`shape` or `box`). Any left out take these defaults.
+
+### Assess before building
+
+Run `cradl assess BOARD.kicad_pcb [CRADL.json]` for a read-only design review before generating
+the case. It reports hard blockers (invalid dimensions, unknown roles, missing required fastening
+holes or unusable material data), review items (unmodeled components and heuristic feature
+suggestions), and unverified gates (component model resolution, FEM results, process calibration
+and final STEP geometry). Each item includes evidence and a next step. Use `--json` for automation
+or `--strict` to return a non-zero status unless the design is cleared for printing.
+
+The report deliberately does not claim that a successful CAD export makes a case printable.
+Model paths still need resolving through KiCad, the built STEP parts need geometric checks, the
+load cases need FEM results, and dimensional fit needs measurements from the intended print
+process. The assessment is a conservative input gate, not a replacement for those checks.
 
 ### Running it
 
