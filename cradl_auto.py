@@ -232,6 +232,17 @@ def synthesize(board, config, auto_features=True):
 
     
 
+
+# Do not mutate user files; the derived board manifest/config are written under OUTDIR.
+    return {
+        'board': source_board,
+        'config': cfg,
+        'decisions': decisions,
+        'suggestions': suggestions.get('suggestions', []),
+        'covered': suggestions.get('covered', []),
+    }
+
+
 def strength_mesh_metrics(report):
     """Extract per-load stress/deflection values from cradl_strength.py's JSON result."""
     tables = report.get('resins')
@@ -301,13 +312,4 @@ def compare_mesh_metrics(previous, current, tolerance_percent=10.0):
         'tolerance_percent': float(tolerance_percent),
         'reason': None if worst <= tolerance_percent else 'stress/deflection changed more than the mesh tolerance',
         'by_load': by_load,
-    }
-
-# Do not mutate user files; the derived board manifest/config are written under OUTDIR.
-    return {
-        'board': source_board,
-        'config': cfg,
-        'decisions': decisions,
-        'suggestions': suggestions.get('suggestions', []),
-        'covered': suggestions.get('covered', []),
     }
