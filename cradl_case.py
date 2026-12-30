@@ -1018,6 +1018,7 @@ def main():
                 face_center, _, face_model = connector_exit_face(named_cands, wall)
                 connector_ports_report.append({
                     'ref': o['ref'], 'kind': 'mating_face', 'wall': wall,
+                    'source_coordinate_frame': 'assembly_step_mm',
                     'actual_point_cad_mm': [round(face_center.x, 4), round(face_center.y, 4), round(face_center.z, 4)],
                     'actual_model': face_model,
                     'source': 'resolved directional connector STEP mating face; plug insertion envelope not supplied',
