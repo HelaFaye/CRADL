@@ -736,10 +736,13 @@ def main():
                 body_bb.XMax - dx, dy - body_bb.YMin,
             ])
         for other in spec.get('footprints', []):
-            if other.get('ref') == ref or other.get('side', 'front') != fp_.get('side', 'front'):
+            if other.get('ref') == ref:
                 continue
             for keepout in other.get('keepouts', []):
                 obstacle_boxes.append(keepout.get('box', keepout))
+        for area in spec.get('rule_areas', []):
+            if area.get('side') in (fp_.get('side', 'front'), 'both'):
+                obstacle_boxes.append(area.get('box', area))
         try:
             physical_route = cradl_access.plan_cable_route(
                 spec['board']['outline'], start_board, direction, obstacle_boxes,
