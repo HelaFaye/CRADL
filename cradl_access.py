@@ -113,16 +113,25 @@ def _direct_route(outline, start, direction, obstacles):
 
 def _grid_route(outline, start, initial_direction, obstacles, grid_mm, bend_radius):
     x0, y0, x1, y1 = outline
-    nx = max(1, int(math.ceil((x1 - x0) / grid_mm)))
-    ny = max(1, int(math.ceil((y1 - y0) / grid_mm)))
-    sx, sy = (x1 - x0) / nx, (y1 - y0) / ny
-    if sx <= 0 or sy <= 0:
-        return None
-    ix = min(nx, max(0, int(round((start[0] - x0) / sx))))
-    iy = min(ny, max(0, int(round((start[1] - y0) / sy))))
+
+    def axis_nodes(lo, hi, origin, spacing):
+        values = [float(origin), float(lo), float(hi)]
+        steps = int(math.ceil(max(origin - lo, hi - origin) / spacing))
+        for k in range(1, steps + 1):
+            below, above = origin - k * spacing, origin + k * spacing
+            if lo < below < hi:
+                values.append(below)
+            if lo < above < hi:
+                values.append(above)
+        return sorted(set(round(v, 6) for v in values))
+
+    xs = axis_nodes(x0, x1, start[0], grid_mm)
+    ys = axis_nodes(y0, y1, start[1], grid_mm)
+    nx, ny = len(xs) - 1, len(ys) - 1
+    ix, iy = xs.index(round(start[0], 6)), ys.index(round(start[1], 6))
 
     def point(i, j):
-        return [x0 + i * sx, y0 + j * sy]
+        return [xs[i], ys[j]]
 
     def on_wall(i, j):
         return i == 0 or i == nx or j == 0 or j == ny
@@ -131,10 +140,10 @@ def _grid_route(outline, start, initial_direction, obstacles, grid_mm, bend_radi
     if any(_inside(start_point, r) for r in obstacles):
         return None
 
-    # A path may turn only after a full 2R straight run, leaving R tangent length on
-    # either side of a rounded 90-degree bend.
-    min_run = max(1, int(math.ceil((2.0 * bend_radius) / min(sx, sy))))
-    initial_state = (ix, iy, initial_direction, 0)
+    # A turn needs a full 2R straight run between consecutive bends, leaving at least
+    # R tangent length on both sides of a rounded 90-degree transition.
+    min_run = 2.0 * bend_radius
+    initial_state = (ix, iy, initial_direction, 0.0)
     queue = [(0.0, 0.0, initial_state)]
     best = {initial_state: 0.0}
     parent = {}
@@ -143,17 +152,17 @@ def _grid_route(outline, start, initial_direction, obstacles, grid_mm, bend_radi
         _, cost, state = heapq.heappop(queue)
         if cost > best.get(state, float('inf')) + 1e-9:
             continue
-        i, j, direction, run = state
+        i, j, direction, run_mm = state
         here = point(i, j)
-        if on_wall(i, j) and (i, j) != (ix, iy) and run * min(sx, sy) >= bend_radius:
+        if on_wall(i, j) and (i, j) != (ix, iy) and run_mm >= bend_radius:
             goal = state
             break
         for next_direction, (di, dj) in DIRECTIONS.items():
             if next_direction == _OPPOSITE[direction]:
                 continue
-            if next_direction != direction and run < min_run:
+            if next_direction != direction and run_mm + 1e-9 < min_run:
                 continue
-            if run == 0 and next_direction != initial_direction:
+            if run_mm == 0 and next_direction != initial_direction:
                 continue
             ni, nj = i + di, j + dj
             if ni < 0 or ni > nx or nj < 0 or nj > ny:
@@ -162,9 +171,9 @@ def _grid_route(outline, start, initial_direction, obstacles, grid_mm, bend_radi
             if not _clear_segment(here, there, obstacles):
                 continue
             step_length = math.dist(here, there)
-            next_run = min(min_run, run + 1) if next_direction == direction else 1
+            next_run = round(run_mm + step_length, 4) if next_direction == direction else round(step_length, 4)
             next_state = (ni, nj, next_direction, next_run)
-            turn_cost = 0.2 * min(sx, sy) if next_direction != direction else 0.0
+            turn_cost = 0.2 * min(grid_mm, step_length) if next_direction != direction else 0.0
             next_cost = cost + step_length + turn_cost
             if next_cost + 1e-9 >= best.get(next_state, float('inf')):
                 continue
@@ -180,7 +189,6 @@ def _grid_route(outline, start, initial_direction, obstacles, grid_mm, bend_radi
         states.append(parent[states[-1]])
     states.reverse()
     return _simplify([start] + [point(s[0], s[1]) for s in states[1:]])
-
 
 def plan_cable_route(outline, start, direction, obstacles, cable_diameter_mm,
                      radial_clearance_mm, minimum_bend_radius_mm, grid_mm=1.0):
