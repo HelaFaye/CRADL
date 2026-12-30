@@ -212,7 +212,8 @@ high-confidence classification remains separate from confidence in resulting geo
 - [x] Add finer route-local wall-thickness sampling within the imported cable-gauge corridor, reported per connector and case piece, without inventing a minimum-thickness pass/fail threshold; distinguish pieces with no surface in the corridor.
 - [x] Separate all-surface tunnel-edge ligament samples from a normal-aligned thickness sample on the selected cable-exit wall.
 - [ ] Validate thickness sampling against thin-wall coupons, finer local meshes and analytic curved-wall fixtures; define resin/process-specific limits before turning any measurement into a pass/fail gate.
-- [ ] Compare the selected-wall-normal sample with the tunnel-edge ligament sample near J10, then investigate any genuinely thin remaining ligament with FEM/contact/strain-relief loads before changing wall geometry.
+- [x] Compare the selected-wall-normal sample with the tunnel-edge sample near J10: the synthetic regression records a 0.301 mm tunnel-edge sample and a separate 1.600 mm normal-aligned sidewall sample matching its configured 1.6 mm wall. Keep both results; do not treat the tunnel-edge value as the wall thickness or discard it as harmless.
+- [ ] Investigate the sub-mm tunnel-edge transition with local FEM, cable insertion/strain-relief load cases and mesh convergence; determine whether a fillet, local reinforcement or different egress geometry is needed before changing the design.
 - [ ] Extend the geometry verifier with assembly/contact-path analysis around cable passages.
 - [x] Add evidence-gated first-pass synthesis: model-backed connectors/buttons, keep-out-backed
   antenna pockets, no courtyard-derived display openings, and an explicit snap/lip starting profile.

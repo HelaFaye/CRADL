@@ -223,15 +223,22 @@ try:
           str(route_wall_screen))
     exit_wall_screen = verify.get('cable_exit_wall_thickness', {}).get('J10', {})
     exit_wall_front = exit_wall_screen.get('pieces', {}).get('front', {})
-    check('selected right exit wall gets a separate normal-aligned thickness sample',
+    route_surface_min = route_wall_pieces.get('front', {}).get('minimum_sampled_mm')
+    exit_wall_min = exit_wall_front.get('minimum_sampled_mm')
+    check('selected right exit wall recovers the configured 1.6 mm sidewall separately from the sub-mm tunnel-edge sample',
           exit_wall_screen.get('status') == 'sampled'
           and exit_wall_screen.get('wall') == 'right'
           and exit_wall_front.get('status') == 'sampled'
           and exit_wall_front.get('normal_axis') == [1.0, 0.0, 0.0]
           and exit_wall_front.get('resolved_samples', 0) > 0
-          and exit_wall_front.get('minimum_sampled_mm', 0) > 0
-          and exit_wall_front.get('guaranteed_global_minimum') is False,
-          str(exit_wall_screen))
+          and exit_wall_front.get('guaranteed_global_minimum') is False
+          and isinstance(exit_wall_min, (int, float))
+          and abs(exit_wall_min - 1.6) < 0.15
+          and isinstance(route_surface_min, (int, float))
+          and route_surface_min < 0.5
+          and route_surface_min < exit_wall_min,
+          str({'tunnel_edge_sample_mm': route_surface_min, 'sidewall_sample_mm': exit_wall_min,
+               'report': exit_wall_screen}))
 
     probe = os.path.join(T, 'probe_cable.py')
     with open(probe, 'w', encoding='utf-8') as stream:
