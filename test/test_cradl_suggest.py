@@ -103,11 +103,44 @@ check('switch flap: paired-switch evidence and explicit actuator/force review',
       and by['button:SW1'].get('confidence') == 'medium'
       and any('nearest same-side switch SW2' in e for e in by['button:SW1']['evidence'])
       and 'actuator direction' in by['button:SW1']['review_reason'])
-check('radio pocket: own keep-out yields high confidence but RF remains a review item',
+check('radio pocket: own keep-out yields high geometry confidence but RF remains a review item',
       by['pocket:U1'].get('rule') == 'radio.antenna_pocket.v1'
-      and by['pocket:U1'].get('confidence') == 'high'
+      and by['pocket:U1'].get('confidence') == 'medium'
+      and by['pocket:U1'].get('geometry_confidence') == 'high'
       and any('own keep-out' in e for e in by['pocket:U1']['evidence'])
       and by['pocket:U1']['review_required'])
+check('connector classification confidence does not imply high geometric confidence',
+      by['opening:J1'].get('classification_confidence') == 'medium'
+      and by['opening:J1'].get('geometry_confidence') == 'low')
+check('display geometry confidence remains low even when its role is known',
+      ds1.get('geometry_confidence') == 'low')
+ 
+# A generic footprint explicitly tagged as a connector must be classified without reference/name clues.
+generic_connector = (BOARD
+    .replace('Connector_USB:USB_C_Receptacle_GCT_USB4105', 'Generic:Part', 1)
+    .replace('(property "Reference" "J1")', '(property "Reference" "U9")', 1)
+    .replace('(property "Value" "USB_C")', '(property "Value" "generic")\\n    (property "CRADL_ROLE" "connector")', 1))
+generic_board = ck.read_board_text(generic_connector)
+generic = {s['id']: s for s in cs.suggest(generic_board, {})['suggestions']}
+gcon = generic.get('opening:U9', {})
+check('CRADL_ROLE=connector overrides generic reference/library names',
+      gcon.get('classification_source') == 'CRADL_ROLE'
+      and gcon.get('classification_confidence') == 'high'
+      and gcon.get('geometry_confidence') == 'low'
+      and any('CRADL_ROLE explicitly' in e for e in gcon.get('evidence', [])),
+      str(gcon))
+ 
+ignored_board = ck.read_board_text(generic_connector.replace('"connector"', '"ignore"'))
+ignored = cs.suggest(ignored_board, {})
+check('CRADL_ROLE=ignore suppresses heuristic candidates explicitly',
+      'opening:U9' not in [s['id'] for s in ignored['suggestions']]
+      and any(c['ref'] == 'U9' and 'explicitly excluded' in c['what'] for c in ignored['covered']))
+ 
+invalid_board = ck.read_board_text(generic_connector.replace('"connector"', '"connecter"'))
+invalid = cs.suggest(invalid_board, {})
+check('unknown CRADL_ROLE is a blocker, not a silent heuristic fallback',
+      'opening:U9' not in [s['id'] for s in invalid['suggestions']]
+      and any(c['ref'] == 'U9' and 'unsupported CRADL_ROLE' in c['what'] for c in invalid['covered']))
 
 # with SW1's flap in the config, it is covered and SW2 is now alone
 cfg = cs.apply_config({}, by['button:SW1'])
