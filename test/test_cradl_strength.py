@@ -84,9 +84,9 @@ port_spec = {'footprints': [{'ref': 'J10', 'pos': [20.0, 12.0]}],
 check('load location parser round-trips a resolved physical port',
       schema.parse('at', 'port J10') == {'port': 'J10'}
       and schema.show('at', {'port': 'J10'}) == 'port J10')
-check('cable port target uses measured STEP exit X/Y and CAD frame directly',
+check('cable port target uses translated case STEP exit X/Y',
       cs.load_at_xy({'port': 'J10'}, port_spec, port_report) == [20.4, -8.25])
-check('mating port target uses measured STEP mating-face X/Y',
+check('mating port target uses transformed case STEP mating-face X/Y',
       cs.load_at_xy({'port': 'J11'}, port_spec, port_report) == [54.1, -7.5])
 check('direct mating face remains loadable when no plug insertion gauge was supplied',
       cs.load_port_step({'port': 'J12'}, port_report) == [27.0, -2.0, 0.5])
@@ -173,6 +173,34 @@ try:
 except ValueError:
     wrong_point_frame_rejected = True
 check('STEP points mislabeled with the assembly frame are rejected', wrong_point_frame_rejected)
+source_missing_report = {
+    'connector_ports': [{
+        'ref': 'J13', 'kind': 'mating_face',
+        'coordinate_frame': 'case_step_mm',
+        'actual_point_step_mm': [12.0, -4.0, 2.0],
+    }],
+}
+check('a valid final STEP port remains loadable when source-frame provenance is unavailable',
+      cs.load_port_step({'port': 'J13'}, source_missing_report) == [12.0, -4.0, 2.0]
+      and cs.load_port_source_cad({'port': 'J13'}, source_missing_report) is None
+      and cs.load_target_provenance({'at': {'port': 'J13'}}, source_missing_report).get('port_point_cad_mm') is None)
+try:
+    cs.load_port_source_cad({'port': 'J10'}, {
+        'connector_ports': [{
+            'ref': 'J10', 'source_coordinate_frame': 'board_mm',
+            'actual_point_cad_mm': [23.4, -10.25, 6.7],
+        }],
+    })
+    bad_source_frame_rejected = False
+except ValueError:
+    bad_source_frame_rejected = True
+check('source CAD provenance with an unexpected frame label is rejected', bad_source_frame_rejected)
+try:
+    cs.load_port_source_cad({'port': 'J10'}, {'connector_ports': 'not-a-list'})
+    malformed_ports_rejected = False
+except ValueError:
+    malformed_ports_rejected = True
+check('malformed connector_ports report is rejected by provenance resolver', malformed_ports_rejected)
 
 # snap fits: the strain they may bend to, and the length that keeps them to it
 eps = cs.snap_strain(51.0, 1800.0, 0.6)

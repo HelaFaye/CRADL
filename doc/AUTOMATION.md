@@ -25,14 +25,11 @@ and iterate or ask for the missing information rather than silently invent it.
   against the recorded transform before placing a load patch.
 - Root or nested `AGENTS.md`: none in the branch tree.
 - Relevant documents reviewed: `README.md`, `doc/PLUGIN.md`, `.github/workflows/ci.yml`.
-- Latest exact-head CI before this mutation-spec repair: run #240. The real FreeCAD 26.3 build and
-  live KiCad 9/10 jobs passed; hosted tests failed only in `test/mutants/cradl_suggest.json`,
-  where three mutation snippets no longer matched the current `cradl_suggest.py` source.
-  The unmutated suggestion tests passed and 18/21 mutations were caught; the remaining three were
-  reported as specification errors, not source failures.
-- This repair updates those three definitions to the current direct-edge threshold, moulded
-  aperture suffix, and side-pressed-switch guard. Keep the mutation gate strict; the new
-  exact-head run is the acceptance check for the repair.
+- The original stale suggestion-mutation definitions were repaired without weakening the
+  mutation gate. The subsequent coordinate-frame work uncovered and corrected a real-builder
+  metadata omission on the no-plug-gauge direct mating-face path; current exact-head run #248
+  (branch head `ba5e5bc`) is the acceptance run for that fix. KiCad 9 and the FreeCAD 26.3
+  integration job have passed; hosted tests and KiCad 10 are still running at this handoff update.
 - CI changes already on this branch are supporting infrastructure, not the definition of this work.
 
 ## What CRADL already does

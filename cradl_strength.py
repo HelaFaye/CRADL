@@ -168,30 +168,43 @@ load_port_cad = load_port_step
 
 
 def load_port_source_cad(at, report):
-    """Return the connector source CAD-frame point for provenance, never for mesh placement."""
+    """Return the connector source assembly-STEP point for provenance, if recorded."""
     if not isinstance(at, dict) or 'port' not in at:
         return None
     ref = str(at['port'])
+
+    def source_point(item, point, kind):
+        frame = item.get('source_coordinate_frame')
+        if frame not in (None, 'assembly_step_mm'):
+            raise ValueError('port %s source point declares unexpected coordinate frame %r'
+                             % (ref, frame))
+        if (not isinstance(point, (list, tuple)) or len(point) != 3
+                or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and np.isfinite(float(v))
+                           for v in point)):
+            raise ValueError('port %s has invalid %s source coordinates' % (ref, kind))
+        return [float(v) for v in point]
+
     candidates = []
-    for item in report.get('connector_ports', []):
+    ports = report.get('connector_ports', [])
+    if not isinstance(ports, list):
+        raise ValueError('report.json connector_ports must be a list')
+    for item in ports:
         if isinstance(item, dict) and str(item.get('ref')) == ref and item.get('actual_point_cad_mm') is not None:
-            candidates.append(item['actual_point_cad_mm'])
+            candidates.append(source_point(item, item['actual_point_cad_mm'], 'connector'))
     if not candidates:
-        for item in report.get('cable_routes', []):
-            if isinstance(item, dict) and str(item.get('ref')) == ref and item.get('actual_exit_cad_mm') is not None:
-                candidates.append(item['actual_exit_cad_mm'])
-        for item in report.get('mating_envelopes', []):
-            if isinstance(item, dict) and str(item.get('ref')) == ref and item.get('actual_face_cad_mm') is not None:
-                candidates.append(item['actual_face_cad_mm'])
-    if len(candidates) != 1:
-        raise ValueError('port %s must have exactly one source CAD point for provenance (found %d)'
-                         % (ref, len(candidates)))
-    point = candidates[0]
-    if (not isinstance(point, (list, tuple)) or len(point) != 3
-            or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and np.isfinite(float(v))
-                       for v in point)):
-        raise ValueError('port %s has invalid source CAD coordinates' % ref)
-    return [float(v) for v in point]
+        for key, coord, label in (
+            ('cable_routes', 'actual_exit_cad_mm', 'cable exit'),
+            ('mating_envelopes', 'actual_face_cad_mm', 'mating face'),
+        ):
+            records = report.get(key, [])
+            if not isinstance(records, list):
+                raise ValueError('report.json %s must be a list' % key)
+            for item in records:
+                if isinstance(item, dict) and str(item.get('ref')) == ref and item.get(coord) is not None:
+                    candidates.append(source_point(item, item[coord], label))
+    if len(candidates) > 1:
+        raise ValueError('port %s has multiple source assembly-STEP points for provenance' % ref)
+    return candidates[0] if candidates else None
 
 
 def load_target_provenance(load, report):
@@ -203,7 +216,7 @@ def load_target_provenance(load, report):
         return {
             'at': dict(target),
             'port_ref': str(target['port']),
-            'port_point_cad_mm': [round(float(v), 4) for v in source],
+            'port_point_cad_mm': [round(float(v), 4) for v in source] if source is not None else None,
             'port_point_step_mm': [round(float(v), 4) for v in port],
             'coordinate_frame': 'case_step_mm',
         }
