@@ -11,7 +11,9 @@ of the user's: the board and config are copied to a temporary folder (the board 
 CRADL_OPENING fields, so there are openings to suggest), KiCad runs with a copy of the user's KiCad
 settings (the API server turned on there) and its own temporary folder (its API socket inside it, so
 an editor already open elsewhere is not disturbed); nothing is saved, and the editor it started is
-stopped at the end. Skips (exit 0) where pcbnew, xvfb-run, kicad-python or PySide6 is missing.
+stopped at the end. Skips (exit 0) where pcbnew, Xvfb, kicad-python or PySide6 is missing. If KiCad does
+not answer, the windows on its screen are listed and a screenshot is kept (CRADL_LIVE_ARTIFACTS, a
+folder; CI uploads it): a dialog at KiCad's first start shows there.
 
 Checked: the open board is the copy; a suggested opening accepted is on the board, one undo takes it
 off and redo puts it back; the selected part's panel follows a selection made in KiCad, and choosing
@@ -80,7 +82,7 @@ def without_property(text, name):
 if len(sys.argv) < 2:
     print(__doc__)
     sys.exit(2)
-for tool in ('pcbnew', 'xvfb-run'):
+for tool in ('pcbnew', 'Xvfb'):
     if not shutil.which(tool):
         skip('%s not found' % tool)
 try:
@@ -92,7 +94,41 @@ except ImportError as ex:
 board_src = os.path.abspath(sys.argv[1])
 cfg_src = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else os.path.splitext(board_src)[0] + '.cradl.json'
 T = tempfile.mkdtemp(prefix='cradl-live-')
-proc = None
+proc = xvfb = None
+display = None
+
+
+def free_display():
+    for n in range(99, 160):
+        if not os.path.exists('/tmp/.X11-unix/X%d' % n) and not os.path.exists('/tmp/.X%d-lock' % n):
+            return ':%d' % n
+    raise SystemExit('no free X display')
+
+
+def show_screen(why):
+    """what KiCad's invisible screen shows: its windows' names in the log, a screenshot kept"""
+    print('KiCad is not answering (%s); its screen:' % why, flush=True)
+    try:
+        tree = subprocess.run(['xwininfo', '-root', '-tree', '-display', display], capture_output=True, text=True, timeout=20).stdout
+        names = sorted({l.split('"')[1] for l in tree.splitlines() if l.count('"') >= 2 and l.split('"')[1].strip()})
+        for nm in names:
+            print('    window: %s' % nm, flush=True)
+    except Exception as ex:
+        print('    (no xwininfo: %s)' % ex)
+    keep = os.environ.get('CRADL_LIVE_ARTIFACTS')
+    if keep:
+        os.makedirs(keep, exist_ok=True)
+        for cmd in (['import', '-display', display, '-window', 'root', os.path.join(keep, 'kicad-screen.png')],
+                    ['xwd', '-root', '-display', display, '-out', os.path.join(keep, 'kicad-screen.xwd')]):
+            try:
+                if subprocess.run(cmd, timeout=30).returncode == 0:
+                    print('    screenshot: %s' % cmd[-1], flush=True)
+                    break
+            except Exception:
+                pass
+        shutil.copy(os.path.join(T, 'pcbnew.log'), os.path.join(keep, 'pcbnew.log'))
+
+
 try:
     # the copies: the board without its openings marked, the config, KiCad's settings with the API on
     text = open(board_src, encoding='utf-8').read()
@@ -125,29 +161,41 @@ try:
     os.makedirs(tmp)
     env = dict(os.environ, KICAD_CONFIG_HOME=cfg_home, KICAD_CACHE_HOME=os.path.join(T, 'kicad-cache'), TMPDIR=tmp)
     env.pop('WAYLAND_DISPLAY', None)
-    proc = subprocess.Popen(['xvfb-run', '-a', '-s', '-screen 0 1600x1000x24', 'pcbnew', board], env=env,
+    display = free_display()
+    xvfb = subprocess.Popen(['Xvfb', display, '-screen', '0', '1600x1000x24', '-nolisten', 'tcp'],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    time.sleep(2)
+    env['DISPLAY'] = display
+    proc = subprocess.Popen(['pcbnew', board], env=env,
                             stdout=open(os.path.join(T, 'pcbnew.log'), 'w'), stderr=subprocess.STDOUT, start_new_session=True)
     sock = None
-    for _ in range(120):                                   # KiCad's socket, in its own temporary folder
+    for _ in range(240):                                   # KiCad's socket, in its own temporary folder
         found = glob.glob(os.path.join(tmp, 'kicad', 'api*.sock'))
         if found:
             sock = found[0]
             break
         time.sleep(0.5)
     if not sock:
+        show_screen('no API socket')
         check('KiCad started with its API server', False, open(os.path.join(T, 'pcbnew.log')).read()[-800:])
         sys.exit(1)
     os.environ['KICAD_API_SOCKET'] = 'ipc://' + sock      # as KiCad sets it for the plugin it starts
     os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
     from kipy import KiCad
-    k = None
-    for _ in range(120):                                   # the board loaded and the editor answering
+    k, last = None, None
+    for _ in range(360):                                   # the board loaded and the editor answering (3 minutes)
         try:
             k = KiCad()
             k.get_board()
+            last = None
             break
-        except Exception:
+        except Exception as ex:
+            last = ex
             time.sleep(0.5)
+    if last is not None:
+        show_screen(str(last))
+        check('KiCad answering with the board open', False, str(last))
+        sys.exit(1)
     import cradl_action
     import cradl_bridge
     import cradl_kicad
@@ -205,14 +253,15 @@ try:
     after = br.text().count('(layer "%s")' % layer)
     check('hide the plan: gone, the layer as it was', after == before, '%d -> %d -> %d' % (before, during, after))
 finally:
-    if proc is not None:
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)           # the editor this test started, and its Xvfb
-            proc.wait(timeout=15)
-        except Exception:
+    for p_ in (proc, xvfb):                                # the editor this test started, then its display
+        if p_ is not None:
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
+                os.killpg(p_.pid, signal.SIGTERM)
+                p_.wait(timeout=15)
             except Exception:
-                pass
+                try:
+                    os.killpg(p_.pid, signal.SIGKILL)
+                except Exception:
+                    pass
     shutil.rmtree(T, ignore_errors=True)
 sys.exit(1 if fails else 0)
