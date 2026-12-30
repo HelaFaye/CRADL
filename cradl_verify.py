@@ -18,7 +18,7 @@ import sys
 import Part
 import FreeCAD as App
 
-VERSION = 3
+VERSION = 4
 
 
 def finite(value):
@@ -233,6 +233,129 @@ def validate_connector_port_frames(report):
     }
 
 
+def validate_strength_port_provenance(strength, report, read_error=None):
+    """Cross-check port-targeted FEM output against the builder's final case STEP ports.
+
+    This validates traceability only. It does not validate applied forces, boundary conditions,
+    material properties, mesh convergence or mechanical adequacy.
+    """
+    if read_error:
+        return {
+            'status': 'blocker', 'port_loads_checked': 0,
+            'evidence': ['strength.json exists but could not be read: %s' % read_error],
+            'summary': 'FEM port provenance cannot be read.',
+            'next_step': 'Regenerate strength.json and inspect the FEM tool output.',
+        }
+    if strength is None:
+        return {
+            'status': 'unverified', 'port_loads_checked': 0,
+            'evidence': ['No strength.json is present in the build output.'],
+            'summary': 'No FEM port-target provenance is available to compare.',
+            'next_step': 'Run cradl strength with application-specific loads when FEM evidence is required.',
+        }
+    if not isinstance(strength, dict) or not isinstance(strength.get('loads'), list):
+        return {
+            'status': 'blocker', 'port_loads_checked': 0,
+            'evidence': ['strength.json must be an object containing a loads list.'],
+            'summary': 'FEM output is malformed.',
+            'next_step': 'Regenerate strength.json and inspect the FEM tool output.',
+        }
+
+    ports = report.get('connector_ports', []) if isinstance(report, dict) else []
+    if not isinstance(ports, list):
+        ports = []
+    by_ref = {}
+    for item in ports:
+        if isinstance(item, dict) and isinstance(item.get('ref'), str):
+            by_ref.setdefault(item['ref'], []).append(item)
+
+    errors = []
+    reviews = []
+    checked = 0
+    for index, load in enumerate(strength['loads']):
+        if not isinstance(load, dict):
+            errors.append('strength.loads[%d] is not an object.' % index)
+            continue
+        target = load.get('at')
+        target_ref = target.get('port') if isinstance(target, dict) else None
+        stored_ref = load.get('port_ref')
+        if target_ref is None and stored_ref is None:
+            continue
+        if not isinstance(target_ref, str) or not target_ref:
+            errors.append('strength load %d has port_ref but its at target is not {port: REF}.' % index)
+            continue
+        checked += 1
+        ref = target_ref
+        if stored_ref is None:
+            reviews.append('strength load for %s omits port_ref provenance.' % ref)
+        elif stored_ref != ref:
+            errors.append('strength load %d port_ref %r disagrees with at.port %r.' % (index, stored_ref, ref))
+        matches = by_ref.get(ref, [])
+        if len(matches) != 1:
+            errors.append('strength load %d refers to %s, but report.json has %d canonical port records.' %
+                          (index, ref, len(matches)))
+            continue
+        port = matches[0]
+        expected_point = port.get('actual_point_step_mm')
+        result_point = load.get('port_point_step_mm')
+        if expected_point is None:
+            reviews.append('%s has no final STEP point in report.json.' % ref)
+        elif (not isinstance(expected_point, (list, tuple)) or len(expected_point) != 3
+              or not all(finite(value) for value in expected_point)):
+            errors.append('%s has an invalid final STEP point in report.json.' % ref)
+        elif result_point is None:
+            reviews.append('strength load for %s omits port_point_step_mm provenance.' % ref)
+        elif (not isinstance(result_point, (list, tuple)) or len(result_point) != 3
+              or not all(finite(value) for value in result_point)):
+            errors.append('strength load for %s has invalid port_point_step_mm.' % ref)
+        elif max(abs(float(result_point[axis]) - float(expected_point[axis])) for axis in range(3)) > 0.001:
+            errors.append('strength load for %s does not use the builder-reported final STEP port point.' % ref)
+        if load.get('coordinate_frame') not in ('case_step_mm', None):
+            errors.append('strength load for %s declares an unexpected port coordinate frame.' % ref)
+        elif load.get('coordinate_frame') is None and result_point is not None:
+            reviews.append('strength load for %s does not explicitly label its port coordinate frame.' % ref)
+
+        expected_axis = port.get('actual_outward_axis_step')
+        result_axis = load.get('port_outward_axis_step')
+        if expected_axis is not None:
+            if (not isinstance(expected_axis, (list, tuple)) or len(expected_axis) != 3
+                    or not all(finite(value) for value in expected_axis)):
+                errors.append('%s has an invalid measured outward axis in report.json.' % ref)
+            elif result_axis is None:
+                reviews.append('strength load for %s omits its measured outward normal provenance.' % ref)
+            elif (not isinstance(result_axis, (list, tuple)) or len(result_axis) != 3
+                  or not all(finite(value) for value in result_axis)):
+                errors.append('strength load for %s has invalid port_outward_axis_step.' % ref)
+            elif max(abs(float(result_axis[axis]) - float(expected_axis[axis])) for axis in range(3)) > 1e-5:
+                errors.append('strength load for %s outward normal disagrees with report.json.' % ref)
+        elif result_axis is not None:
+            reviews.append('strength load for %s has an outward normal, but report.json has none to compare.' % ref)
+
+    evidence = ['Port-targeted FEM load records checked: %d.' % checked]
+    evidence.extend(errors)
+    evidence.extend(reviews)
+    if errors:
+        status = 'blocker'
+        summary = 'FEM load port provenance contradicts the builder-reported connector geometry.'
+        next_step = 'Rerun cradl strength against the current build report and inspect each port target, STEP point and outward normal.'
+    elif reviews:
+        status = 'unverified'
+        summary = 'FEM port provenance is present but incomplete or predates the current frame metadata.'
+        next_step = 'Regenerate strength.json with current case STEP coordinate and outward-normal provenance.'
+    else:
+        status = 'pass'
+        summary = ('No port-targeted FEM loads were present.' if checked == 0 else
+                   'Every port-targeted FEM result matches its measured case STEP point and available outward normal.')
+        next_step = None
+    return {
+        'status': status,
+        'port_loads_checked': checked,
+        'evidence': evidence,
+        'summary': summary,
+        'next_step': next_step,
+    }
+
+
 def sampled_wall_thickness(shape, max_samples=128, deflection_mm=0.6, region_box=None,
                            normal_axis=None, normal_alignment_threshold=0.85):
     """Measure sampled normal thicknesses on a final solid; this is not a guaranteed global minimum.
@@ -399,6 +522,21 @@ def verify(out_dir, config=None):
     add('connector_port_frames', connector_port_frames['status'],
         connector_port_frames['summary'], connector_port_frames['evidence'],
         connector_port_frames['next_step'])
+
+    strength_report = None
+    strength_read_error = None
+    strength_path = os.path.join(out_dir, 'strength.json')
+    if os.path.isfile(strength_path):
+        try:
+            with open(strength_path, encoding='utf-8') as stream:
+                strength_report = json.load(stream)
+        except Exception as ex:
+            strength_read_error = '%s: %s' % (type(ex).__name__, ex)
+    fem_port_provenance = validate_strength_port_provenance(
+        strength_report, report, strength_read_error)
+    add('fem_port_provenance', fem_port_provenance['status'],
+        fem_port_provenance['summary'], fem_port_provenance['evidence'],
+        fem_port_provenance['next_step'])
 
     names = report.get('files')
     if not isinstance(names, list) or not names or not all(isinstance(n, str) and n for n in names):
@@ -958,6 +1096,7 @@ def verify(out_dir, config=None):
         'counts': counts,
         'parts': part_results,
         'connector_port_frames': connector_port_frames,
+        'fem_port_provenance': fem_port_provenance,
         'wall_thickness': wall_thickness,
         'cable_path_wall_thickness': cable_path_wall_thickness,
         'cable_exit_wall_thickness': cable_exit_wall_thickness,

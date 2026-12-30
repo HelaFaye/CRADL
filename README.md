@@ -315,8 +315,10 @@ and physical plug gauges against every final case piece, checks that connector s
 coordinates agree with the recorded translation and that outward normals are finite unit vectors in
 the case STEP axes, reports peg/component interferences, checks the recorded snap/button strain
 limits, and identifies blocked service access or bounding-box recess approximations. Contradictory
-port metadata is a blocker; incomplete legacy provenance stays unverified. The verifier report schema is
-versioned and records the connector-port frame validation separately from STEP solid integrity. A bounded tessellated
+port metadata is a blocker; incomplete legacy provenance stays unverified. If `strength.json` exists,
+each port-targeted FEM result is also cross-checked against the builder's final STEP point and outward
+normal; stale or contradictory FEM port provenance blocks that check. The verifier report schema is
+versioned and records connector-frame and FEM-port provenance separately from STEP solid integrity. A bounded tessellated
 normal-ray screen records the minimum sampled wall thickness and its location for each case piece;
 this is a sample, not a guaranteed global minimum.
 
