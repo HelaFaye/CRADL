@@ -301,7 +301,7 @@ def main(argv):
     ap.add_argument('board', help='KiCad .kicad_pcb file')
     ap.add_argument('config', nargs='?', help='CRADL JSON config (defaults to the board sidecar if present)')
     ap.add_argument('--json', action='store_true', help='emit the complete assessment as JSON')
-    ap.add_argument('--strict', action='store_true', help='return non-zero unless ready to print')
+    ap.add_argument('--strict', action='store_true', help='return non-zero unless build inputs are cleared')
     args = ap.parse_args(argv)
     board_path = os.path.abspath(args.board)
     config_path = args.config or os.path.splitext(board_path)[0] + '.cradl.json'
