@@ -12,6 +12,16 @@ import re
 
 RULE_VERSION = 1
 
+# CRADL_ROLE is an optional per-footprint classification override. "auto" is represented
+# by an empty field; "ignore" explicitly excludes the footprint from automatic suggestions.
+ROLE_TO_RULE = {
+    'connector': 'connector.edge_opening.v1',
+    'button': 'button.flexure_flap.v1',
+    'radio': 'radio.antenna_pocket.v1',
+    'display': 'display.active_window.v1',
+}
+VALID_ROLES = ('auto', 'ignore') + tuple(ROLE_TO_RULE)
+
 RULES = {
     'connector.edge_opening.v1': {
         'kind': 'opening',
@@ -94,13 +104,26 @@ COMPILED = {
 }
 
 
-def annotate(suggestion, rule_id, confidence, evidence):
-    """Attach the shared rule decision contract to a generated suggestion."""
+def classify_role(value):
+    """Return (role, error). Empty means automatic inference; invalid values are blockers."""
+    role = str(value or '').strip().lower()
+    if not role or role == 'auto':
+        return 'auto', None
+    if role == 'ignore' or role in ROLE_TO_RULE:
+        return role, None
+    return None, role
+
+
+def annotate(suggestion, rule_id, confidence, evidence, geometry_confidence=None, explicit_role=False):
+    """Attach classification confidence separately from geometry confidence."""
     rule = RULES[rule_id]
     suggestion.update({
         'rule': rule_id,
         'rule_version': RULE_VERSION,
-        'confidence': confidence,
+        'confidence': confidence,  # compatibility: this means classification confidence
+        'classification_confidence': confidence,
+        'geometry_confidence': geometry_confidence or confidence,
+        'classification_source': 'CRADL_ROLE' if explicit_role else 'reference/name heuristic',
         'review_required': bool(rule['review_required']),
         'review_reason': rule['review_reason'],
         'evidence': list(evidence),
