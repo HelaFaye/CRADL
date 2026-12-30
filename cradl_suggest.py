@@ -71,11 +71,19 @@ def side_layer(side):
     return 'B.Cu' if side == 'back' else 'F.Cu'
 
 
+def toward_middle(p, outline):
+    """a lone flap's free end: FLAP_DEFAULT_RUN from the switch toward the board's middle, along the
+    axis it is further off the middle on"""
+    dx, dy = (outline[0] + outline[2]) / 2 - p[0], (outline[1] + outline[3]) / 2 - p[1]
+    if abs(dx) >= abs(dy):
+        return [p[0] + math.copysign(FLAP_DEFAULT_RUN, dx), p[1]]
+    return [p[0], p[1] + math.copysign(FLAP_DEFAULT_RUN, dy)]
+
+
 def suggest(board, cfg):
     out, covered = [], []
     outline = board['board']['outline']
     marked = {o['ref'] for o in board.get('openings', [])}
-    cx, cy = (outline[0] + outline[2]) / 2, (outline[1] + outline[3]) / 2
     fps = [f for f in board['footprints'] if f.get('ref')]
     holes = {h['ref'] for h in board.get('holes', [])}
     switches, used_buttons = [], set()
@@ -155,12 +163,7 @@ def suggest(board, cfg):
             mate = min(mates, key=lambda o: math.dist(o['pos'], p))
             toward, why = list(mate['pos']), 'free end toward %s, their long sides facing' % mate['ref']
         else:
-            dx, dy = cx - p[0], cy - p[1]
-            if abs(dx) >= abs(dy):
-                toward = [p[0] + math.copysign(FLAP_DEFAULT_RUN, dx), p[1]]
-            else:
-                toward = [p[0], p[1] + math.copysign(FLAP_DEFAULT_RUN, dy)]
-            why = 'free end toward the board\'s middle'
+            toward, why = toward_middle(p, outline), 'free end toward the board\'s middle'
         entry = {'piece': fp['side'], 'at': [round(p[0], 3), round(p[1], 3)],
                  'free_toward': [round(toward[0], 3), round(toward[1], 3)], 'name': fp['ref']}
         out.append({'id': 'button:%s' % fp['ref'], 'kind': 'button', 'ref': fp['ref'],

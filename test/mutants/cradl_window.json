@@ -1,0 +1,22 @@
+{
+ "command": "python3 test/test_cradl_window.py",
+ "mutants": [
+  {"name": "a shaped opening loses its size and part", "file": "kicad-plugin/cradl_action.py",
+   "old": "    keep = [w for w in (old or '').split()[1:] if not w.startswith('shape')]", "new": "    keep = []"},
+  {"name": "switching away from an opening leaves its field", "file": "kicad-plugin/cradl_action.py",
+   "old": "            elif st['opening']:\n                self.bridge.set_field(ref, 'CRADL_OPENING', None)", "new": "            elif False:\n                self.bridge.set_field(ref, 'CRADL_OPENING', None)"},
+  {"name": "the window on the wrong copper side", "file": "kicad-plugin/cradl_action.py",
+   "old": "            layer = 'B.Cu' if fp['side'] == 'back' else 'F.Cu'", "new": "            layer = 'F.Cu'"},
+  {"name": "skips not remembered", "file": "kicad-plugin/cradl_action.py",
+   "old": "        skipped = set(cfg.get('_skip', []))", "new": "        skipped = set()"},
+  {"name": "the old plan not erased before a redraw", "file": "kicad-plugin/cradl_action.py",
+   "old": "    def draw_plan(self):\n        self.erase_plan()", "new": "    def draw_plan(self):\n        pass"},
+  {"name": "unticking a flap leaves it", "file": "kicad-plugin/cradl_action.py",
+   "old": "                    cfg['buttons'] = [b for k, b in enumerate(cfg.get('buttons', [])) if k not in st['flaps']]",
+   "new": "                    pass"},
+  {"name": "two footprints selected treated as the first", "file": "kicad-plugin/cradl_action.py",
+   "old": "        ref = refs[0] if len(refs) == 1 else None", "new": "        ref = refs[0] if refs else None"},
+  {"name": "a config suggestion accepted without starting a config", "file": "kicad-plugin/cradl_action.py",
+   "old": "            self.save_config(self.cs.apply_config(self.ensure_config(), s))", "new": "            self.save_config(self.cs.apply_config(self.config(), s))"}
+ ]
+}

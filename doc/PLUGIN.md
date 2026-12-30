@@ -56,34 +56,35 @@ up, build it, see it, check its strength, make the calibration print, export wha
 ## The window
 
 A native Qt window (PySide6, in the plugin's environment) from a PCB-editor toolbar button.
-Tabs:
 
-1. **Case.** Pieces and parting planes; walls (wall, back, top) with their budgets; clearances
-   (`clear`, `edge_clear`); skin per piece; the lip (height, thickness, clearance, radius);
-   fastening (snap: tabs inside or slit tongues; or screws and inserts); pins; window radius.
-   The material, picked from the catalog with its figures shown (tensile, modulus, elongation,
-   HDT, shrinkage, what the sheet lacks).
-2. **Parts.** Every footprint with a 3D model: its side, whether the case relieves it, its opening
-   (which wall, a size, or moulded to its shape and margin), its per-axis tolerance. Editing a row
-   writes the footprint's `CRADL_OPENING` / `CRADL_TOLERANCE` fields; selecting a row selects the
-   footprint in KiCad, and the reverse.
-3. **Features.** Air pockets and windows (draw a box on the board, or take the selection's bounds:
-   the plugin makes the named `CRADL pocket` / `CRADL window` rule area on the right layer);
-   buttons (pick the switch's footprint or pad; the flap's free-end direction, widths); contact
-   pads; ribs.
-4. **Loads.** The load cases, from presets (a thumb, a finger, a grip) placed on a footprint, a
-   pocket, a wall's middle or the cursor's position; force, radius, deflection limit, the wall
-   parameter each governs.
-5. **Run.** Build the case; check its strength (a table per load: stress against allowable,
-   deflection against limit, the wall it needs, pass or fail; the mesh size and fine zones; a
-   convergence check that runs two sizes and compares); the calibration print (make it, a form for
-   the measurements, apply the scale); export the print files (scaled STEP and STL). Each with its
-   progress and log.
-6. **View.** The case in KiCad's own 3D viewer: the plugin adds a "CRADL case" footprint carrying
-   the pieces' STEP models (excluded from fabrication, BOM and position files), as gbagate's
-   `render_case.py` does by hand, exploded or in place; and renders from `kicad-cli` for the panel.
-   Strength peaks drawn as markers on a user layer at their board coordinates, so a failing spot is
-   found on the board, not read from a log.
+**Task first** (decided 30 December 2026). Nobody should need CRADL's field names, rule areas or
+JSON: the person says what they want in plain words, CRADL proposes what it can see for itself, and
+the window writes the markers and the config. Everything stays reachable as numbers for anyone who
+wants them, and the files are unchanged, so the command line, reviews and version control work as
+before.
+
+1. **Suggestions** (`cradl_suggest.py`, done 30 December 2026). On opening, CRADL reads the board
+   and proposes a case item by item, each with why and Accept or Skip: openings for connectors that
+   reach an edge (moulded for shelled plugs), flaps over push switches (pairs facing each other), an
+   air pocket over a radio's antenna (its own keep-out, else a rule area naming the antenna, else
+   its courtyard), a window over a display. What is already set is listed. Skips are remembered.
+2. **Selected part** (done 30 December 2026). Click a footprint in KiCad and choose what the case
+   does there: cover it; an opening in a wall (shaped to the part or not); a window over it; an air
+   pocket over it; press it through the case (a flap); how loose it fits (standard, +0.3 mm,
+   +0.6 mm). Behind the scenes: the footprint's fields, a named rule area, the config's buttons.
+3. **The plan on the board** (`cradl_plan.py`, done 30 December 2026). The case's shapes drawn on a
+   user layer in a second: outline, openings (as the last build cut them while unchanged, else an
+   estimate, labelled), flaps sized from the resin, pins, pockets, windows; redrawn after each
+   change, removed with one click, each draw one undo step in KiCad.
+4. **The case as questions** (next). How does it close (snaps or screws)? What is it printed in (the
+   resin, its figures shown)? How will it be held (in the hand by its edges, in a pocket, on a
+   desk), which sets the loads, then click where the thumb and fingers go. Walls: "let CRADL size
+   the walls", on by default, instead of thicknesses.
+5. **Results as verdicts with a fix** (with the strength tab). "Grip on the long wall: too weak.
+   Make it 2.5 mm, or add a rib inside [Apply]", the weak spot marked on the board.
+6. **Build** (done): the case, its log, a render; the calibration print and the print files to come.
+   It builds from the saved board file and offers to save first.
+7. **Advanced**: every number of the config, for those who want them.
 
 The config stays a JSON file beside the board (`<board>.cradl.json`), written by the window, so a
 case is reviewable and versioned with the board, and the command line reads the same file.
@@ -118,8 +119,11 @@ out-of-memory killer may stop it.
    board over IPC, running a build, showing its log and a render. (Started 30 December 2026:
    `kicad-plugin/`: plugin.json valid against KiCad 10.0.9's own schema, a Qt window that finds
    the open board through kicad-python, starts a config, builds and renders through `cradl --json`
-   with a live log and Cancel; tested offscreen; not yet run inside KiCad.)
-3. **Editing**: the Parts, Features and Loads tabs writing fields, rule areas and the config.
+   with a live log and Cancel; tested offscreen; run inside KiCad 10.0.9 on 30 December 2026.)
+3. **Editing, task first**: suggestions, the selected part and the plan on the board (30 December
+   2026: `cradl_suggest.py`, `cradl_plan.py`, `cradl suggest`, `cradl preview`, the window's
+   Suggestions and Selected part tabs and its plan button, through `kicad-plugin/cradl_bridge.py`;
+   tested offscreen with a stand-in for KiCad); then the case as questions and the loads.
 4. **Results in KiCad**: the case footprint in the 3D viewer, strength peaks as markers, the
    calibration workflow.
 5. **Packaging**: a KiCad Plugin and Content Manager package (GPL-3.0); CI for the command line,
@@ -135,5 +139,8 @@ out-of-memory killer may stop it.
   2026).
 - The per-part markers **stay on the board** (decided 29 December 2026): footprint fields
   (`CRADL_OPENING`, `CRADL_TOLERANCE`) and named rule areas (`CRADL pocket`, `CRADL window`) move,
-  renumber and disappear with what they mark, and show in KiCad; the Parts and Features tabs list
+  renumber and disappear with what they mark, and show in KiCad; the window shows
   them all in one table. Case-wide numbers stay in the config file beside the board.
+- **Task first** (decided 30 December 2026): the window speaks in what the person wants (an opening,
+  a flap, a window, how it is held), proposes what it can see, and writes the markers and config
+  itself; the numbers stay reachable under Advanced.

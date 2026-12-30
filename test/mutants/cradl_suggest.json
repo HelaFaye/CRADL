@@ -28,8 +28,8 @@
   {
    "name": "a lone flap points away from the middle",
    "file": "cradl_suggest.py",
-   "old": "                toward = [p[0] + math.copysign(FLAP_DEFAULT_RUN, dx), p[1]]",
-   "new": "                toward = [p[0] - math.copysign(FLAP_DEFAULT_RUN, dx), p[1]]"
+   "old": "        return [p[0] + math.copysign(FLAP_DEFAULT_RUN, dx), p[1]]",
+   "new": "        return [p[0] - math.copysign(FLAP_DEFAULT_RUN, dx), p[1]]"
   },
   {
    "name": "the module's own keep-out ignored",

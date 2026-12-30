@@ -1,52 +1,35 @@
 #!/usr/bin/env python3
-"""cradl_action.py -- CRADL's window in KiCad (doc/PLUGIN.md, step 2: the skeleton).
+"""cradl_action.py -- CRADL's window in KiCad (doc/PLUGIN.md).
 
-KiCad starts this from the PCB editor's toolbar (plugin.json), in the plugin's own Python
-environment (requirements.txt: kicad-python, PySide6), with KICAD_API_SOCKET and KICAD_API_TOKEN
-set; kicad-python's KiCad() connects with them and names the open board. The window runs the
-`cradl` command (cradl --json ...) as a subprocess and shows its progress, so a long build never
-holds KiCad up, and a failed one costs a run, not the board.
+KiCad starts this from the PCB editor's toolbar (plugin.json), in the plugin's own Python environment
+(requirements.txt: kicad-python, PySide6), with KICAD_API_SOCKET and KICAD_API_TOKEN set. The window
+talks to KiCad through cradl_bridge.py and runs the long jobs (build, render) as `cradl --json`
+subprocesses, so KiCad is never held up.
 
-    python3 cradl_action.py [--board BOARD.kicad_pcb]     (outside KiCad, for testing)
+    python3 cradl_action.py [--board BOARD.kicad_pcb]     (outside KiCad: a look, nothing changed)
 
-What it does now: shows the board, its CRADL config (BOARD.cradl.json beside it; it offers to start
-one), the tools `cradl tools` finds; builds the case into OUTDIR (cradl-out beside the board) with a
-live log and Cancel; renders it (front, back, exploded) and shows the picture; opens the output
-folder. The editing tabs (parts, features, loads) and strength come in the next steps.
+Task first: nobody needs CRADL's field names, rule areas or JSON.
 
-CRADL itself is found beside the plugin (the plugin folder inside CRADL's tree, or CRADL_HOME).
+  - Suggestions: what CRADL proposes for the board (cradl_suggest.py), each in plain words with why,
+    Accept or Skip; what is already set, listed. Accepting makes the change in KiCad (a field, a rule
+    area) or in the config (a flap), each an undo step in KiCad.
+  - Selected part: click a footprint in KiCad and choose what the case does there: cover it, an
+    opening in a wall (shaped to it or not), a window, an air pocket; a flap to press it; how loose
+    it fits.
+  - Show the plan on the board: the case's shapes (cradl_plan.py) drawn on a user layer of the board
+    in a second, redrawn after each change, removed again with one click.
+  - Build: the case into cradl-out beside the board, with its log and a render.
+
+The config is BOARD.cradl.json beside the board; the numbers in it stay editable for anyone who wants
+them, and the command line reads the same file.
 """
 import json
 import os
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))   # through a symlink in KiCad's plugins folder
-
-
-def cradl_home():
-    for cand in (os.environ.get('CRADL_HOME'), os.path.dirname(HERE), HERE):
-        if cand and os.path.isfile(os.path.join(cand, 'cradl')):
-            return cand
-    return None
-
-
-def board_from_kicad():
-    """the open board's file, from KiCad over its IPC API; (None, reason) outside KiCad"""
-    try:
-        from kipy import KiCad
-        kicad = KiCad()
-        board = kicad.get_board()
-        doc = board.document
-        path = os.path.join(doc.project.path, board.name) if getattr(doc, 'project', None) else board.name
-        kc = None
-        try:
-            kc = kicad.get_kicad_binary_path('kicad-cli')
-        except Exception:
-            pass
-        return path, kc, None
-    except Exception as ex:                                   # not started by KiCad, or no board open
-        return None, None, str(ex)
-
+sys.path.insert(0, HERE)
+import cradl_bridge  # noqa: E402
 
 STARTER = {
     "_note": "a starter CRADL config (the window wrote it): two pieces parted at the board's front, a skin round the "
@@ -56,87 +39,457 @@ STARTER = {
     "fasten": "snap", "lip": {"height": 1.5, "clear": 0.1, "thickness": 0.6},
     "peg": {"clear": 0.2, "collar": None, "tip": 0.8, "boss": 5.6}, "snap": {"style": "inside"},
 }
+FITS = [('Standard', None), ('Loose (+0.3 mm)', '0.3'), ('Very loose (+0.6 mm)', '0.6')]
+WALLS = ['top', 'bottom', 'left', 'right']
 
 
-def main(argv):
-    from PySide6 import QtCore, QtGui, QtWidgets
+def cradl_home():
+    for cand in (os.environ.get('CRADL_HOME'), os.path.dirname(HERE), HERE):
+        if cand and os.path.isfile(os.path.join(cand, 'cradl')):
+            return cand
+    return None
 
-    board_arg = None
-    if '--board' in argv:
-        board_arg = os.path.abspath(argv[argv.index('--board') + 1])
-    home = cradl_home()
-    board, kicad_cli, why = (board_arg, None, None) if board_arg else board_from_kicad()
 
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(argv[:1])
-    win = QtWidgets.QMainWindow()
-    win.setWindowTitle('CRADL')
-    win.resize(1100, 760)
-    central = QtWidgets.QWidget()
-    win.setCentralWidget(central)
-    lay = QtWidgets.QVBoxLayout(central)
+def opening_value(old, wall, shaped):
+    """a CRADL_OPENING for that wall, shaped or not, keeping the old one's size and :part"""
+    keep = [w for w in (old or '').split()[1:] if not w.startswith('shape')]
+    return ' '.join([wall] + (['shape+0.5'] if shaped else []) + keep)
 
-    form = QtWidgets.QFormLayout()
-    board_lbl = QtWidgets.QLabel(board or ('no board: %s' % why if why else 'no board'))
-    board_lbl.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
-    cfg_path = (os.path.splitext(board)[0] + '.cradl.json') if board else ''
-    out_dir = os.path.join(os.path.dirname(board), 'cradl-out') if board else ''
-    cfg_lbl = QtWidgets.QLabel()
-    tools_lbl = QtWidgets.QLabel('looking...')
-    form.addRow('Board', board_lbl)
-    form.addRow('Config', cfg_lbl)
-    form.addRow('Output', QtWidgets.QLabel(out_dir or '-'))
-    form.addRow('Tools', tools_lbl)
-    lay.addLayout(form)
 
-    bar = QtWidgets.QHBoxLayout()
-    new_cfg = QtWidgets.QPushButton('Start a config')
-    build = QtWidgets.QPushButton('Build the case')
-    view = QtWidgets.QComboBox()
-    view.addItems(['front', 'back', 'exploded'])
-    render = QtWidgets.QPushButton('Render')
-    cancel = QtWidgets.QPushButton('Cancel')
-    open_out = QtWidgets.QPushButton('Open the output folder')
-    for w_ in (new_cfg, build, view, render, cancel, open_out):
-        bar.addWidget(w_)
-    bar.addStretch(1)
-    lay.addLayout(bar)
+class Window:
+    def __init__(self, bridge, home, app=None):
+        from PySide6 import QtCore, QtGui, QtWidgets
+        self.Qt, self.QtGui, self.W = QtCore, QtGui, QtWidgets
+        self.bridge, self.home = bridge, home
+        if home:
+            sys.path.insert(0, home)
+        import cradl_kicad
+        import cradl_plan
+        import cradl_suggest
+        self.ck, self.cp, self.cs = cradl_kicad, cradl_plan, cradl_suggest
+        self.board_path = bridge.name() if bridge else None
+        self.cfg_path = os.path.splitext(self.board_path)[0] + '.cradl.json' if self.board_path else ''
+        self.out_dir = os.path.join(os.path.dirname(self.board_path), 'cradl-out') if self.board_path else ''
+        self.kicad_cli = bridge.kicad_cli() if bridge and hasattr(bridge, 'kicad_cli') else None
+        self.preview_ids, self.part_ref = [], None
+        self.board, self.res = None, {'suggestions': [], 'covered': []}
+        self._build_ui()
+        self.reload()
 
-    split = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
-    log = QtWidgets.QPlainTextEdit()
-    log.setReadOnly(True)
-    log.setMaximumBlockCount(5000)
-    pic = QtWidgets.QLabel('no render yet')
-    pic.setAlignment(QtCore.Qt.AlignCenter)
-    pic.setMinimumWidth(420)
-    split.addWidget(log)
-    split.addWidget(pic)
-    split.setSizes([500, 600])
-    lay.addWidget(split, 1)
-    status = QtWidgets.QStatusBar()
-    win.setStatusBar(status)
+    # ---------------------------------------------------------------- layout
+    def _build_ui(self):
+        QtCore, QtWidgets = self.Qt, self.W
+        self.win = win = QtWidgets.QMainWindow()
+        win.setWindowTitle('CRADL')
+        win.resize(1100, 780)
+        central = QtWidgets.QWidget()
+        win.setCentralWidget(central)
+        lay = QtWidgets.QVBoxLayout(central)
+        form = QtWidgets.QFormLayout()
+        self.board_lbl = QtWidgets.QLabel(self.board_path or 'no board')
+        self.board_lbl.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        self.cfg_lbl = QtWidgets.QLabel()
+        self.tools_lbl = QtWidgets.QLabel('looking...')
+        form.addRow('Board', self.board_lbl)
+        form.addRow('Config', self.cfg_lbl)
+        form.addRow('Tools', self.tools_lbl)
+        lay.addLayout(form)
 
-    proc = QtCore.QProcess(win)
-    state = {'buf': b'', 'after': None, 'png': None}
+        plan_bar = QtWidgets.QHBoxLayout()
+        self.plan_btn = QtWidgets.QPushButton('Show the plan on the board')
+        self.plan_btn.setCheckable(True)
+        self.plan_layer = QtWidgets.QComboBox()
+        self.plan_layer.setToolTip('the user layer the plan is drawn on')
+        plan_bar.addWidget(self.plan_btn)
+        plan_bar.addWidget(QtWidgets.QLabel('on'))
+        plan_bar.addWidget(self.plan_layer)
+        plan_bar.addStretch(1)
+        lay.addLayout(plan_bar)
 
-    def say(text):
-        log.appendPlainText(text)
+        self.tabs = QtWidgets.QTabWidget()
+        lay.addWidget(self.tabs, 1)
 
-    def refresh():
-        have_cfg = bool(cfg_path) and os.path.isfile(cfg_path)
-        cfg_lbl.setText(cfg_path + ('' if have_cfg else '  (none yet)') if cfg_path else '-')
-        busy = proc.state() != QtCore.QProcess.NotRunning
-        ok = bool(board and home)
-        new_cfg.setEnabled(ok and not have_cfg and not busy)
-        build.setEnabled(ok and have_cfg and not busy)
-        have_case = bool(out_dir) and os.path.isfile(os.path.join(out_dir, 'report.json'))
-        render.setEnabled(ok and have_case and not busy)
-        view.setEnabled(not busy)
-        cancel.setEnabled(busy)
-        open_out.setEnabled(bool(out_dir) and os.path.isdir(out_dir))
+        # suggestions
+        sug = QtWidgets.QWidget()
+        sl = QtWidgets.QVBoxLayout(sug)
+        top = QtWidgets.QHBoxLayout()
+        self.sug_head = QtWidgets.QLabel()
+        self.accept_all = QtWidgets.QPushButton('Accept all')
+        top.addWidget(self.sug_head, 1)
+        top.addWidget(self.accept_all)
+        sl.addLayout(top)
+        self.sug_list = QtWidgets.QListWidget()
+        self.sug_list.setWordWrap(True)
+        sl.addWidget(self.sug_list, 3)
+        sl.addWidget(QtWidgets.QLabel('Already set'))
+        self.cov_list = QtWidgets.QListWidget()
+        sl.addWidget(self.cov_list, 2)
+        self.tabs.addTab(sug, 'Suggestions')
 
-    def on_output():
-        state['buf'] += bytes(proc.readAllStandardOutput())
-        *lines, state['buf'] = state['buf'].split(b'\n')
+        # the selected part
+        part = QtWidgets.QWidget()
+        pl = QtWidgets.QVBoxLayout(part)
+        self.part_lbl = QtWidgets.QLabel('Select a footprint in KiCad.')
+        self.part_lbl.setWordWrap(True)
+        pl.addWidget(self.part_lbl)
+        box = QtWidgets.QGroupBox('Where the case meets it')
+        bl = QtWidgets.QGridLayout(box)
+        self.r_cover = QtWidgets.QRadioButton('Cover it')
+        self.r_open = QtWidgets.QRadioButton('An opening in the')
+        self.wall_box = QtWidgets.QComboBox()
+        self.wall_box.addItems(WALLS)
+        self.shaped = QtWidgets.QCheckBox('shaped to the part')
+        self.r_window = QtWidgets.QRadioButton('A window over it (a screen)')
+        self.r_pocket = QtWidgets.QRadioButton('An air pocket over it (an antenna)')
+        bl.addWidget(self.r_cover, 0, 0, 1, 3)
+        bl.addWidget(self.r_open, 1, 0)
+        bl.addWidget(self.wall_box, 1, 1)
+        bl.addWidget(QtWidgets.QLabel('wall,'), 1, 2)
+        bl.addWidget(self.shaped, 1, 3)
+        bl.addWidget(self.r_window, 2, 0, 1, 3)
+        bl.addWidget(self.r_pocket, 3, 0, 1, 3)
+        pl.addWidget(box)
+        self.press = QtWidgets.QCheckBox('Press it through the case (a flap over it)')
+        pl.addWidget(self.press)
+        fit_row = QtWidgets.QHBoxLayout()
+        fit_row.addWidget(QtWidgets.QLabel('Fit'))
+        self.fit = QtWidgets.QComboBox()
+        self.fit.addItems([f[0] for f in FITS])
+        fit_row.addWidget(self.fit)
+        fit_row.addStretch(1)
+        pl.addLayout(fit_row)
+        self.part_apply = QtWidgets.QPushButton('Apply')
+        pl.addWidget(self.part_apply)
+        pl.addStretch(1)
+        self.part_widgets = [box, self.press, self.fit, self.part_apply]
+        self.tabs.addTab(part, 'Selected part')
+
+        # build
+        bld = QtWidgets.QWidget()
+        bdl = QtWidgets.QVBoxLayout(bld)
+        bar = QtWidgets.QHBoxLayout()
+        self.new_cfg = QtWidgets.QPushButton('Start a config')
+        self.build = QtWidgets.QPushButton('Build the case')
+        self.view = QtWidgets.QComboBox()
+        self.view.addItems(['front', 'back', 'exploded'])
+        self.render = QtWidgets.QPushButton('Render')
+        self.cancel = QtWidgets.QPushButton('Cancel')
+        self.open_out = QtWidgets.QPushButton('Open the output folder')
+        for w_ in (self.new_cfg, self.build, self.view, self.render, self.cancel, self.open_out):
+            bar.addWidget(w_)
+        bar.addStretch(1)
+        bdl.addLayout(bar)
+        split = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
+        self.log = QtWidgets.QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setMaximumBlockCount(5000)
+        self.pic = QtWidgets.QLabel('no render yet')
+        self.pic.setAlignment(QtCore.Qt.AlignCenter)
+        self.pic.setMinimumWidth(420)
+        split.addWidget(self.log)
+        split.addWidget(self.pic)
+        split.setSizes([500, 600])
+        bdl.addWidget(split, 1)
+        self.tabs.addTab(bld, 'Build')
+        self.status = QtWidgets.QStatusBar()
+        win.setStatusBar(self.status)
+
+        self.proc = QtCore.QProcess(win)
+        self.pstate = {'buf': b'', 'after': None, 'png': None}
+        self.proc.readyReadStandardOutput.connect(self.on_output)
+        self.proc.readyReadStandardError.connect(
+            lambda: self.say(bytes(self.proc.readAllStandardError()).decode('utf-8', 'replace').rstrip()))
+        self.proc.finished.connect(self.on_finished)
+        self.accept_all.clicked.connect(self.do_accept_all)
+        self.plan_btn.toggled.connect(self.do_plan)
+        self.part_apply.clicked.connect(self.do_part_apply)
+        self.new_cfg.clicked.connect(self.do_new_cfg)
+        self.build.clicked.connect(self.do_build)
+        self.render.clicked.connect(self.do_render)
+        self.cancel.clicked.connect(self.do_cancel)
+        self.open_out.clicked.connect(lambda: self.QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(self.out_dir)))
+        win.resizeEvent = lambda e: (QtWidgets.QMainWindow.resizeEvent(win, e), self.fit_pic())
+        layers = self.bridge.user_layers() if self.bridge else []
+        self.plan_layer.addItems(layers or ['(open in KiCad)'])
+        want = self.config().get('preview_layer')
+        if want in layers:
+            self.plan_layer.setCurrentText(want)
+        elif layers:
+            self.plan_layer.setCurrentText(layers[-1])          # the last user layer: the least likely in use
+        if self.bridge and self.bridge.live:
+            self.timer = QtCore.QTimer(win)
+            self.timer.timeout.connect(self.poll_selection)
+            self.timer.start(800)
+
+    # ---------------------------------------------------------------- state
+    def config(self):
+        return cradl_bridge.config_load(self.cfg_path)
+
+    def save_config(self, cfg):
+        cradl_bridge.config_save(self.cfg_path, cfg)
+
+    def ensure_config(self):
+        cfg = self.config()
+        if not cfg:
+            cfg = dict(STARTER)
+            self.save_config(cfg)
+            self.say('wrote a starter config: %s' % self.cfg_path)
+        return cfg
+
+    def say(self, text):
+        self.log.appendPlainText(text)
+
+    def note(self, text):
+        self.status.showMessage(text, 10000)
+
+    def reload(self):
+        """the live board read again, the suggestions and the part redone, the plan redrawn if shown"""
+        if not self.bridge:
+            self.refresh_buttons()
+            return
+        try:
+            self.board = self.ck.read_board_text(self.bridge.text(), self.board_path)
+        except SystemExit as ex:
+            self.board = None
+            self.note(str(ex))
+        cfg = self.config()
+        self.res = self.cs.suggest(self.board, cfg) if self.board else {'suggestions': [], 'covered': []}
+        skipped = set(cfg.get('_skip', []))
+        self.fill_suggestions([s for s in self.res['suggestions'] if s['id'] not in skipped], skipped)
+        self.show_part(self.part_ref)
+        if self.plan_btn.isChecked():
+            self.draw_plan()
+        self.refresh_buttons()
+
+    def refresh_buttons(self):
+        QtCore = self.Qt
+        have_cfg = bool(self.cfg_path) and os.path.isfile(self.cfg_path)
+        self.cfg_lbl.setText(self.cfg_path + ('' if have_cfg else '  (none yet: accepting a suggestion starts one)')
+                             if self.cfg_path else '-')
+        busy = self.proc.state() != QtCore.QProcess.NotRunning
+        ok = bool(self.board_path and self.home)
+        self.new_cfg.setEnabled(ok and not have_cfg and not busy)
+        self.build.setEnabled(ok and have_cfg and not busy)
+        have_case = bool(self.out_dir) and os.path.isfile(os.path.join(self.out_dir, 'report.json'))
+        self.render.setEnabled(ok and have_case and not busy)
+        self.cancel.setEnabled(busy)
+        self.open_out.setEnabled(bool(self.out_dir) and os.path.isdir(self.out_dir))
+        live = bool(self.bridge and self.bridge.live)
+        self.plan_btn.setEnabled(live and self.board is not None)
+        self.accept_all.setEnabled(live and self.sug_list.count() > 0)
+
+    # ---------------------------------------------------------------- suggestions
+    def fill_suggestions(self, items, skipped):
+        QtWidgets = self.W
+        self.sug_list.clear()
+        self.cov_list.clear()
+        self.shown = items
+        live = bool(self.bridge and self.bridge.live)
+        for s in items:
+            w = QtWidgets.QWidget()
+            h = QtWidgets.QHBoxLayout(w)
+            txt = QtWidgets.QLabel('<b>%s</b><br><small>%s</small>' % (s['title'], s['why']))
+            txt.setWordWrap(True)
+            h.addWidget(txt, 1)
+            show = QtWidgets.QPushButton('Show')
+            acc = QtWidgets.QPushButton('Accept')
+            skip = QtWidgets.QPushButton('Skip')
+            show.setEnabled(live)
+            acc.setEnabled(live or 'config' in s['change'])
+            show.clicked.connect(lambda _=False, r=s['ref']: self.bridge.select(r))
+            acc.clicked.connect(lambda _=False, s_=s: self.accept(s_))
+            skip.clicked.connect(lambda _=False, s_=s: self.skip(s_['id']))
+            for b in (show, acc, skip):
+                h.addWidget(b)
+            it = QtWidgets.QListWidgetItem()
+            it.setSizeHint(w.sizeHint())
+            it.setData(self.Qt.Qt.UserRole, s['id'])
+            self.sug_list.addItem(it)
+            self.sug_list.setItemWidget(it, w)
+        n = len(items)
+        self.sug_head.setText('Nothing to add: every part CRADL recognises is covered.' if not n else
+                              '%d suggestion%s for this board.' % (n, '' if n == 1 else 's'))
+        for c in self.res['covered']:
+            self.cov_list.addItem('%s%s: %s' % (c['kind'], (' ' + c['ref']) if c['ref'] else '', c['what']))
+        for sid in sorted(skipped):
+            self.cov_list.addItem('skipped: %s (remove it from _skip in the config to see it again)' % sid)
+
+    def apply_change(self, s):
+        ch = s['change']
+        if 'field' in ch:
+            f = ch['field']
+            self.bridge.set_field(f['ref'], f['name'], f['value'])
+        if 'zone' in ch:
+            z = ch['zone']
+            self.bridge.add_rule_area(z['name'], z['layer'], z['box'])
+        if 'config' in ch:
+            self.save_config(self.cs.apply_config(self.ensure_config(), s))
+
+    def accept(self, s):
+        try:
+            self.apply_change(s)
+            self.note('accepted: %s' % s['title'])
+        except cradl_bridge.NotInKiCad as ex:
+            self.note(str(ex))
+        self.reload()
+
+    def do_accept_all(self):
+        for s in list(self.shown):
+            try:
+                self.apply_change(s)
+            except cradl_bridge.NotInKiCad as ex:
+                self.note(str(ex))
+                break
+        self.reload()
+
+    def skip(self, sid):
+        cfg = self.ensure_config()
+        cfg['_skip'] = sorted(set(cfg.get('_skip', [])) | {sid})
+        self.save_config(cfg)
+        self.reload()
+
+    # ---------------------------------------------------------------- the selected part
+    def poll_selection(self):
+        try:
+            refs = self.bridge.selection()
+        except Exception:
+            return
+        ref = refs[0] if len(refs) == 1 else None
+        if ref != self.part_ref:
+            self.part_ref = ref
+            self.show_part(ref)
+
+    def part_state(self, ref):
+        """what the case does at this footprint now"""
+        fp = next((f for f in self.board['footprints'] if f['ref'] == ref), None) if self.board else None
+        if fp is None:
+            return None
+        cfg = self.config()
+        op = fp['fields'].get('CRADL_OPENING')
+        windows = [z for z in self.board['windows'] if z['name'] == 'CRADL window (%s)' % ref]
+        pockets = [z for z in self.board['pockets'] if z['name'].startswith('CRADL pocket (%s' % ref)]
+        mode = 'opening' if op else 'window' if windows else 'pocket' if pockets else 'cover'
+        gaps = self.cs.edge_gaps(fp['courtyard'], self.board['board']['outline'])
+        wall = op.split()[0] if op else min(gaps, key=gaps.get)
+        flaps = [i for i, b in enumerate(cfg.get('buttons', [])) if self.cs.inside(b['at'], fp['courtyard'], 1.0)]
+        tol = fp['fields'].get('CRADL_TOLERANCE')
+        return {'fp': fp, 'mode': mode, 'opening': op, 'wall': wall, 'shaped': bool(op and 'shape' in op),
+                'window': windows[0]['name'] if windows else None, 'pocket': pockets[0]['name'] if pockets else None,
+                'flaps': flaps, 'tolerance': tol}
+
+    def show_part(self, ref):
+        st = self.part_state(ref) if ref else None
+        for w in self.part_widgets:
+            w.setEnabled(st is not None)
+        if st is None:
+            self.part_lbl.setText('Select one footprint in KiCad to choose what the case does there.')
+            return
+        fp = st['fp']
+        self.part_lbl.setText('<b>%s</b> (%s), on the %s' % (ref, fp.get('value') or fp.get('lib', ''), fp['side']))
+        {'cover': self.r_cover, 'opening': self.r_open, 'window': self.r_window, 'pocket': self.r_pocket}[st['mode']].setChecked(True)
+        self.wall_box.setCurrentText(st['wall'])
+        self.shaped.setChecked(st['shaped'])
+        self.press.setChecked(bool(st['flaps']))
+        names = [f[1] for f in FITS]
+        if st['tolerance'] in names:
+            self.fit.setCurrentIndex(names.index(st['tolerance']))
+        else:
+            if self.fit.count() > len(FITS):
+                self.fit.removeItem(len(FITS))
+            self.fit.addItem('As set: %s' % st['tolerance'])
+            self.fit.setCurrentIndex(len(FITS))
+
+    def do_part_apply(self):
+        ref = self.part_ref
+        st = self.part_state(ref)
+        if st is None:
+            return
+        fp = st['fp']
+        try:
+            want = ('opening' if self.r_open.isChecked() else 'window' if self.r_window.isChecked()
+                    else 'pocket' if self.r_pocket.isChecked() else 'cover')
+            if want == 'opening':
+                val = opening_value(st['opening'], self.wall_box.currentText(), self.shaped.isChecked())
+                if val != st['opening']:
+                    self.bridge.set_field(ref, 'CRADL_OPENING', val)
+            elif st['opening']:
+                self.bridge.set_field(ref, 'CRADL_OPENING', None)
+            layer = 'B.Cu' if fp['side'] == 'back' else 'F.Cu'
+            if want == 'window' and not st['window']:
+                self.bridge.add_rule_area('CRADL window (%s)' % ref, layer, fp['courtyard'])
+            elif want != 'window' and st['window']:
+                self.bridge.remove_rule_area(st['window'])
+            if want == 'pocket' and not st['pocket']:
+                self.bridge.add_rule_area('CRADL pocket (%s)' % ref, layer, fp['courtyard'])
+            elif want != 'pocket' and st['pocket']:
+                self.bridge.remove_rule_area(st['pocket'])
+            i = self.fit.currentIndex()
+            if i < len(FITS) and FITS[i][1] != st['tolerance']:
+                self.bridge.set_field(ref, 'CRADL_TOLERANCE', FITS[i][1])
+            if self.press.isChecked() != bool(st['flaps']):
+                cfg = self.ensure_config()
+                if self.press.isChecked():
+                    entry = next((s['change']['config']['buttons'] for s in self.res['suggestions']
+                                  if s['id'] == 'button:%s' % ref), None)
+                    if entry is None:                       # not a switch CRADL recognised: toward the middle
+                        entry = {'piece': fp['side'], 'at': fp['pos'], 'name': ref,
+                                 'free_toward': self.cs.toward_middle(fp['pos'], self.board['board']['outline'])}
+                    cfg['buttons'] = list(cfg.get('buttons', [])) + [entry]
+                else:
+                    cfg['buttons'] = [b for k, b in enumerate(cfg.get('buttons', [])) if k not in st['flaps']]
+                self.save_config(cfg)
+            self.note('%s: applied' % ref)
+        except cradl_bridge.NotInKiCad as ex:
+            self.note(str(ex))
+        self.reload()
+
+    # ---------------------------------------------------------------- the plan on the board
+    def ids_file(self):
+        return os.path.join(self.out_dir, 'preview-ids.json')
+
+    def erase_plan(self):
+        ids = self.preview_ids
+        if not ids and os.path.exists(self.ids_file()):          # left by an earlier window
+            ids = json.load(open(self.ids_file()))
+        if ids:
+            try:
+                self.bridge.erase(ids)
+            except Exception as ex:
+                self.note('could not remove the old plan: %s' % ex)
+        self.preview_ids = []
+        if os.path.exists(self.ids_file()):
+            os.remove(self.ids_file())
+
+    def draw_plan(self):
+        self.erase_plan()
+        rep = os.path.join(self.out_dir, 'report.json')
+        report = json.load(open(rep)) if os.path.exists(rep) else None
+        shapes = self.cp.plan(self.board, self.config(), report)
+        layer = self.plan_layer.currentText()
+        self.preview_ids = self.bridge.draw(shapes, layer)
+        os.makedirs(self.out_dir, exist_ok=True)
+        json.dump(self.preview_ids, open(self.ids_file(), 'w'))
+        cfg = self.config()
+        if cfg and cfg.get('preview_layer') != layer:
+            cfg['preview_layer'] = layer
+            self.save_config(cfg)
+        self.note('the plan is on %s: %d shapes' % (layer, len(shapes)))
+
+    def do_plan(self, on):
+        try:
+            if on:
+                self.draw_plan()
+                self.plan_btn.setText('Hide the plan')
+            else:
+                self.erase_plan()
+                self.plan_btn.setText('Show the plan on the board')
+        except cradl_bridge.NotInKiCad as ex:
+            self.note(str(ex))
+
+    # ---------------------------------------------------------------- build and render
+    def on_output(self):
+        self.pstate['buf'] += bytes(self.proc.readAllStandardOutput())
+        *lines, self.pstate['buf'] = self.pstate['buf'].split(b'\n')
         for raw in lines:
             line = raw.decode('utf-8', 'replace').strip()
             if not line:
@@ -144,96 +497,104 @@ def main(argv):
             try:
                 ev = json.loads(line)
             except ValueError:
-                say(line)
+                self.say(line)
                 continue
             kind = ev.get('event')
             if kind == 'step':
-                say('== %s' % ev.get('name'))
-                status.showMessage(ev.get('name', ''))
+                self.say('== %s' % ev.get('name'))
+                self.status.showMessage(ev.get('name', ''))
             elif kind == 'log':
-                say(ev.get('line', ''))
-            elif kind == 'done':
-                if ev.get('code'):
-                    say('== %s failed (%s)' % (ev.get('name'), ev.get('code')))
+                self.say(ev.get('line', ''))
+            elif kind == 'done' and ev.get('code'):
+                self.say('== %s failed (%s)' % (ev.get('name'), ev.get('code')))
             elif kind == 'tools':
                 found = {k: v for k, v in ev.items() if k != 'event'}
-                tools_lbl.setText('   '.join('%s: %s' % (k, (' '.join(v) if isinstance(v, list) else v) or 'not found')
-                                             for k, v in found.items()))
+                self.tools_lbl.setText('   '.join('%s: %s' % (k, (' '.join(v) if isinstance(v, list) else v) or 'not found')
+                                                  for k, v in found.items()))
 
-    def on_finished(code, _status):
-        on_output()
-        status.showMessage('finished (%s)' % code if code else 'done', 8000)
-        after, state['after'] = state['after'], None
+    def on_finished(self, code, _status):
+        self.on_output()
+        self.status.showMessage('finished (%s)' % code if code else 'done', 8000)
+        after, self.pstate['after'] = self.pstate['after'], None
         if after:
             after(code)
-        refresh()
+        self.refresh_buttons()
 
-    proc.readyReadStandardOutput.connect(on_output)
-    proc.readyReadStandardError.connect(lambda: say(bytes(proc.readAllStandardError()).decode('utf-8', 'replace').rstrip()))
-    proc.finished.connect(on_finished)
+    def start(self, args, after=None):
+        env = self.Qt.QProcessEnvironment.systemEnvironment()
+        if self.kicad_cli and not env.contains('CRADL_KICAD_CLI'):
+            env.insert('CRADL_KICAD_CLI', self.kicad_cli)      # the running KiCad's own kicad-cli
+        self.proc.setProcessEnvironment(env)
+        self.pstate['after'] = after
+        self.proc.start(sys.executable, ['-u', os.path.join(self.home, 'cradl'), '--json'] + args)
+        self.refresh_buttons()
 
-    def start(args, after=None):
-        env = QtCore.QProcessEnvironment.systemEnvironment()
-        if kicad_cli and not env.contains('CRADL_KICAD_CLI'):
-            env.insert('CRADL_KICAD_CLI', kicad_cli)      # the running KiCad's own kicad-cli
-        proc.setProcessEnvironment(env)
-        state['after'] = after
-        proc.start(sys.executable, ['-u', os.path.join(home, 'cradl'), '--json'] + args)
-        refresh()
+    def do_new_cfg(self):
+        self.ensure_config()
+        self.reload()
 
-    def do_new_cfg():
-        with open(cfg_path, 'w') as fh:
-            json.dump(STARTER, fh, indent=1)
-            fh.write('\n')
-        say('wrote a starter config: %s' % cfg_path)
-        refresh()
+    def do_build(self):
+        W = self.W
+        if self.bridge.live:
+            ask = W.QMessageBox.question(self.win, 'CRADL', 'CRADL builds from the saved board file. Save the board in '
+                                         'KiCad first?', W.QMessageBox.Save | W.QMessageBox.Ignore | W.QMessageBox.Cancel)
+            if ask == W.QMessageBox.Cancel:
+                return
+            if ask == W.QMessageBox.Save:
+                self.bridge.save()
+        if self.plan_btn.isChecked():                       # the plan is drawing, not board: off while it builds
+            self.plan_btn.setChecked(False)
+        self.log.clear()
+        self.tabs.setCurrentIndex(2)
+        self.start(['build', self.board_path, self.cfg_path, self.out_dir])
 
-    def do_build():
-        log.clear()
-        start(['build', board, cfg_path, out_dir])
-
-    def do_render():
-        png = os.path.join(out_dir, 'render-%s.png' % view.currentText())
+    def do_render(self):
+        png = os.path.join(self.out_dir, 'render-%s.png' % self.view.currentText())
 
         def show(code):
             if code == 0 and os.path.isfile(png):
-                state['png'] = png
-                fit()
-        start(['render', board, out_dir, png, '--view', view.currentText()], after=show)
+                self.pstate['png'] = png
+                self.fit_pic()
+        self.start(['render', self.board_path, self.out_dir, png, '--view', self.view.currentText()], after=show)
 
-    def fit():
-        if state['png']:
-            pm = QtGui.QPixmap(state['png'])
-            pic.setPixmap(pm.scaled(pic.size(), QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation))
+    def fit_pic(self):
+        if self.pstate['png']:
+            pm = self.QtGui.QPixmap(self.pstate['png'])
+            self.pic.setPixmap(pm.scaled(self.pic.size(), self.Qt.Qt.KeepAspectRatio, self.Qt.Qt.SmoothTransformation))
 
-    def do_cancel():
-        if proc.state() != QtCore.QProcess.NotRunning:
-            proc.kill()
-            say('== cancelled')
+    def do_cancel(self):
+        if self.proc.state() != self.Qt.QProcess.NotRunning:
+            self.proc.kill()
+            self.say('== cancelled')
 
-    def do_open():
-        QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(out_dir))
 
-    new_cfg.clicked.connect(do_new_cfg)
-    build.clicked.connect(do_build)
-    render.clicked.connect(do_render)
-    cancel.clicked.connect(do_cancel)
-    open_out.clicked.connect(do_open)
-    win.resizeEvent = lambda e: (QtWidgets.QMainWindow.resizeEvent(win, e), fit())
-
+def main(argv, bridge=None):
+    from PySide6 import QtCore, QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(argv[:1])
+    home = cradl_home()
+    why = None
+    if bridge is None:
+        if '--board' in argv:
+            bridge = cradl_bridge.FileBridge(os.path.abspath(argv[argv.index('--board') + 1]))
+        else:
+            try:
+                bridge = cradl_bridge.KiCadBridge()
+            except Exception as ex:                          # not started by KiCad, or no board open
+                why = str(ex)
+    w = Window(bridge, home, app)
     if not home:
-        say('CRADL not found beside the plugin: set CRADL_HOME to the folder holding the cradl command')
-    if not board:
-        say('No board: %s' % (why or 'open a board in the PCB editor and start CRADL from its toolbar'))
-    refresh()
-    win.show()
+        w.say('CRADL not found beside the plugin: set CRADL_HOME to the folder holding the cradl command')
+    if not bridge:
+        w.say('No board: %s' % (why or 'open a board in the PCB editor and start CRADL from its toolbar'))
+        w.board_lbl.setText('no board: %s' % why if why else 'no board')
+    w.win.show()
     if home:
-        start(['tools'])
+        w.start(['tools'])
     if os.environ.get('CRADL_WINDOW_SELFTEST'):            # tests: report what the window shows, then close
         def report():
-            print(json.dumps({'board': board_lbl.text(), 'config': cfg_lbl.text(), 'tools': tools_lbl.text(),
-                              'buttons': {b_.text(): b_.isEnabled() for b_ in (new_cfg, build, render, cancel, open_out)},
-                              'log': log.toPlainText()}), flush=True)
+            print(json.dumps({'board': w.board_lbl.text(), 'config': w.cfg_lbl.text(), 'tools': w.tools_lbl.text(),
+                              'buttons': {b_.text(): b_.isEnabled() for b_ in (w.new_cfg, w.build, w.render, w.cancel, w.open_out)},
+                              'suggestions': w.sug_head.text(), 'log': w.log.toPlainText()}), flush=True)
             app.quit()
         QtCore.QTimer.singleShot(int(os.environ['CRADL_WINDOW_SELFTEST']), report)
     return app.exec()
