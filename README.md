@@ -210,14 +210,22 @@ Connector routing metadata is recorded on each footprint with these fields:
 
 These are independent of `CRADL_ACCESS`, which continues to mean jumper or service access holes.
 
-**Implementation status:** the KiCad editor captures these fields; the board parser preserves them;
-and `cradl_access.py` produces a review-only 2D route candidate. It prefers a straight path and can
-search orthogonal detours around conservative footprint/keep-out boxes while respecting minimum
-bend-radius spacing. The proposed 2D centerline is drawn on the KiCad preview layer with an
-explicit UNVERIFIED label. This is not the finished cable router: it does not resolve the actual
-STEP cable-exit face, create a 3D swept cable solid, cut the slot into the conformal skins, or prove
-collision-free passage. Consequently, `cradl build` deliberately blocks when an exterior cable route
-is requested, rather than generate a case with the requested opening missing.
+**Implementation status:** the KiCad editor captures these fields; the parser preserves
+them; and `cradl_access.py` produces a review-only 2D route candidate, displayed on the KiCad plan
+layer as UNVERIFIED. On build, FreeCAD resolves the connector's directional planar face from its
+actual STEP solid and replans from the measured face center and Z height. It then creates a solid,
+bend-radius-aware cable envelope, checks it against the other assembly solids, PCB, ribs, contact
+stops, button flaps, fasteners and snap features, and cuts it through the affected conformal case
+piece(s). CRADL exports the exact cable envelope as a gauge STEP; `cradl verify` reimports it and
+checks that it clears every final case STEP piece. Missing/ambiguous STEP faces, blocked routes,
+collisions, invalid sweeps or gauge intersections fail the build instead of silently omitting the
+requested passage.
+
+Automatic mating-side windows for connectors close to an exterior face are still a separate task:
+the existing board-edge opening marker remains available, but CRADL does not yet infer a physical
+plug-insertion window for every near-wall connector. Local wall-thickness and structural adequacy
+around a generated passage also remain separate verification gates; a geometrically clear tunnel
+is not proof of print readiness.
 
 
 ### Automatic first-pass case design
