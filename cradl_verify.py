@@ -27,7 +27,7 @@ def finite(value):
 
 
 
-def sampled_wall_thickness(shape, max_samples=128, deflection_mm=0.6):
+def sampled_wall_thickness(shape, max_samples=128, deflection_mm=0.6, region_box=None):
     """Measure sampled normal thicknesses on a final solid; this is not a guaranteed global minimum.
 
     Surface triangle centroids are sampled deterministically. For each sample, the facet normal is
@@ -41,8 +41,25 @@ def sampled_wall_thickness(shape, max_samples=128, deflection_mm=0.6):
     if not vertices or not triangles:
         raise ValueError('case solid could not be tessellated for wall-thickness sampling')
     facet_count = len(triangles)
-    stride = max(1, int(math.ceil(facet_count / float(max_samples))))
-    selected = triangles[::stride][:max_samples]
+    candidate_triangles = triangles
+    if region_box is not None:
+        if (not isinstance(region_box, (list, tuple)) or len(region_box) != 6
+                or not all(finite(v) for v in region_box)):
+            raise ValueError('region_box must be six finite [xmin,ymin,zmin,xmax,ymax,zmax] values')
+        rx0, ry0, rz0, rx1, ry1, rz1 = [float(v) for v in region_box]
+        if rx0 >= rx1 or ry0 >= ry1 or rz0 >= rz1:
+            raise ValueError('region_box must have positive dimensions')
+        candidate_triangles = []
+        for indices in triangles:
+            a, b, d = (vertices[int(i)] for i in indices)
+            cx, cy, cz = ((a.x + b.x + d.x) / 3.0,
+                          (a.y + b.y + d.y) / 3.0,
+                          (a.z + b.z + d.z) / 3.0)
+            if rx0 <= cx <= rx1 and ry0 <= cy <= ry1 and rz0 <= cz <= rz1:
+                candidate_triangles.append(indices)
+    candidate_count = len(candidate_triangles)
+    stride = max(1, int(math.ceil(candidate_count / float(max_samples))))
+    selected = candidate_triangles[::stride][:max_samples]
     box = shape.BoundBox
     diagonal = math.sqrt(box.XLength ** 2 + box.YLength ** 2 + box.ZLength ** 2)
     ray_length = max(2.0, diagonal * 1.5)
@@ -94,12 +111,14 @@ def sampled_wall_thickness(shape, max_samples=128, deflection_mm=0.6):
         'deflection_mm': float(deflection_mm),
         'probe_offset_mm': round(probe, 4),
         'mesh_facets': facet_count,
+        'region_box_mm': [float(v) for v in region_box] if region_box is not None else None,
+        'candidate_facets': candidate_count,
         'sample_limit': int(max_samples),
         'sampled_facets': len(selected),
         'resolved_samples': len(samples),
         'unresolved_samples': unresolved,
         'degenerate_facets': degenerate,
-        'sample_cap_reached': facet_count > max_samples,
+        'sample_cap_reached': candidate_count > max_samples,
         'minimum_sampled_mm': round(samples[0]['thickness_mm'], 4) if samples else None,
         'minimum_location_mm': [round(v, 4) for v in samples[0]['at_mm']] if samples else None,
         'thin_samples': [
@@ -238,6 +257,7 @@ def verify(out_dir, config=None):
     # it and prove that it clears every exported case piece, rather than trusting the CAD return code.
     cable_routes = report.get('cable_routes', [])
     cable_route_results = []
+    cable_gauges = {}
     if not isinstance(cable_routes, list):
         add('cable_routes', 'blocker', 'The builder cable-route report is malformed.',
             ['report.json cable_routes=%r.' % cable_routes],
@@ -273,6 +293,8 @@ def verify(out_dir, config=None):
                         gauge = Part.read(gauge_path)
                         if gauge.isNull() or not gauge.Solids or not gauge.isValid() or gauge.Volume <= 0:
                             route_errors.append('Cable gauge STEP did not import as a valid solid.')
+                        else:
+                            cable_gauges[ref] = gauge
                     except Exception as ex:
                         route_errors.append('Cable gauge STEP import failed: %s: %s.' % (type(ex).__name__, ex))
             if gauge is not None:
@@ -571,6 +593,60 @@ def verify(out_dir, config=None):
         wall_evidence or ['No final case solids were available for sampling.'],
         'Define resin/process-specific minimums, validate sampling against known thin-wall coupons and higher-resolution local meshes, then compare every sampled region against those limits.')
 
+    # A separate, finer sample around each physical cable envelope helps localize wall
+    # thinning caused by an egress cut. The gauge's bounding box plus a small context margin
+    # defines the sampling window; no thickness threshold is assumed or inferred.
+    cable_path_wall_thickness = {}
+    route_refs = sorted({str(route.get('ref')) for route in cable_routes
+                         if isinstance(route, dict) and route.get('ref')})
+    for ref in route_refs:
+        gauge = cable_gauges.get(ref)
+        route_report = {'status': 'unavailable', 'pieces': {}}
+        if gauge is None:
+            route_report['reason'] = 'The exact cable gauge could not be imported; local wall sampling was not attempted.'
+            cable_path_wall_thickness[ref] = route_report
+            continue
+        gb = gauge.BoundBox
+        margin = 1.5
+        region = [gb.XMin - margin, gb.YMin - margin, gb.ZMin - margin,
+                  gb.XMax + margin, gb.YMax + margin, gb.ZMax + margin]
+        route_report.update({
+            'status': 'sampled',
+            'region_margin_mm': margin,
+            'region_source': 'imported cable gauge STEP bounding box plus context margin',
+            'region_box_mm': [round(float(v), 4) for v in region],
+            'pieces': {},
+        })
+        for piece_name, piece_shape in part_shapes.items():
+            try:
+                route_report['pieces'][piece_name] = sampled_wall_thickness(
+                    piece_shape, max_samples=256, deflection_mm=0.3, region_box=region)
+            except Exception as ex:
+                route_report['pieces'][piece_name] = {
+                    'method': 'deterministic tessellated surface-centroid inward normal rays',
+                    'guaranteed_global_minimum': False,
+                    'status': 'unavailable',
+                    'error': '%s: %s' % (type(ex).__name__, ex),
+                }
+        cable_path_wall_thickness[ref] = route_report
+    if cable_path_wall_thickness:
+        cable_path_evidence = []
+        for ref, route_result in sorted(cable_path_wall_thickness.items()):
+            for piece_name, sample in sorted(route_result.get('pieces', {}).items()):
+                if sample.get('minimum_sampled_mm') is None:
+                    cable_path_evidence.append(
+                        '%s/%s: no resolved local thickness samples (%s).' %
+                        (ref, piece_name, sample.get('error', sample.get('status', 'unavailable'))))
+                else:
+                    cable_path_evidence.append(
+                        '%s/%s: %.4f mm minimum sampled at %s; %d/%d rays resolved; cap reached=%s.' %
+                        (ref, piece_name, sample['minimum_sampled_mm'], sample['minimum_location_mm'],
+                         sample['resolved_samples'], sample['sampled_facets'], sample['sample_cap_reached']))
+        add('cable_path_wall_thickness', 'unverified',
+            'Wall thickness was sampled at finer resolution around each cable envelope; results are local samples, not a guaranteed minimum.',
+            cable_path_evidence,
+            'Inspect thin sampled regions in FreeCAD and validate them with a local mesh and application-specific strength/load cases before changing wall, rib or strain-relief geometry.')
+
     add('assembly_interference', 'unverified', 'Piece-to-piece mating and insertion/removal paths have not been proven by this check.',
         ['Designed lips, snaps and pegs require assembly-aware contact checks; simple pairwise intersection is insufficient.'],
         'Verify the assembled stack, snap engagement and straight removal path for every piece.')
@@ -597,6 +673,7 @@ def verify(out_dir, config=None):
         'counts': counts,
         'parts': part_results,
         'wall_thickness': wall_thickness,
+        'cable_path_wall_thickness': cable_path_wall_thickness,
         'cable_routes': cable_route_results if isinstance(cable_routes, list) else [],
         'checks': checks,
     }
