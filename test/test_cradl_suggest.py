@@ -74,7 +74,7 @@ check('J1: through the right wall, moulded to the USB-C shell',
 # Classification alone must never create an exterior access hole. The access intent and
 # selected side are independent, explicit design inputs.
 unspecified_board_text = BOARD.replace(
-    '    (property "CRADL_ACCESS_INTENT" "external")\\n', '')
+    '    (property "CRADL_ACCESS_INTENT" "external")\n', '')
 unspecified_result = cs.suggest(ck.read_board_text(unspecified_board_text), {})
 check('connector with unspecified exterior-access intent gets no automatic opening or route',
       'opening:J1' not in [s['id'] for s in unspecified_result['suggestions']]
