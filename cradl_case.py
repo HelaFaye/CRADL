@@ -32,6 +32,7 @@ The rules, for any board:
     a heat-set insert's hole in the back half.
 """
 import json
+import math
 import os
 import re
 import sys
@@ -711,7 +712,7 @@ def main():
         def own_connector_solid(name, solid):
             bb_ = solid.BoundBox
             for own_name, center, xlen, ylen, zlen in own_model_bounds:
-                if (name == own_name and bb_.Center.distanceToPoint(center) < 0.01
+                if (name == own_name and (bb_.Center - center).Length < 0.01
                         and abs(bb_.XLength - xlen) < 0.01
                         and abs(bb_.YLength - ylen) < 0.01
                         and abs(bb_.ZLength - zlen) < 0.01):
@@ -1102,6 +1103,8 @@ def main():
                 cuts[i].append(prism(wide, floor - 1, floor))
                 cuts[i].append(prism(big_pts, z_out - 1, z_in + 0.01).cut(prism(flap_pts, z_out - 2, z_in + 1)))
                 cuts[i].append(prism(big_pts, z_in, zb + 0.01))          # free to move inside
+                protected_cable_features.append(('button flap %s' % bt.get('name', 'button'),
+                                                   prism(flap_pts, z_out, z_in)))
                 flap_cups.append((i, cyl(px, py, z_in - 0.01, face_ - gap, cup_o).cut(
                     cyl(px, py, z_in - 1, face_ + 1, cup_i))))
             else:
@@ -1115,6 +1118,8 @@ def main():
                 cuts[i].append(prism(dish_pts, z_out, top + 1))
                 cuts[i].append(prism(big_pts, z_in - 0.01, z_out + 1).cut(prism(flap_pts, z_in - 1, z_out + 2)))
                 cuts[i].append(prism(big_pts, zf, z_in))
+                protected_cable_features.append(('button flap %s' % bt.get('name', 'button'),
+                                                   prism(flap_pts, z_in, z_out)))
                 flap_cups.append((i, cyl(px, py, face_ + gap, z_in + 0.01, cup_o).cut(
                     cyl(px, py, face_ - 1, z_in + 1, cup_i))))
             E_ = resin['modulus'] if resin else 1800.0
