@@ -162,7 +162,8 @@ try:
     check('solid cable gauge is exported and traverses beyond the case outer wall',
           route.get('gauge_exported') is True and os.path.isfile(gauge_path)
           and os.path.getsize(gauge_path) > 0
-          and route.get('points', [[0, 0], [0, 0]])[-1][0] > 60.0,
+          and route.get('points', [[0, 0], [0, 0]])[-1][0] >
+              60.05 + 0.3 + 1.6 + route.get('swept_radius_mm', 0) + 0.5,
           str((gauge_name, route.get('points', [])[-2:] if route.get('points') else [])))
     cable_check = next((c for c in verify.get('checks', []) if c.get('id') == 'cable_passage:J10'), {})
     check('post-export verifier proves the gauge clears both conformal case STEP pieces',
