@@ -135,6 +135,19 @@ check('unknown CRADL_ROLE fails closed as a hard blocker',
       and any('U1:' in e for e in role_check['evidence']),
       str(role_check['evidence']))
 
+invalid_access_board = copy.deepcopy(board)
+connector_fp = next(fp for fp in invalid_access_board['footprints'] if fp['ref'] == 'J1')
+connector_fp.setdefault('fields', {})['CRADL_ACCESS_INTENT'] = 'outside-ish'
+invalid_access_report = ca.assess(invalid_access_board, cfg, ROOT)
+access_intent_check = next(c for c in invalid_access_report['checks']
+                           if c['id'] == 'connector_access_intent')
+check('unknown CRADL_ACCESS_INTENT fails closed as a hard blocker',
+      access_intent_check['status'] == 'blocker'
+      and invalid_access_report['status'] == 'blocked'
+      and any('J1:' in e for e in access_intent_check['evidence']),
+      str(access_intent_check['evidence']))
+
+
 calibrated = dict(cfg, print_scale=[1.0183, 1.0163, 1.0101],
                   calibration={'shrink_pct': {'x': 1.8, 'y': 1.6, 'z': 1.0},
                                'print_scale': [1.0183, 1.0163, 1.0101]})
