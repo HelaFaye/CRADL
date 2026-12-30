@@ -445,6 +445,10 @@ class LoadsTab:
         i = self.place.currentIndex()
         at = self._places[i][1] if 0 <= i < len(self._places) else [0.0, 0.0]
         ld = self.w.cv.preset_load(self.preset.currentText(), at)
+        # Grip presets normally target a case edge. An explicit resolved connector
+        # port is more specific and must remain the selected physical load location.
+        if isinstance(at, dict) and 'port' in at:
+            ld['at'] = dict(at)
         ld['name'] = '%s, %s' % (self.preset.currentText(), self.place.currentText() if not self.preset.currentText().startswith('grip') else 'across the case')
         self.table.append(ld)
 
