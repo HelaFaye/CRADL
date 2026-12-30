@@ -120,7 +120,8 @@ u1 = by.get('pocket:U1', {}).get('change', {}).get('zone')
 check("U1's pocket: its own antenna keep-out, on the back", u1 == {'name': 'CRADL pocket (U1 antenna)', 'layer': 'B.Cu',
                                                                   'box': [21, 15, 39, 21]}, str(u1))
 cov = {(c['kind'], c['ref']) for c in res['covered']}
-check('covered: J3 (marked), DS1 (under a window)', cov == {('opening', 'J3'), ('window', 'DS1')}, str(cov))
+check('covered: J2 (exterior access unspecified), J3 (marked), DS1 (under a window)',
+      cov == {('connector_access', 'J2'), ('opening', 'J3'), ('window', 'DS1')}, str(cov))
 
 board_no_window = ck.read_board_text(BOARD.replace('(name "CRADL window (screen)")', '(name "not a CRADL window")'))
 no_window = {s['id']: s for s in cs.suggest(board_no_window, {})['suggestions']}

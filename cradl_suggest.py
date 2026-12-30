@@ -173,6 +173,7 @@ def suggest(board, cfg):
                 value = exit_direction + (' shape+0.5' if shaped else '')
                 evidence = [
                     'CRADL_ACCESS_INTENT explicitly requests exterior access.',
+                    *(['CRADL_ROLE explicitly classifies this footprint as a connector'] if explicit_role else []),
                     'CRADL_CABLE_EXIT selects the %s mating side.' % exit_direction,
                     'The footprint courtyard is %.2f mm from the selected %s board edge (direct-aperture candidate threshold %.2f mm).'
                     % (gaps[exit_direction], exit_direction, EDGE_REACH),
@@ -199,6 +200,7 @@ def suggest(board, cfg):
 
             evidence = [
                 'CRADL_ACCESS_INTENT explicitly requests exterior access.',
+                *(['CRADL_ROLE explicitly classifies this footprint as a connector'] if explicit_role else []),
                 'A direct mating aperture is not selected because the chosen side is not within %.2f mm of its matching board edge.'
                 % EDGE_REACH,
                 'Mating/cable exit direction: %s.' % (exit_direction or 'not supplied'),
