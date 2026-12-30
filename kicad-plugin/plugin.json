@@ -1,0 +1,30 @@
+{
+  "$schema": "https://go.kicad.org/api/schemas/v1",
+  "identifier": "com.github.helafaye.cradl",
+  "name": "CRADL",
+  "description": "Conformal Relief and Direct Contact Layout: a 3D-printed case generated from the board, its walls sized from its resin",
+  "runtime": {
+    "type": "python",
+    "min_version": "3.9"
+  },
+  "actions": [
+    {
+      "identifier": "cradl-window",
+      "name": "CRADL case",
+      "description": "Open CRADL: build the board's case, see it, check its strength",
+      "show-button": true,
+      "scopes": [
+        "pcb"
+      ],
+      "entrypoint": "cradl_action.py",
+      "icons-light": [
+        "icon-light.png",
+        "icon-light@2x.png"
+      ],
+      "icons-dark": [
+        "icon-dark.png",
+        "icon-dark@2x.png"
+      ]
+    }
+  ]
+}

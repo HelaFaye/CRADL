@@ -21,7 +21,13 @@ up, build it, see it, check its strength, make the calibration print, export wha
 - **Limits of the IPC API in KiCad 9 and 10**: it talks only to a running KiCad GUI, and cannot
   plot or export (added in KiCad 11) ([CI write-up](https://adamws.github.io/using-the-new-kicad-ipc-api-in-a-ci-environment)).
   CRADL's STEP export already uses `kicad-cli`, which stays.
-- To verify before building: how a plugin declares its Python dependencies for the managed
+- Checked 30 December 2026 from KiCad 10.0.9's own schema (`/usr/share/kicad/schemas/api.v1.schema.json`)
+  and kicad-python's sample plugins: `plugin.json` (identifier, name, description, runtime python,
+  actions with entrypoint, scopes, show-button, light and dark icons), a `requirements.txt` beside
+  it, KICAD_API_SOCKET and KICAD_API_TOKEN set for the plugin, `KiCad().get_board()` for the open
+  board, `get_kicad_binary_path('kicad-cli')`; plugins in `~/.local/share/kicad/<version>/plugins`
+  on Linux, the API server enabled in Preferences > Plugins.
+- Still to verify: how a plugin declares its Python dependencies for the managed
   environment, the supported Python versions (a list post put them at 3.9-3.12), and whether
   `kipy` reaches footprint fields and rule areas (zones) for writing as well as reading.
 
@@ -109,7 +115,10 @@ out-of-memory killer may stop it.
    board.json today as the reference), and JSON progress. Useful on its own; nothing else waits on
    KiCad.
 2. **The plugin's skeleton**: `plugin.json`, the toolbar action, the window, reading the open
-   board over IPC, running a build, showing its log and a render.
+   board over IPC, running a build, showing its log and a render. (Started 30 December 2026:
+   `kicad-plugin/`: plugin.json valid against KiCad 10.0.9's own schema, a Qt window that finds
+   the open board through kicad-python, starts a config, builds and renders through `cradl --json`
+   with a live log and Cancel; tested offscreen; not yet run inside KiCad.)
 3. **Editing**: the Parts, Features and Loads tabs writing fields, rule areas and the config.
 4. **Results in KiCad**: the case footprint in the 3D viewer, strength peaks as markers, the
    calibration workflow.
