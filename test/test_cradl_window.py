@@ -116,8 +116,8 @@ try:
     # Earlier suggestions used the explicit external intent already present on the fixture.
     k.calls.clear()
     k.board_text = BOARD.replace(
-        '    (property "CRADL_ACCESS_INTENT" "external")\\n', '').replace(
-        '    (property "CRADL_CABLE_EXIT" "right")\\n', '')
+        '    (property "CRADL_ACCESS_INTENT" "external")\n', '').replace(
+        '    (property "CRADL_CABLE_EXIT" "right")\n', '')
     w.reload()
     k.calls.clear()
     k.sel = ['J1']
