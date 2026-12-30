@@ -237,29 +237,50 @@ def verify(out_dir, config=None):
         add('recess_accuracy', 'pass', 'The builder reports shaped component reliefs without box fallbacks.')
 
     buttons = report.get('buttons', [])
-    failed_buttons = [b for b in buttons if isinstance(b, dict) and
-                      finite(b.get('strain_at_hinge')) and finite(b.get('strain_allowed')) and
-                      b['strain_at_hinge'] > b['strain_allowed'] + 1e-4]
-    if failed_buttons:
-        add('button_flexures', 'blocker', 'One or more button flexures exceed their configured allowable hinge strain.',
-            ['Hinge strain %.4f exceeds %.4f.' % (b['strain_at_hinge'], b['strain_allowed'])
-             for b in failed_buttons],
-            'Re-size the flap from the selected resin and travel, or choose a different button mechanism.')
+    if not isinstance(buttons, list):
+        add('button_flexures', 'blocker', 'The builder button-flexure report is malformed.',
+            ['report.json buttons=%r.' % buttons], 'Rebuild the case and inspect button feature generation.')
+    elif not buttons:
+        add('button_flexures', 'pass', 'No button flexures are configured in this case.')
     else:
-        add('button_flexures', 'pass', 'No button flap exceeds its recorded allowable hinge strain.')
+        missing_button_data = [b for b in buttons if not isinstance(b, dict) or
+                               not finite(b.get('strain_at_hinge')) or not finite(b.get('strain_allowed')) or
+                               not finite(b.get('flap_force_n')) or not finite(b.get('cup_height_mm'))]
+        failed_buttons = [b for b in buttons if isinstance(b, dict) and
+                          finite(b.get('strain_at_hinge')) and finite(b.get('strain_allowed')) and
+                          b['strain_at_hinge'] > b['strain_allowed'] + 1e-4]
+        if failed_buttons:
+            add('button_flexures', 'blocker', 'One or more button flexures exceed their configured allowable hinge strain.',
+                ['%s: hinge strain %.4f exceeds %.4f.' %
+                 (b.get('name', b.get('at')), b['strain_at_hinge'], b['strain_allowed'])
+                 for b in failed_buttons],
+                'Re-size the flap from the selected resin and travel, or choose a different button mechanism.')
+        elif missing_button_data:
+            add('button_flexures', 'unverified', 'One or more button flexure results are incomplete.',
+                ['Incomplete builder records: %d of %d.' % (len(missing_button_data), len(buttons))],
+                'Rebuild the button features and verify hinge strain, flap force and cup reach.')
+        else:
+            add('button_flexures', 'pass', 'Every button flexure has valid recorded hinge-strain and reach data.',
+                ['Button flexures checked: %d.' % len(buttons)])
 
     snap = report.get('snaps')
     if report.get('fasten') == 'snap':
         if not isinstance(snap, dict):
             add('snap_flexures', 'blocker', 'Snap fastening was selected but no snap verification data was emitted.',
                 ['report.json snaps=%r.' % snap], 'Rebuild with a supported snap/lip configuration.')
-        elif finite(snap.get('strain_at_root')) and finite(snap.get('strain_allowed')) and snap['strain_at_root'] > snap['strain_allowed'] + 1e-4:
+        elif not finite(snap.get('strain_at_root')) or not finite(snap.get('strain_allowed')):
+            add('snap_flexures', 'unverified', 'Snap strain data is incomplete.',
+                ['Root strain: %r; allowable: %r.' % (snap.get('strain_at_root'), snap.get('strain_allowed'))],
+                'Rebuild and verify the snap tongue or tab strain against the selected resin.')
+        elif snap['strain_at_root'] > snap['strain_allowed'] + 1e-4:
             add('snap_flexures', 'blocker', 'The snap tongue root strain exceeds its configured allowable strain.',
                 ['Root strain %.4f; allowable %.4f.' % (snap['strain_at_root'], snap['strain_allowed'])],
                 'Re-size the snap geometry for the selected resin and opening deflection.')
         else:
-            add('snap_flexures', 'pass', 'Snap tongue strain is within its recorded allowable value.',
-                ['Root strain: %r; allowable: %r.' % (snap.get('strain_at_root'), snap.get('strain_allowed'))])
+            add('snap_flexures', 'pass', 'Snap flexure strain is within its recorded allowable value.',
+                ['Style: %r.' % snap.get('style'),
+                 'Tongues: %r; inside tabs: %r.' % (snap.get('tongues'), snap.get('tabs')),
+                 'Root strain: %r; allowable: %r.' % (snap.get('strain_at_root'), snap.get('strain_allowed'))])
     else:
         add('snap_flexures', 'pass', 'Snap flexures are not used by this fastening configuration.')
 
