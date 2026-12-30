@@ -112,6 +112,29 @@ try:
     w.poll_selection()
     check('two selected: nothing to choose', not w.part_apply.isEnabled())
 
+    # connector access: separate from CRADL_ACCESS jumper/service holes
+    k.calls.clear()
+    k.sel = ['J2']
+    w.poll_selection()
+    w.access_intent_box.setCurrentIndex(w.access_intent_box.findData('external'))
+    w.cable_profile_box.setCurrentIndex(w.cable_profile_box.findData('custom'))
+    w.cable_exit_box.setCurrentText('right')
+    w.cable_diameter_box.setValue(3.2)
+    w.cable_bend_box.setValue(12.0)
+    w.cable_clearance_box.setValue(0.2)
+    w.part_apply.click()
+    check('external connector access writes explicit cable intent, custom envelope and exit direction',
+          k.calls == [
+              ('set_field', 'J2', 'CRADL_ACCESS_INTENT', 'external'),
+              ('set_field', 'J2', 'CRADL_CABLE_PROFILE', 'custom'),
+              ('set_field', 'J2', 'CRADL_CABLE_EXIT', 'right'),
+              ('set_field', 'J2', 'CRADL_CABLE_DIAMETER', '3.2'),
+              ('set_field', 'J2', 'CRADL_CABLE_BEND_RADIUS', '12.0'),
+              ('set_field', 'J2', 'CRADL_CABLE_CLEARANCE', '0.2'),
+          ], str(k.calls))
+    check('connector access controls remain distinct from jumper/service access',
+          ('set_field', 'J2', 'CRADL_ACCESS', 'open') not in k.calls)
+
     # the plan
     k.calls.clear()
     w.plan_btn.setChecked(True)
