@@ -157,7 +157,7 @@ internal_board['footprints'][0]['fields']['CRADL_ACCESS_INTENT'] = 'internal'
 internal_result = ca.synthesize(internal_board, access_config)
 check('connector explicitly marked internal does not receive an exterior route',
       not internal_result['board'].get('cable_routes')
-      and not [d for d in internal_result['decisions'] if d.get('kind') == 'cable_route'))
+      and not [d for d in internal_result['decisions'] if d.get('kind') == 'cable_route'])
 
 # FEM mesh convergence must compare the same application loads on unchanged geometry.
 coarse = {
