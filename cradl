@@ -292,6 +292,8 @@ def cmd_auto_pipeline(args):
         'strength_iterations': [],
         'strength': {'status': 'not_started', 'converged': False},
         'verification': {'status': 'not_run', 'ready_to_print': False},
+        'calibration': {'status': 'not_started'},
+        'print_export': {'status': 'not_requested'},
         'render': {'status': 'not_requested'},
         'limits': [
             'No application load case is invented; only configured loads are solved.',
@@ -430,6 +432,50 @@ def cmd_auto_pipeline(args):
             'counts': {'blockers': 1, 'review': 0, 'unverified': 0, 'passed': 0},
         }
 
+    # Manufacturing handoff: provide the calibration coupon automatically until a complete
+    # measured X/Y/Z process calibration is recorded. With a verified record, export calibrated
+    # STL + STEP parts automatically instead of requiring a second manual command.
+    calibration_check = next((item for item in assessment.get('checks', [])
+                              if item.get('id') == 'print_calibration'), {})
+    calibration_dir = os.path.join(out, 'calibration')
+    if calibration_check.get('status') == 'pass' and report['verification'].get('geometry_integrity_passed'):
+        print_dir = os.path.join(out, 'print')
+        export_env = dict(os.environ, CRADL_CASE=out, CRADL_CONFIG=resolved_path, CRADL_OUT=print_dir)
+        export_code = run('export calibrated print files',
+                          fc + [os.path.join(HERE, 'cradl_export.py')], env=export_env)
+        expected = [os.path.join(print_dir, name + '_print.stl') for name in
+                    json.load(open(os.path.join(out, 'report.json'), encoding='utf-8')).get('files', [])]
+        present = [path for path in expected if os.path.isfile(path) and os.path.getsize(path) > 0]
+        report['print_export'] = {
+            'status': 'complete' if export_code == 0 and len(present) == len(expected) else 'failed',
+            'exit_code': export_code,
+            'directory': print_dir,
+            'files': present,
+            'expected_files': len(expected),
+        }
+    else:
+        calibration_env = dict(os.environ, CRADL_BOARD=os.path.join(out, 'board.json'),
+                               CRADL_CONFIG=resolved_path, CRADL_OUT=calibration_dir)
+        calibration_code = run('generate printer/resin calibration coupon',
+                                fc + [os.path.join(HERE, 'cradl_calibrate.py')], env=calibration_env)
+        calibration_files = {
+            'step': os.path.join(calibration_dir, 'calibration.step'),
+            'stl': os.path.join(calibration_dir, 'calibration.stl'),
+            'measurements': os.path.join(calibration_dir, 'calibration.json'),
+        }
+        complete = calibration_code == 0 and all(
+            os.path.isfile(path) and os.path.getsize(path) > 0 for path in calibration_files.values())
+        report['calibration'] = {
+            'status': 'ready_to_measure' if complete else 'failed',
+            'exit_code': calibration_code,
+            'directory': calibration_dir,
+            'files': calibration_files if complete else {},
+            'next_step': (
+                'Print calibration.stl flat and unscaled using the intended resin/orientation/cure; '
+                'measure every feature in calibration.json, fill its measured field, then run '
+                'cradl calibrate measure calibration.json --apply CRADL.resolved.json.'
+            ),
+        }
     if a.render:
         png = os.path.join(out, 'case-exploded.png')
         render_code = cmd_render([board_path, out, png, '--view', 'exploded'])
@@ -440,7 +486,9 @@ def cmd_auto_pipeline(args):
     report['source_files_modified'] = False
     blockers = report['verification'].get('counts', {}).get('blockers', 0)
     verification_missing = report['verification'].get('status') in ('missing_report', 'unreadable')
+    export_failed = report['print_export'].get('status') == 'failed'
     report['status'] = ('geometry_failed' if verify_code or blockers or verification_missing
+                        else 'print_export_failed' if export_failed
                         else 'built_needs_strength_review' if report['strength']['status'] != 'stable' and derived_config.get('loads')
                         else 'built_not_print_ready')
     write_json(auto_path, report)
@@ -448,6 +496,8 @@ def cmd_auto_pipeline(args):
          ready_to_print=report['verification'].get('ready_to_print', False))
     if verify_code or blockers or verification_missing:
         return 1
+    if export_failed:
+        return 3
     if derived_config.get('loads') and report['strength']['status'] != 'stable':
         return 3
     return 0
