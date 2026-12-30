@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """cradl -- CRADL from one command (doc/PLUGIN.md, step 1).
 
-    cradl build BOARD.kicad_pcb CRADL.json OUTDIR      the case: OUTDIR/back.step, front.step, report.json
+    cradl build BOARD.kicad_pcb CRADL.json OUTDIR      automatic design, bounded sizing loop, rebuild and verify
+    cradl build --manual BOARD.kicad_pcb CRADL.json OUTDIR legacy one-pass build
+    cradl auto BOARD.kicad_pcb CRADL.json OUTDIR       explicit alias for the automatic build
     cradl board BOARD.kicad_pcb OUT.json               what CRADL reads from the board (no KiCad needed)
     cradl assess BOARD.kicad_pcb [CRADL.json] [--json] [--strict] pre-build readiness gates
     cradl verify OUTDIR [CRADL.json]                    verify the built STEP parts and functional geometry report
@@ -182,25 +184,305 @@ def cmd_preview(args):
     return subprocess.call([sys.executable, '-I', os.path.join(HERE, 'cradl_plan.py')] + args + (['--json'] if JSON else []))
 
 
-def cmd_build(args):
-    if len(args) != 3:
-        raise SystemExit('cradl build BOARD.kicad_pcb CRADL.json OUTDIR')
-    board, config, out = os.path.abspath(args[0]), os.path.abspath(args[1]), os.path.abspath(args[2])
+def write_json(path, value):
+    """write a complete JSON artifact atomically; never touch the user's source config."""
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as stream:
+        json.dump(value, stream, indent=2)
+        stream.write('\\n')
+    os.replace(tmp, path)
+
+
+def _build_case(board_path, config_path, out, board_spec, kc=None, fc=None):
+    """One deterministic board STEP + FreeCAD case build using a supplied derived manifest."""
+    kc = kc or need('kicad-cli', find_kicad_cli(), 'Install KiCad 9 or 10, or set CRADL_KICAD_CLI.')
+    fc = fc or need('FreeCAD (freecadcmd)', find_freecadcmd(),
+                    'Install FreeCAD (freecad.org), or set CRADL_FREECADCMD to its freecadcmd.')
     os.makedirs(out, exist_ok=True)
+    code = run('export board STEP', [kc, 'pcb', 'export', 'step', '--no-dnp', '--subst-models', '-f',
+                                     '-o', os.path.join(out, 'board.step'), board_path])
+    if code:
+        return code
+    write_json(os.path.join(out, 'board.json'), board_spec)
+    env = dict(os.environ, CRADL_BOARD=os.path.join(out, 'board.json'),
+               CRADL_STEP=os.path.join(out, 'board.step'),
+               CRADL_CONFIG=config_path, CRADL_OUT=out)
+    return run('build case geometry', fc + [os.path.join(HERE, 'cradl_case.py')], env=env)
+
+
+def _config_snapshot(path):
+    with open(path, encoding='utf-8') as stream:
+        value = json.load(stream)
+    return value, json.dumps(value, sort_keys=True, separators=(',', ':'))
+
+
+def _auto_report_path(out):
+    return os.path.join(out, 'auto.json')
+
+
+def cmd_auto_pipeline(args):
+    """derive, build, size from configured loads, rebuild to a bounded fixed point, and verify."""
+    import argparse
+    ap = argparse.ArgumentParser(prog='cradl build')
+    ap.add_argument('board', help='source KiCad board; never modified')
+    ap.add_argument('config', help='source CRADL JSON, or - to use schema defaults')
+    ap.add_argument('out', help='build workspace and generated reports')
+    ap.add_argument('--no-auto-features', action='store_true',
+                    help='build only explicit board/config features; do not synthesize candidates')
+    ap.add_argument('--max-strength-iterations', type=int, default=5,
+                    help='maximum apply/rebuild cycles for configured FEM load cases (default 5)')
+    ap.add_argument('--size', type=float, default=1.4, help='global FEM mesh size in mm (default 1.4)')
+    ap.add_argument('--fine', type=float, default=0.6,
+                    help='FEM refinement size around loads, walls and joints in mm (default 0.6)')
+    ap.add_argument('--render', action='store_true', help='also render an exploded case preview')
+    a = ap.parse_args(args)
+    if a.max_strength_iterations < 1 or a.max_strength_iterations > 12:
+        ap.error('--max-strength-iterations must be between 1 and 12')
+    if a.size <= 0 or a.fine <= 0:
+        ap.error('--size and --fine must be positive')
+
+    board_path = os.path.abspath(a.board)
+    out = os.path.abspath(a.out)
+    config_source = None if a.config == '-' else os.path.abspath(a.config)
+    if not os.path.isfile(board_path):
+        ap.error('board does not exist: %s' % board_path)
+    if config_source and not os.path.isfile(config_source):
+        ap.error('configuration does not exist: %s (use - for schema defaults)' % config_source)
+
+    os.makedirs(out, exist_ok=True)
+    resolved_path = os.path.join(out, 'CRADL.resolved.json')
+    auto_path = _auto_report_path(out)
+    import cradl_auto
+    import cradl_assess
+    import cradl_kicad
+
+    if config_source:
+        with open(config_source, encoding='utf-8') as stream:
+            user_config = json.load(stream)
+        config_base = os.path.dirname(config_source)
+    else:
+        user_config = {}
+        config_base = HERE
+
+    source_board = cradl_kicad.read_board(board_path)
+    synthesis = cradl_auto.synthesize(source_board, user_config,
+                                      auto_features=not a.no_auto_features)
+    derived_board, derived_config = synthesis['board'], synthesis['config']
+    assessment = cradl_assess.assess(derived_board, derived_config, config_base)
+    report = {
+        'automation_version': 1,
+        'status': 'preflight',
+        'source': {
+            'board': board_path,
+            'config': config_source,
+            'source_files_modified': False,
+        },
+        'outputs': {
+            'board_source': os.path.join(out, 'board.source.json'),
+            'board_derived': os.path.join(out, 'board.json'),
+            'resolved_config': resolved_path,
+            'synthesis': os.path.join(out, 'synthesis.json'),
+            'assessment': os.path.join(out, 'assessment.json'),
+            'build_report': os.path.join(out, 'report.json'),
+            'verification': os.path.join(out, 'verify.json'),
+        },
+        'feature_decisions': synthesis['decisions'],
+        'covered_features': synthesis.get('covered', []),
+        'strength_iterations': [],
+        'strength': {'status': 'not_started', 'converged': False},
+        'verification': {'status': 'not_run', 'ready_to_print': False},
+        'render': {'status': 'not_requested'},
+        'limits': [
+            'No application load case is invented; only configured loads are solved.',
+            'No display aperture is inferred from a courtyard; active/viewing dimensions must be explicit on the board.',
+            'No printer/resin calibration is invented; print readiness requires measured X/Y/Z calibration.',
+            'Geometry and FEM checks do not prove physical fit, fatigue, thermal performance or RF behaviour.',
+        ],
+    }
+    write_json(os.path.join(out, 'board.source.json'), source_board)
+    write_json(os.path.join(out, 'board.json'), derived_board)
+    write_json(resolved_path, derived_config)
+    write_json(report['outputs']['synthesis'], {
+        'decisions': synthesis['decisions'],
+        'suggestions': synthesis.get('suggestions', []),
+        'covered': synthesis.get('covered', []),
+    })
+    write_json(report['outputs']['assessment'], assessment)
+    if not assessment['ready_to_build']:
+        report['status'] = 'blocked_before_build'
+        report['preflight'] = assessment
+        write_json(auto_path, report)
+        emit(event='done', name='automatic design preflight', code=2)
+        return 2
+
     kc = need('kicad-cli', find_kicad_cli(), 'Install KiCad 9 or 10, or set CRADL_KICAD_CLI.')
     fc = need('FreeCAD (freecadcmd)', find_freecadcmd(),
               'Install FreeCAD (freecad.org), or set CRADL_FREECADCMD to its freecadcmd.')
-    code = run('export STEP', [kc, 'pcb', 'export', 'step', '--no-dnp', '--subst-models', '-f',
-                               '-o', os.path.join(out, 'board.step'), board])
+    code = _build_case(board_path, resolved_path, out, derived_board, kc, fc)
     if code:
+        report['status'] = 'case_build_failed'
+        report['build_exit_code'] = code
+        write_json(auto_path, report)
         return code
-    code = run('read board', [sys.executable, '-I', os.path.join(HERE, 'cradl_kicad.py'), board,
-                              os.path.join(out, 'board.json')])
-    if code:
-        return code
-    env = dict(os.environ, CRADL_BOARD=os.path.join(out, 'board.json'), CRADL_STEP=os.path.join(out, 'board.step'),
-               CRADL_CONFIG=config, CRADL_OUT=out)
-    return run('case', fc + [os.path.join(HERE, 'cradl_case.py')], env=env)
+
+    # The FEM tool only sizes walls/ribs from application-specific loads already in the config.
+    if derived_config.get('loads'):
+        fem_python = find_fem_python()
+        if not fem_python:
+            report['strength'] = {
+                'status': 'unavailable',
+                'converged': False,
+                'reason': 'A Python with gmsh and scikit-fem was not found; the case was built but strength sizing was not run.',
+            }
+        else:
+            stable = False
+            strength_failed = False
+            for iteration in range(1, a.max_strength_iterations + 1):
+                try:
+                    before_cfg, before_text = _config_snapshot(resolved_path)
+                except (OSError, ValueError) as ex:
+                    report['strength'] = {'status': 'failed', 'converged': False,
+                                          'reason': 'Could not read resolved config before strength solve: %s' % ex}
+                    strength_failed = True
+                    break
+                strength_args = [fem_python, '-u', os.path.join(HERE, 'cradl_strength.py'),
+                                 resolved_path, out, '--apply', '--size', str(a.size), '--fine', str(a.fine)]
+                code = run('strength sizing %d/%d' % (iteration, a.max_strength_iterations), strength_args)
+                iteration_record = {'iteration': iteration, 'exit_code': code, 'size_mm': a.size, 'fine_mm': a.fine}
+                strength_file = os.path.join(out, 'strength.json')
+                if os.path.isfile(strength_file):
+                    archived = os.path.join(out, 'strength.iteration-%02d.json' % iteration)
+                    shutil.copy2(strength_file, archived)
+                    iteration_record['report'] = archived
+                if code:
+                    report['strength_iterations'].append(iteration_record)
+                    report['strength'] = {'status': 'failed', 'converged': False,
+                                          'reason': 'The FEM solver exited with code %d.' % code}
+                    strength_failed = True
+                    break
+                try:
+                    after_cfg, after_text = _config_snapshot(resolved_path)
+                except (OSError, ValueError) as ex:
+                    report['strength_iterations'].append(iteration_record)
+                    report['strength'] = {'status': 'failed', 'converged': False,
+                                          'reason': 'Strength output did not leave a readable config: %s' % ex}
+                    strength_failed = True
+                    break
+                changed = before_text != after_text
+                iteration_record.update({
+                    'config_changed': changed,
+                    'walls_mm': {key: after_cfg.get(key) for key in ('back_wall', 'top_wall', 'wall')},
+                    'rib_count': len(after_cfg.get('ribs', [])),
+                })
+                report['strength_iterations'].append(iteration_record)
+                if not changed:
+                    stable = True
+                    report['strength'] = {'status': 'stable', 'converged': True,
+                                          'iterations': iteration, 'final_config': resolved_path}
+                    break
+                # Apply the changed wall/rib geometry before the next FEM pass.
+                code = _build_case(board_path, resolved_path, out, derived_board, kc, fc)
+                if code:
+                    report['strength'] = {'status': 'rebuild_failed', 'converged': False,
+                                          'reason': 'The case rebuild after FEM sizing exited with code %d.' % code}
+                    strength_failed = True
+                    break
+            if not stable and not strength_failed:
+                report['strength'] = {
+                    'status': 'iteration_limit',
+                    'converged': False,
+                    'iterations': a.max_strength_iterations,
+                    'reason': 'Wall/rib sizing still changed on the final allowed FEM pass; increase the bound or inspect the sizing cycle.',
+                }
+                # The last applied config was already rebuilt; no convergence is claimed.
+    else:
+        report['strength'] = {
+            'status': 'not_configured',
+            'converged': False,
+            'reason': 'No application-specific loads were supplied; CRADL did not invent a thumb, finger, grip or other load.',
+        }
+
+    # Verify the final rebuilt solids, connector openings and the mechanical checks the builder records.
+    verify_env = dict(os.environ, CRADL_OUT=out, CRADL_CONFIG=resolved_path)
+    verify_code = run('verify final case geometry', fc + [os.path.join(HERE, 'cradl_verify.py')], env=verify_env)
+    verify_path = os.path.join(out, 'verify.json')
+    if os.path.isfile(verify_path):
+        try:
+            with open(verify_path, encoding='utf-8') as stream:
+                verify_report = json.load(stream)
+            report['verification'] = {
+                'status': verify_report.get('status', 'unknown'),
+                'exit_code': verify_code,
+                'counts': verify_report.get('counts', {}),
+                'geometry_integrity_passed': verify_report.get('geometry_integrity_passed', False),
+                'ready_to_print': verify_report.get('ready_to_print', False),
+            }
+        except (OSError, ValueError):
+            report['verification'] = {'status': 'unreadable', 'exit_code': verify_code,
+                                      'ready_to_print': False}
+    else:
+        report['verification'] = {'status': 'missing_report', 'exit_code': verify_code,
+                                  'ready_to_print': False}
+
+    if a.render:
+        png = os.path.join(out, 'case-exploded.png')
+        render_code = cmd_render([board_path, out, png, '--view', 'exploded'])
+        report['render'] = {'status': 'complete' if render_code == 0 else 'failed',
+                            'exit_code': render_code, 'path': png}
+    report['preflight'] = assessment
+    report['final_config'] = resolved_path
+    report['source_files_modified'] = False
+    blockers = report['verification'].get('counts', {}).get('blockers', 0)
+    report['status'] = ('geometry_failed' if verify_code or blockers
+                        else 'built_needs_strength_review' if report['strength']['status'] != 'stable' and derived_config.get('loads')
+                        else 'built_not_print_ready')
+    write_json(auto_path, report)
+    emit(event='summary', name='automatic case design', status=report['status'],
+         ready_to_print=report['verification'].get('ready_to_print', False))
+    if verify_code or blockers:
+        return 1
+    if derived_config.get('loads') and report['strength']['status'] != 'stable':
+        return 3
+    return 0
+
+
+def cmd_build(args):
+    """The normal build is the automatic design loop; --manual keeps the legacy one-pass builder."""
+    if '--manual' in args:
+        args = [arg for arg in args if arg != '--manual']
+        if len(args) != 3:
+            raise SystemExit('cradl build --manual BOARD.kicad_pcb CRADL.json OUTDIR')
+        board, config, out = os.path.abspath(args[0]), os.path.abspath(args[1]), os.path.abspath(args[2])
+        os.makedirs(out, exist_ok=True)
+        kc = need('kicad-cli', find_kicad_cli(), 'Install KiCad 9 or 10, or set CRADL_KICAD_CLI.')
+        fc = need('FreeCAD (freecadcmd)', find_freecadcmd(),
+                  'Install FreeCAD (freecad.org), or set CRADL_FREECADCMD to its freecadcmd.')
+        code = run('export STEP', [kc, 'pcb', 'export', 'step', '--no-dnp', '--subst-models', '-f',
+                                   '-o', os.path.join(out, 'board.step'), board])
+        if code:
+            return code
+        code = run('read board', [sys.executable, '-I', os.path.join(HERE, 'cradl_kicad.py'), board,
+                                  os.path.join(out, 'board.json')])
+        if code:
+            return code
+        env = dict(os.environ, CRADL_BOARD=os.path.join(out, 'board.json'),
+                   CRADL_STEP=os.path.join(out, 'board.step'), CRADL_CONFIG=config, CRADL_OUT=out)
+        return run('case', fc + [os.path.join(HERE, 'cradl_case.py')], env=env)
+    return cmd_auto(args)
+
+
+def cmd_auto(args):
+    """Explicit alias for the same automatic pipeline used by cradl build."""
+    return cmd_auto_pipeline(args)
+
+
+def cmd_strength(args):
+    py = need('a Python with gmsh and scikit-fem', find_fem_python(),
+              'pip install gmsh scikit-fem meshio scipy numpy pyamg, then set CRADL_FEM_PYTHON to that Python.')
+    return run('strength', [py, '-u', os.path.join(HERE, 'cradl_strength.py')] + args)
+
+
 
 
 def cmd_strength(args):
@@ -281,7 +563,7 @@ def cmd_tools(args):
     return 0 if all(found.values()) else 1
 
 
-COMMANDS = {'build': cmd_build, 'board': cmd_board, 'assess': cmd_assess, 'verify': cmd_verify, 'strength': cmd_strength, 'calibrate': cmd_calibrate,
+COMMANDS = {'build': cmd_build, 'auto': cmd_auto, 'board': cmd_board, 'assess': cmd_assess, 'verify': cmd_verify, 'strength': cmd_strength, 'calibrate': cmd_calibrate,
             'render': cmd_render, 'export': cmd_export, 'suggest': cmd_suggest, 'preview': cmd_preview,
             'tools': cmd_tools}
 
