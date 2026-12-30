@@ -49,7 +49,7 @@ check('missing component models and heuristic features require review',
       and by_id['feature_review']['status'] == 'review')
 check('unresolved model references prevent build readiness',
       by_id['model_resolution']['status'] == 'unverified'
-      and by_id['model_resolution']['gate'] == 'build'
+      and by_id['model_resolution']['gate'] == 'print'
       and report['ready_to_build'] is False)
 check('FEM, print calibration and final STEP validation remain print gates',
       by_id['fem_results']['gate'] == 'print'
@@ -58,6 +58,19 @@ check('FEM, print calibration and final STEP validation remain print gates',
       and report['ready_to_print'] is False)
 check('assessment does not mutate board or configuration',
       board == before_board and cfg == before_cfg)
+
+cleared_board = copy.deepcopy(board)
+for footprint in cleared_board['footprints']:
+    footprint['models'] = ['verified-by-test.step']
+    footprint['role'] = 'ignore'
+cleared_report = ca.assess(cleared_board, cfg, ROOT)
+cleared_by_id = {c['id']: c for c in cleared_report['checks']}
+check('build may start after inputs and feature decisions clear, while model/FEM/print gates remain',
+      cleared_report['ready_to_build'] is True
+      and cleared_report['ready_to_print'] is False
+      and cleared_by_id['model_resolution']['status'] == 'unverified'
+      and cleared_by_id['fem_results']['status'] == 'unverified',
+      str(cleared_report['counts']))
 
 no_holes = dict(board)
 no_holes['holes'] = []
@@ -156,8 +169,8 @@ with tempfile.TemporaryDirectory(prefix='cradl-assess-') as tmp:
           cli_ok, plain.stderr[-500:])
     strict = subprocess.run([sys.executable, script, board_path, '--strict'],
                             capture_output=True, text=True, cwd=tmp)
-    check('--strict exits non-zero while hard print-readiness gates remain unverified',
-          strict.returncode == 1 and 'Ready to print: no' in strict.stdout,
+    check('--strict exits non-zero while pre-build blockers/review items remain',
+          strict.returncode == 1 and 'Inputs cleared to start a build: no' in strict.stdout,
           'return code %d' % strict.returncode)
 
 sys.exit(1 if fails else 0)
