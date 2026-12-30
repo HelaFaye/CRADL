@@ -135,6 +135,7 @@ def sampled_wall_thickness(shape, max_samples=128, deflection_mm=0.6, region_box
         'normal_axis': [round(axis.x, 6), round(axis.y, 6), round(axis.z, 6)] if axis is not None else None,
         'normal_alignment_threshold': float(normal_alignment_threshold) if axis is not None else None,
         'candidate_facets': candidate_count,
+        'status': 'no_surface_in_region' if candidate_count == 0 else 'sampled' if samples else 'no_resolved_samples',
         'sample_limit': int(max_samples),
         'sampled_facets': len(selected),
         'resolved_samples': len(samples),

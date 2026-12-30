@@ -211,15 +211,27 @@ try:
           str(wall_screen))
     route_wall_screen = verify.get('cable_path_wall_thickness', {}).get('J10', {})
     route_wall_pieces = route_wall_screen.get('pieces', {})
-    check('cable egress gets a separate finer local wall-thickness screen on both case pieces',
+    check('cable egress gets a finer all-surface sample in its intersected case piece and reports the back piece as outside the corridor',
           route_wall_screen.get('status') == 'sampled'
           and set(route_wall_pieces) == {'back', 'front'}
-          and all(item.get('resolved_samples', 0) > 0
-                  and item.get('minimum_sampled_mm', 0) > 0
-                  and item.get('guaranteed_global_minimum') is False
-                  and item.get('deflection_mm') == 0.3
-                  for item in route_wall_pieces.values()),
+          and route_wall_pieces['back'].get('status') == 'no_surface_in_region'
+          and route_wall_pieces['back'].get('candidate_facets') == 0
+          and route_wall_pieces['front'].get('resolved_samples', 0) > 0
+          and route_wall_pieces['front'].get('minimum_sampled_mm', 0) > 0
+          and route_wall_pieces['front'].get('guaranteed_global_minimum') is False
+          and route_wall_pieces['front'].get('deflection_mm') == 0.3,
           str(route_wall_screen))
+    exit_wall_screen = verify.get('cable_exit_wall_thickness', {}).get('J10', {})
+    exit_wall_front = exit_wall_screen.get('pieces', {}).get('front', {})
+    check('selected right exit wall gets a separate normal-aligned thickness sample',
+          exit_wall_screen.get('status') == 'sampled'
+          and exit_wall_screen.get('wall') == 'right'
+          and exit_wall_front.get('status') == 'sampled'
+          and exit_wall_front.get('normal_axis') == [1.0, 0.0, 0.0]
+          and exit_wall_front.get('resolved_samples', 0) > 0
+          and exit_wall_front.get('minimum_sampled_mm', 0) > 0
+          and exit_wall_front.get('guaranteed_global_minimum') is False,
+          str(exit_wall_screen))
 
     probe = os.path.join(T, 'probe_cable.py')
     with open(probe, 'w', encoding='utf-8') as stream:

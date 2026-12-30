@@ -209,9 +209,10 @@ high-confidence classification remains separate from confidence in resulting geo
   global minimum or print readiness. Assembly interactions, FEM, process calibration and thermal/RF
   behaviour remain separate verification gates.
 - [x] Add bounded deterministic normal-ray sampling of final STEP surfaces and report local sampled wall thickness and the thinnest sampled location per case piece; keep it explicitly unverified and sample-limited.
-- [x] Add finer route-local wall-thickness sampling within the imported cable-gauge corridor, reported per connector and case piece, without inventing a minimum-thickness pass/fail threshold.
+- [x] Add finer route-local wall-thickness sampling within the imported cable-gauge corridor, reported per connector and case piece, without inventing a minimum-thickness pass/fail threshold; distinguish pieces with no surface in the corridor.
+- [x] Separate all-surface tunnel-edge ligament samples from a normal-aligned thickness sample on the selected cable-exit wall.
 - [ ] Validate thickness sampling against thin-wall coupons, finer local meshes and analytic curved-wall fixtures; define resin/process-specific limits before turning any measurement into a pass/fail gate.
-- [ ] Investigate the cable-route integration's very thin front-skin sample near the J10 cable ingress using the finer route-local report, then test a geometry repair against the same cable-gauge and wall-thickness regressions.
+- [ ] Compare the selected-wall-normal sample with the tunnel-edge ligament sample near J10, then investigate any genuinely thin remaining ligament with FEM/contact/strain-relief loads before changing wall geometry.
 - [ ] Extend the geometry verifier with assembly/contact-path analysis around cable passages.
 - [x] Add evidence-gated first-pass synthesis: model-backed connectors/buttons, keep-out-backed
   antenna pockets, no courtyard-derived display openings, and an explicit snap/lip starting profile.
