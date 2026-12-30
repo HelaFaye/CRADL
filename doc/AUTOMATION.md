@@ -1,68 +1,187 @@
-# CRADL automation work
+# CRADL design automation
 
 Updated: 30 December 2026
 
-## Branch and starting point
+## Objective
+
+Automate the engineering of a case from a KiCad board, using consistent, explicit design rules so
+that a generated case is mechanically coherent and usually needs little or no manual correction on
+the first build.
+
+This is **design automation**, not merely CI or release automation. CI is useful because every
+design rule and geometry change needs a regression gate; it is not the product objective.
+
+The unit of automation is a complete case design, not an isolated suggestion or CAD operation. CRADL
+should read the board, infer what can be inferred from real geometry and metadata, apply the selected
+material/process rules, construct the case, check it against geometric and mechanical constraints,
+and iterate or ask for the missing information rather than silently invent it.
+
+## Branch and baseline
 
 - Working branch: `automation`
-- Base branch: `main`
-- Starting commit: `ad91e571da774383cd6c80713e2676a5aaf06f78`
-- The branch was created from the observed `main` head; no existing branch was moved or rewritten.
-- Repository guidance check: no `AGENTS.md` exists at the root or anywhere in the recursive tree at the starting commit.
-- Documentation reviewed: `README.md`, `doc/PLUGIN.md`, and `.github/workflows/ci.yml`.
+- Base: `main` at `ad91e571da774383cd6c80713e2676a5aaf06f78`
+- Root or nested `AGENTS.md`: none in the starting tree.
+- Relevant documents reviewed: `README.md`, `doc/PLUGIN.md`, `.github/workflows/ci.yml`.
+- CI baseline at the starting commit: run #11 passed the hosted tests/package job and live KiCad 9
+  and 10 jobs.
+- The branch's additional FreeCAD 26.3 + KiCad 10 real-build integration job has passed
+  `test/test_cradl_case_access.py` on run #16. KiCad 9 and 10 live-plugin jobs also passed on that
+  run; the hosted tests/mutation/package job was still running at the last check.
+- CI changes already on this branch are supporting infrastructure, not the definition of this work.
 
-## Verified CI baseline
+## What CRADL already does
 
-The existing workflow is `.github/workflows/ci.yml`. It runs on every push, pull request, and manual dispatch.
+- `cradl_kicad.py` reads board outlines, mounting holes, footprint courtyards, models, keep-outs,
+  CRADL fields, and rule areas from the KiCad board file without importing KiCad's deprecated SWIG
+  `pcbnew` binding.
+- `cradl_suggest.py` heuristically proposes connector openings, button flaps, antenna pockets,
+  and display windows. Its own documentation correctly calls these heuristics rather than
+  certainties; it uses reference/value/library-name patterns and fixed thresholds.
+- `cradl_plan.py` previews the board-relative outline, openings, flaps, fasteners, access holes,
+  pockets, and windows.
+- `cradl_case.py` uses KiCad's STEP export and FreeCAD/OpenCASCADE to build the parts, conformal
+  reliefs, skin, lips, snaps, pins, windows, openings, access holes, and other case geometry.
+- `cradl_strength.py` meshes STEP parts and solves load cases with scikit-fem; it can size walls,
+  ribs, stops, and snap/flap flexures from the material catalog.
+- `cradl_calibrate.py` measures printed shrinkage and writes a print scale.
+- The KiCad plugin exposes suggestions, part editing, case settings, loads, strength, build, and
+  print/export workflows.
 
-1. **Hosted tests job** (`ubuntu-24.04`, Python 3.12):
-   - Installs the Qt, gmsh, and Python dependencies.
-   - Runs the ten listed unit/in-process test modules: KiCad parsing, rendering, suggestions, verdicts, strength, calibration, plugin, window, tabs, and packaging.
-   - Runs every JSON mutant spec under `test/mutants/`.
-   - Builds the KiCad Plugin and Content Manager archive and uploads it as `CRADL-pcm-package`.
-2. **Live KiCad job**:
-   - Runs against the official `kicad/kicad:9.0` and `kicad/kicad:10.0` images.
-   - Builds and installs the package in the expected plugin directory.
-   - Runs `test/test_cradl_live.py` against KiCad's real IPC API under an invisible display.
-   - Uploads diagnostic screen artifacts only on failure.
+These are important building blocks, but they do not yet constitute a complete rule-driven design
+system. In particular, board classification still relies heavily on names and heuristics; some
+features intentionally start from courtyards and need human trimming; load cases are entered by the
+designer; the build does not yet guarantee that every generated part is collision-free, printable,
+serviceable, and mechanically adequate as one checked design.
 
-The latest observed push run for the starting commit was run **#11** (`52728441238`): all three jobs passed, including both KiCad versions. This is a baseline observation, not a claim about future branch runs.
+## Design principles
 
-## Coverage gap to address
+1. **One source of truth for each rule.** Geometry, suggestions, validation, the preview, and the
+   plugin must consume the same named rule and parameter definitions. Avoid duplicate magic
+   constants and UI-only interpretations.
+2. **Rules carry provenance.** Every parameter should be identifiable as a hard geometric constraint,
+   a material data-sheet value, a printer/process limit, a calibrated measurement, a project
+   requirement, or a provisional default. Never present a provisional default as measured fact.
+3. **Separate hard constraints from preferences.** A design must not pass because a warning was
+   hidden. Hard constraints include non-intersecting solids, valid assembly/removal paths, sufficient
+   wall and feature thickness, accessible connectors and fasteners, and valid material/geometry.
+   Preferences include compactness, fewer pieces, attractive proportions, and ease of printing.
+4. **Use geometry before labels.** Footprint names and references can nominate a candidate, but
+   3D model extents, board keep-outs, pad locations, openings, measured stack-ups, and STEP geometry
+   decide whether a feature actually fits. Missing geometry is an explicit unknown, not empty space.
+5. **Make assumptions visible and reviewable.** Every inferred opening, recess, pocket, window,
+   button, load, clearance, split, and fastening choice must include its evidence, rule, confidence,
+   and any required human confirmation.
+6. **Design as a constrained loop.** Generate, build, inspect, solve, adjust, and re-check. Stop only
+   when all hard constraints pass, or return a precise blocker and the evidence needed to resolve it.
+   Bound iteration and detect oscillation; never silently report success after an incomplete solve.
+7. **Calibrate the real manufacturing process.** Printer, resin, orientation, wash/cure, layer
+   settings, and measured shrinkage/fit belong to the design inputs. A generic resin default cannot
+   promise a first-print fit.
+8. **Keep the design reproducible.** Save the board, rule/profile identifiers and versions, input
+   assumptions, derived configuration, build report, strength results, and calibration together.
 
-`README.md` documents `test/test_cradl_case_access.py` as a real-build test. It generates test models with FreeCAD, invokes `cradl build` through `kicad-cli`, and probes the resulting STEP parts. It is not currently in `.github/workflows/ci.yml`.
+## Rule layers to implement
 
-The test deliberately prints a skip and exits successfully when either `freecadcmd` or `kicad-cli` is missing. A dedicated CI job must therefore preflight both tools and fail when either prerequisite is absent before invoking the test. Otherwise a green workflow could silently omit this integration coverage.
+### A. Board and component interpretation
 
-## Automation workstreams
+- Recover the actual board outline, thickness, mounting holes, footprint transforms, pads, copper
+  keep-outs, courtyard/model correspondence, and all available 3D model geometry.
+- Classify functional features using explicit CRADL metadata first, library metadata and geometry
+  second, and names/regex only as candidate evidence.
+- Distinguish connector body, connector mouth, cable/plug envelope, switch actuator and travel,
+  display active area, antenna region, jumper access, hot components, flexing parts, and service
+  access. Do not substitute the courtyard for these functional envelopes without labelling the
+  approximation.
+- Record unknown/missing 3D models and ambiguous classifications as blockers or review items.
 
-### 1. CI assurance — first priority
+### B. Manufacturing and material profile
 
-- [ ] Preserve the existing Python test, mutation, package, and KiCad 9/10 jobs.
-- [ ] Add a dedicated, reproducible FreeCAD + `kicad-cli` integration job for `test/test_cradl_case_access.py`.
-- [ ] Pin or otherwise explicitly record the FreeCAD version/source used by that job; do not rely on an unverified system package.
-- [ ] Make missing integration prerequisites a hard failure in CI rather than accepting the test's local skip behavior.
-- [ ] Keep the live KiCad 9/10 package-install test distinct from the FreeCAD geometry integration test, since they validate different boundaries.
-- [ ] Verify the resulting GitHub Actions run and inspect job logs, not just the workflow file.
+- Versioned profile for the manufacturing process and printer; resin/material profile remains a
+  separate input.
+- Define minimum printable wall, rib, slot, hole, fillet and flexure dimensions; XY/Z accuracy;
+  clearance/fit classes; supported orientation and overhang rules; drain/vent needs; shrinkage and
+  post-cure assumptions.
+- Resolve values in order: measured calibration, verified machine/process data, manufacturer data,
+  conservative provisional defaults. Keep provenance with each resolved value.
+- Use the material catalog for strength, modulus, elongation, thermal limits and other published
+  properties, and flag properties that are not known (including RF behaviour where relevant).
 
-### 2. Repeatable package publication — second priority
+### C. Case topology and functional features
 
-The package builder already supports `--version`, `--status`, and `--url`. CI currently builds the default `0.1.0` / `testing` package as an artifact; the workflow does not yet publish a tagged release.
+- Derive the case envelope and piece count/parting planes from the board and stacked-module geometry.
+- Place reliefs from actual part geometry with clearance that reflects the selected fit class and
+  process calibration.
+- Place connector openings from the mating interface and plug envelope, not simply a courtyard.
+- Place windows from active display dimensions; pockets from antenna/thermal/flexure keep-outs.
+- Design mounting, inserts, pins, snap fits, lips, contact stops, button flexures, ribs and service
+  access as interacting features, not independently accepted suggestions.
+- Check assembly sequence, straight removal paths, tool access, fastening engagement and maintenance
+  access.
 
-- [ ] Define and document the tag-to-package version convention before enabling publication.
-- [ ] Add a tag-triggered workflow that builds the package with the tag-derived version and an accurate GitHub Release asset URL.
-- [ ] Publish the matching `packages.json` repository feed alongside the archive.
-- [ ] Keep release write permissions limited to the release-publishing job; ordinary test jobs should remain read-only.
-- [ ] Verify the archive checksum, size, installed size, and package metadata against the generated artifact before publishing.
+### D. Verification and iteration
 
-### 3. Platform expansion — later
+- Geometry: valid solids, expected connected components, no unintended intersections, no zero/
+  negative wall regions, no cut-throughs outside their intended envelope, and no blocked openings.
+- Fit: tolerance stack-up, model-to-board alignment, calibrated shrinkage, insertion/removal and
+  clearance checks.
+- Mechanical: explicit load cases and boundary conditions; stress, deflection, contact, snap/flexure
+  strain and fastener/boss checks with an appropriate safety factor.
+- Thermal/RF: keep-outs or explicit evidence for heat and antenna regions; do not infer unknown
+  material RF properties from generic resin assumptions.
+- Printability: minimum features, unsupported regions, drainage, orientation, supports, and
+  post-processing access.
+- Auto-correct only when a deterministic rule can produce a valid alternative; otherwise return a
+  named blocker with a suggested measurement or design decision.
+- Run checks again on the final geometry. A pre-build estimate is not a substitute for a post-build
+  check.
 
-The current workflow validates Linux runners and KiCad 9/10 containers. The plugin plan explicitly records macOS and Windows as not yet tried; the current PCM metadata advertises Linux. Do not add a nominal cross-platform matrix until dependencies, KiCad packaging, and supported platform metadata are validated for each target.
+## Implementation sequence
+
+1. **Rule inventory and design contract** — map current defaults, heuristics, geometry operations and
+   strength assumptions to one named rule inventory; mark each as hard, provisional, inferred, or
+   calibrated. Keep units and provenance explicit.
+2. **Deterministic board analysis** — return structured feature candidates with evidence and
+   confidence; surface missing models and ambiguous feature envelopes before creating geometry.
+3. **Rule/profile resolver** — load versioned process/printer and material profiles, merge measured
+   calibration and project overrides predictably, and explain every resolved value.
+4. **First-pass case synthesis** — derive configuration and topology from board geometry and profile;
+   apply high-confidence features automatically and queue ambiguous decisions for review.
+5. **Geometry quality gate** — verify the built STEP parts, feature clearances, interfaces, openings,
+   assembly/removal and minimum printable geometry.
+6. **Mechanical design loop** — add or infer a documented default load profile only when the user
+   chooses an application class; run FEM, size walls/ribs/stops/flexures, rebuild and verify again.
+7. **Manufacturing validation** — incorporate printer/resin calibration and printability checks,
+   then compare measured prints with predicted fit.
+8. **Regression corpus** — keep representative real boards and synthetic edge cases, golden rule
+   decisions, geometric assertions, FEM verification cases and mutation tests.
+
+## Immediate next work
+
+- [ ] Create a single, versioned rule inventory from the existing defaults and fixed heuristics.
+- [ ] Identify every place where a bounding box/courtyard is currently used as a substitute for
+  functional 3D geometry, and mark the resulting proposal as approximate.
+- [ ] Define an explicit classification result: detected feature, evidence, confidence, geometry
+  source, action, and review/block status.
+- [ ] Add a design-level report that explains which hard constraints pass, which are unverified, and
+  what remains before a case can be called ready to print.
+- [ ] Then implement the first-pass synthesizer and bounded build/verify/repair loop against the
+  regression corpus.
+
+## Supporting CI
+
+The existing workflow still runs the unit tests, all mutation suites, the reproducible KiCad PCM
+package test, and live plugin checks against KiCad 9 and 10. A separate FreeCAD 26.3 / KiCad 10 job
+now builds a real synthetic case and probes its STEP geometry via
+`test/test_cradl_case_access.py`. Keep this infrastructure because the design automation must be
+tested against real geometry; do not let pipeline work displace the design-rule objective.
 
 ## Working rules
 
-- Keep this branch based on `main`; do not rewrite or delete unrelated branches.
-- Preserve existing CI coverage while adding integration or release automation.
-- Prefer deterministic, pinned tools and explicit preflight checks over silent skips.
-- Do not publish a release or change the package's stable/testing status without an explicit, validated tag/release workflow.
-- Update this document with each completed step, exact commit, CI run, and remaining blocker.
+- Keep work on `automation`; do not modify `main` or rewrite unrelated branches.
+- Read repository guidance first on each fresh checkout; no `AGENTS.md` was present in the initial
+  branch tree.
+- Preserve current CLI/plugin compatibility unless a migration is deliberately tested.
+- Avoid adding arbitrary numeric defaults without provenance and a test tied to the rule.
+- Never call a case ready to print solely because CAD generation succeeded.
+- Update this document with completed rules, evidence, tests, exact commits, and unresolved design
+  risks.
