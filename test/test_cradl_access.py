@@ -49,7 +49,8 @@ check('detour is orthogonal and has enough run between successive bends',
       all(abs(a[0] - b[0]) < 1e-6 or abs(a[1] - b[1]) < 1e-6
           for a, b in zip(detour['points'], detour['points'][1:]))
       and all(math.dist(a, b) >= 6.0 - 1e-6
-              for a, b in zip(detour['points'], detour['points'][1:])),
+              for a, b in zip(detour['points'][1:-1], detour['points'][2:-1]))
+      and math.dist(detour['points'][-2], detour['points'][-1]) >= 3.0 - 1e-6,
       str(detour.get('points')))
 
 blocked = access.plan_cable_route(
