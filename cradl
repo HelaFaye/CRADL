@@ -150,6 +150,14 @@ def cmd_suggest(args):
     return subprocess.call([sys.executable, '-I', os.path.join(HERE, 'cradl_suggest.py')] + args + (['--json'] if JSON else []))
 
 
+def cmd_assess(args):
+    """the conservative, read-only design gate report (no FreeCAD or FEM required)"""
+    cmd = [sys.executable, '-I', os.path.join(HERE, 'cradl_assess.py')] + list(args)
+    if JSON and '--json' not in args:
+        cmd.append('--json')
+    return subprocess.call(cmd)
+
+
 def cmd_preview(args):
     if not 2 <= len(args) <= 3:
         raise SystemExit('cradl preview BOARD.kicad_pcb CRADL.json [OUTDIR]')
@@ -255,7 +263,7 @@ def cmd_tools(args):
     return 0 if all(found.values()) else 1
 
 
-COMMANDS = {'build': cmd_build, 'board': cmd_board, 'strength': cmd_strength, 'calibrate': cmd_calibrate,
+COMMANDS = {'build': cmd_build, 'board': cmd_board, 'assess': cmd_assess, 'strength': cmd_strength, 'calibrate': cmd_calibrate,
             'render': cmd_render, 'export': cmd_export, 'suggest': cmd_suggest, 'preview': cmd_preview,
             'tools': cmd_tools}
 
