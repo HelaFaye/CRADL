@@ -93,6 +93,7 @@ check('direct mating face remains loadable when no plug insertion gauge was supp
 port_provenance = cs.load_target_provenance({'at': {'port': 'J10'}}, port_report)
 check('FEM load provenance retains the connector reference and exact measured case STEP XYZ',
       port_provenance == {'at': {'port': 'J10'}, 'port_ref': 'J10',
+                          'port_point_cad_mm': [23.4, -10.25, 6.7],
                           'port_point_step_mm': [20.4, -8.25, 5.7],
                           'coordinate_frame': 'case_step_mm'})
 check('resolved cable port automatically supplies the FE patch Z if no override is given',
