@@ -26,10 +26,14 @@ and iterate or ask for the missing information rather than silently invent it.
 - Root or nested `AGENTS.md`: none in the branch tree.
 - Relevant documents reviewed: `README.md`, `doc/PLUGIN.md`, `.github/workflows/ci.yml`.
 - The original stale suggestion-mutation definitions were repaired without weakening the
-  mutation gate. The subsequent coordinate-frame work uncovered and corrected a real-builder
-  metadata omission on the no-plug-gauge direct mating-face path; current exact-head run #248
-  (branch head `ba5e5bc`) is the acceptance run for that fix. KiCad 9 and the FreeCAD 26.3
-  integration job have passed; hosted tests and KiCad 10 are still running at this handoff update.
+  mutation gate. The connector source/STEP frame correction is exercised against a real FreeCAD
+  builder and the USB-C cable + direct-mating fixtures. Run #247 exposed one missing metadata label
+  on the no-plug-gauge mating-face path; that path now records `source_coordinate_frame` too.
+- Run #248 (`ba5e5bc`) passed the real FreeCAD 26.3 build and live KiCad 9/10 jobs; its hosted
+  test job was still running at the last poll. Current exact-head run #249 (`2e2be0c`) adds
+  explicit tests for inconsistent source/STEP coordinates, malformed translations, mismatched
+  frame labels, and valid STEP ports whose optional source provenance is unavailable. All four
+  jobs were active at this handoff update; do not call the branch green before #249 completes.
 - CI changes already on this branch are supporting infrastructure, not the definition of this work.
 
 ## What CRADL already does
