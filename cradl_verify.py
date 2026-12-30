@@ -78,7 +78,9 @@ def sampled_wall_thickness(shape, max_samples=128, deflection_mm=0.6):
             if not distances:
                 unresolved += 1
                 continue
-            thickness = min(distances)
+            # The ray starts `probe` millimetres inside the first surface; restore that
+            # offset so the result measures face-to-face thickness rather than the shorter chord.
+            thickness = probe + min(distances)
             samples.append({
                 'thickness_mm': thickness,
                 'at_mm': [float(point.x), float(point.y), float(point.z)],
@@ -90,6 +92,7 @@ def sampled_wall_thickness(shape, max_samples=128, deflection_mm=0.6):
         'method': 'deterministic tessellated surface-centroid inward normal rays',
         'guaranteed_global_minimum': False,
         'deflection_mm': float(deflection_mm),
+        'probe_offset_mm': round(probe, 4),
         'mesh_facets': facet_count,
         'sample_limit': int(max_samples),
         'sampled_facets': len(selected),
