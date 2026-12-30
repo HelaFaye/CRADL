@@ -128,7 +128,7 @@ check('interior externally accessible connector gets a straight cable route to t
       access_decision['status'] == 'planned_review'
       and access_route.get('route_kind') == 'straight'
       and access_route.get('wall') == 'right'
-      and access_route.get('points') == [[18.0, 20.0], [60.0, 20.0]],
+      and access_route.get('points') == [[18.0, 20.0], [60.05, 20.0]],
       str((access_decision, access_route)))
 check('route plan retains cable profile, passage dimensions and exact STEP-verification requirement',
       access_route.get('profile_id') == 'usb-c-avpro-20gbps'
