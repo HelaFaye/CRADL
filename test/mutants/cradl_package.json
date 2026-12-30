@@ -1,23 +1,59 @@
 {
  "command": "python3 -I test/test_cradl_package.py",
  "mutants": [
-  {"name": "a module the window imports left out", "file": "tools/package.py",
-   "old": "'cradl_render.py', 'cradl_resins.py', 'cradl_rules.py', 'cradl_schema.py',", "new": "'cradl_render.py', 'cradl_resins.py', 'cradl_schema.py',"},
-  {"name": "the catalog left out", "file": "tools/package.py",
-   "old": "CORE_DIRS = ['materials']", "new": "CORE_DIRS = []"},
-  {"name": "the tab module left out", "file": "tools/package.py",
-   "old": "PLUGIN_FILES = ['plugin.json', 'cradl_action.py', 'cradl_bridge.py', 'cradl_tabs.py', 'requirements.txt',", "new": "PLUGIN_FILES = ['plugin.json', 'cradl_action.py', 'cradl_bridge.py', 'requirements.txt',"},
-  {"name": "the checksum of something else", "file": "tools/package.py",
-   "old": "    result = {'zip': zpath, 'sha256': hashlib.sha256(raw).hexdigest(),", "new": "    result = {'zip': zpath, 'sha256': hashlib.sha256(raw[1:]).hexdigest(),"},
-  {"name": "timestamps not fixed", "file": "tools/package.py",
-   "old": "            info = zipfile.ZipInfo(name, STAMP)", "new": "            import time\n            info = zipfile.ZipInfo(name, time.localtime(time.time() + len(name) * 7)[:6])"},
-  {"name": "the wrong runtime", "file": "tools/package.py",
-   "old": "'runtime': 'ipc'", "new": "'runtime': 'swig'"},
-  {"name": "the icon the wrong size", "file": "tools/package.py",
-   "old": "    size, fg = 64, (40, 40, 40, 255)", "new": "    size, fg = 48, (40, 40, 40, 255)"},
-  {"name": "the cradl command not executable", "file": "tools/package.py",
-   "old": "            info.external_attr = (0o755 if name.endswith(('/cradl', '.sh')) else 0o644) << 16", "new": "            info.external_attr = 0o644 << 16"},
-  {"name": "plugins/ installed size counts the metadata", "file": "tools/package.py",
-   "old": "              'install_size': sum(len(d) for n, d in items if n.startswith('plugins/')),", "new": "              'install_size': sum(len(d) for n, d in items),"}
+  {
+   "name": "a module the window imports left out",
+   "file": "tools/package.py",
+   "old": "'cradl_render.py', 'cradl_resins.py', 'cradl_rules.py', 'cradl_assess.py', 'cradl_schema.py',",
+   "new": "'cradl_render.py', 'cradl_resins.py', 'cradl_rules.py', 'cradl_schema.py',"
+  },
+  {
+   "name": "the catalog left out",
+   "file": "tools/package.py",
+   "old": "CORE_DIRS = ['materials']",
+   "new": "CORE_DIRS = []"
+  },
+  {
+   "name": "the tab module left out",
+   "file": "tools/package.py",
+   "old": "PLUGIN_FILES = ['plugin.json', 'cradl_action.py', 'cradl_bridge.py', 'cradl_tabs.py', 'requirements.txt',",
+   "new": "PLUGIN_FILES = ['plugin.json', 'cradl_action.py', 'cradl_bridge.py', 'requirements.txt',"
+  },
+  {
+   "name": "the checksum of something else",
+   "file": "tools/package.py",
+   "old": "    result = {'zip': zpath, 'sha256': hashlib.sha256(raw).hexdigest(),",
+   "new": "    result = {'zip': zpath, 'sha256': hashlib.sha256(raw[1:]).hexdigest(),"
+  },
+  {
+   "name": "timestamps not fixed",
+   "file": "tools/package.py",
+   "old": "            info = zipfile.ZipInfo(name, STAMP)",
+   "new": "            import time\n            info = zipfile.ZipInfo(name, time.localtime(time.time() + len(name) * 7)[:6])"
+  },
+  {
+   "name": "the wrong runtime",
+   "file": "tools/package.py",
+   "old": "'runtime': 'ipc'",
+   "new": "'runtime': 'swig'"
+  },
+  {
+   "name": "the icon the wrong size",
+   "file": "tools/package.py",
+   "old": "    size, fg = 64, (40, 40, 40, 255)",
+   "new": "    size, fg = 48, (40, 40, 40, 255)"
+  },
+  {
+   "name": "the cradl command not executable",
+   "file": "tools/package.py",
+   "old": "            info.external_attr = (0o755 if name.endswith(('/cradl', '.sh')) else 0o644) << 16",
+   "new": "            info.external_attr = 0o644 << 16"
+  },
+  {
+   "name": "plugins/ installed size counts the metadata",
+   "file": "tools/package.py",
+   "old": "              'install_size': sum(len(d) for n, d in items if n.startswith('plugins/')),",
+   "new": "              'install_size': sum(len(d) for n, d in items),"
+  }
  ]
 }
