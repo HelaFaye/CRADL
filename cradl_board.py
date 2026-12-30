@@ -18,7 +18,8 @@ Writes JSON with, in board mm (X right, Y down, as KiCad draws):
     with 'shape', the part's own outline where it meets the wall grown by M mm (the config's
     shape_margin if not given); ':part' picks the footprint's model files whose names contain it
     (a module whose model has several files);
-  - footprints: reference, side, position, courtyard box, model file names (for matching the 3D
+  - footprints: reference, side, position, courtyard box, through-hole pin positions ('pins'),
+    model file names (for matching the 3D
     export's parts, which it labels by model file name), and the extra tolerance its
     CRADL_TOLERANCE field asks for: 'x 0.3 y 0.5 z 0.4' (any of the axes), or one number for all
     three, mm, on top of the clearance, for a part whose dimensions are not sure.
@@ -65,9 +66,12 @@ def main(argv):
         box = bbox_mm(crt.BBox()) if crt.OutlineCount() else bbox_mm(fp.GetBoundingBox(False))
         models = [os.path.splitext(os.path.basename(m.m_Filename))[0] for m in fp.Models()]
         tol = parse_tolerance(fp.GetFieldText('CRADL_TOLERANCE')) if fp.HasField('CRADL_TOLERANCE') else None
-        out['footprints'].append({'ref': ref, 'side': side, 'pos': [round(M(pos.x), 3), round(M(pos.y), 3)],
-                                  'courtyard': box, 'models': models, 'tolerance': tol})
         pads = list(fp.Pads())
+        # through-hole pins: plated drilled pads under the mounting-hole size (README, hard rules)
+        pins = [[round(M(p.GetPosition().x), 3), round(M(p.GetPosition().y), 3)] for p in pads
+                if p.GetAttribute() == pcbnew.PAD_ATTRIB_PTH and 0 < p.GetDrillSize().x < pcbnew.FromMM(2.5)]
+        out['footprints'].append({'ref': ref, 'side': side, 'pos': [round(M(pos.x), 3), round(M(pos.y), 3)],
+                                  'courtyard': box, 'models': models, 'tolerance': tol, 'pins': pins})
         lib = fp.GetFPID().GetLibNickname().wx_str() if hasattr(fp.GetFPID().GetLibNickname(), 'wx_str') \
             else str(fp.GetFPID().GetLibNickname())
         big = [p for p in pads if p.GetDrillSize().x >= pcbnew.FromMM(2.5)]

@@ -240,6 +240,9 @@ def read_board_text(text, path='(board)'):
                 if dn:
                     drilled.append((pd, dn[0]))
         big = [(pd, dv) for pd, dv in drilled if dv >= 2.5]
+        # through-hole pins: plated drilled pads under the mounting-hole size (README, hard rules)
+        out['footprints'][-1]['pins'] = [[round(v, 3) for v in place(nums(kid(pd, 'at'), 2))]
+                                         for pd, dv in drilled if 0 < dv < 2.5 and len(pd) > 2 and pd[2] == 'thru_hole']
         if pads and (nick.startswith('MountingHole') or (big and len(big) == len(pads))):
             pd, dv = big[0] if big else (drilled[0] if drilled else (pads[0], 0.0))
             hx, hy = place(nums(kid(pd, 'at'), 2))

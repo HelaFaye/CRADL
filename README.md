@@ -93,6 +93,13 @@ see-through, in place or pulled apart, for `kicad-cli pcb render`.
   solder side), the case has a **relief** shaped round them, under a closed
   surface. A relief, not a window, is the default for anything that comes
   close to a piece without having to come out through it.
+  `cradl build` applies this itself: a footprint's plated holes under 2.5 mm
+  are its pins; which side its body stands on comes from its 3D model as
+  placed (so a part mounted reversed or turned relative to its footprint is
+  read the way it sits); that side gets a window round the model, and the
+  build stops if the tails cannot be closed over (`tail_skin`, 0.4 mm, of case
+  left over them) or a window opens over them. The report lists the parts it
+  opened (`pin_tip_windows`).
 - **Render the real connector.** A part whose model is a stand-in block for
   the case geometry still renders with its detailed model, and every render of
   a whole case includes the side the connectors face.

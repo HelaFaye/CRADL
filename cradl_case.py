@@ -458,6 +458,52 @@ def main():
         if p['side'] in ('front', 'both'):
             cuts[nl - 1].append(box(X(px0), X(px1), Y(py1), Y(py0), bounds[nl - 1], top - cfg['top_wall']))
             envs[nl - 1].append(box(X(px0) - w, X(px1) + w, Y(py1) - w, Y(py0) + w, bounds[nl - 1], top))
+    # hard rules for through-hole pins (README): a window where pin tips stand up off the board, a
+    # relief under a closed surface where pin tails stick out. Which side is which comes from the
+    # part's model as placed, not from the footprint's layer, so a part mounted reversed or turned
+    # relative to its footprint is read the way it sits.
+    tht_windows, tht_errors = [], []
+    for f in spec['footprints']:
+        if not f.get('pins'):
+            continue
+        cx0, cy0, cx1, cy1 = f['courtyard']
+        px = [q[0] for q in f['pins']]; py = [q[1] for q in f['pins']]
+        near = (min(px + [cx0]) - 3, max(px + [cx1]) + 3, min(py + [cy0]) - 3, max(py + [cy1]) + 3)
+        sols = [s for name, sh in parts if name in f['models'] for s in sh.Solids
+                if X(near[0]) <= s.BoundBox.Center.x <= X(near[1]) and Y(near[3]) <= s.BoundBox.Center.y <= Y(near[2])]
+        if not sols:
+            continue
+        up = sum(max(0.0, min(s.BoundBox.ZMax, 1e9) - max(s.BoundBox.ZMin, zf)) * s.BoundBox.XLength * s.BoundBox.YLength for s in sols)
+        dn = sum(max(0.0, min(s.BoundBox.ZMax, zb) - s.BoundBox.ZMin) * s.BoundBox.XLength * s.BoundBox.YLength for s in sols)
+        body_up = up >= dn                                      # the side the part's body stands on
+        tips = [s for s in sols if (s.BoundBox.ZMax > zf + 0.05 if body_up else s.BoundBox.ZMin < zb - 0.05)]
+        tails = [s for s in sols if (s.BoundBox.ZMin < zb - 0.05 if body_up else s.BoundBox.ZMax > zf + 0.05)]
+        if tips:
+            x0 = min(s.BoundBox.XMin for s in tips) - c; x1 = max(s.BoundBox.XMax for s in tips) + c
+            y0 = min(s.BoundBox.YMin for s in tips) - c; y1 = max(s.BoundBox.YMax for s in tips) + c
+            tht_windows.append({'ref': f['ref'], 'side': 'front' if body_up else 'back',
+                                'box': [round(x0 - dx, 3), round(dy - y1, 3), round(x1 - dx, 3), round(dy - y0, 3)]})
+        if tails:
+            skin = cfg.get('tail_skin', 0.4)
+            reach = (min(s.BoundBox.ZMin for s in tails) - c - skin) if body_up else (max(s.BoundBox.ZMax for s in tails) + c + skin)
+            if (body_up and reach < floor) or (not body_up and reach > top):
+                tht_errors.append('%s: pin tails reach %.2f mm %s the board; the %s needs %.2f mm more to close over them '
+                                  '(raise %s, or trim the tails)' % (f['ref'], (zb - reach) if body_up else (reach - zf),
+                                  'below' if body_up else 'above', 'back' if body_up else 'front',
+                                  (floor - reach) if body_up else (reach - top), 'bottom' if body_up else 'top'))
+            tail_side = 'back' if body_up else 'front'
+            for wdw in spec['windows']:
+                if wdw['side'] not in (tail_side, 'both'):
+                    continue
+                a0, b0, a1, b1 = wdw['box']
+                if any(a0 <= q[0] <= a1 and b0 <= q[1] <= b1 for q in f['pins']):
+                    tht_errors.append('%s: window "%s" opens over its pin tails; tails get a relief, not a window'
+                                      % (f['ref'], wdw['name']))
+    if tht_errors:
+        raise SystemExit('cradl_case.py: through-hole rule broken:\n  ' + '\n  '.join(tht_errors))
+    for tw in tht_windows:
+        tw['name'] = 'pin tips ' + tw['ref']
+    spec['windows'] = spec['windows'] + tht_windows
     for wdw in spec['windows']:
         px0, py0, px1, py1 = wdw['box']
         if wdw['side'] in ('front', 'both'):
@@ -971,7 +1017,7 @@ def main():
                    'lip_radius': lip_rounded[0], 'skin_blends': blended[0],
                    'fasten': cfg.get('fasten', 'screws'), 'pegs': len(pegs), 'front_pins': len(front_pins),
                    'buttons': button_report, 'peg_clashes': peg_clashes, 'snaps': snap_report, 'pads': len(cfg.get('pads', [])),
-                   'pockets': len(spec['pockets']), 'windows': len(spec['windows']),
+                   'pockets': len(spec['pockets']), 'windows': len(spec['windows']), 'pin_tip_windows': [w['ref'] for w in tht_windows],
                    'openings': len(spec['openings']), 'holes': len(spec['holes'])})
     json.dump(report, open(os.path.join(out, 'report.json'), 'w'), indent=1)
     print('%d parts (%d solids, %d boxed, %d with extra tolerance), cuts per piece %s, %d pockets, '
