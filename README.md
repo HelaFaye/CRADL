@@ -228,11 +228,16 @@ checks that it clears every final case STEP piece. Missing/ambiguous STEP faces,
 collisions, invalid sweeps or gauge intersections fail the build instead of silently omitting the
 requested passage.
 
-Automatic mating-side windows for connectors close to an exterior face are still a separate task:
-the existing board-edge opening marker remains available, but CRADL does not yet infer a physical
-plug-insertion window for every near-wall connector. Local wall-thickness and structural adequacy
-around a generated passage also remain separate verification gates; a geometrically clear tunnel
-is not proof of print readiness.
+Direct mating apertures can be checked against an optional, real plug STEP envelope. Set
+`CRADL_MATING_MODEL` to a relative or absolute STEP path and, if necessary, set
+`CRADL_MATING_ROLL` to rotate the plug about the connector axis. The plug model datum convention is
+strict: local X=0 is the mating plane, the plug extends in +X, and the mating-plane centre is Y=Z=0.
+CRADL aligns that datum to the connector's resolved outward STEP face, exports a separate gauge and
+checks it against every completed case piece. Without a plug model the aperture remains unverified;
+the connector shell's own outline is not treated as a substitute for the mating plug.
+
+Local wall-thickness and structural adequacy around a generated passage also remain separate
+verification gates; a geometrically clear tunnel or plug gauge is not proof of print readiness.
 
 
 ### Automatic first-pass case design

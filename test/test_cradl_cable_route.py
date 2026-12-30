@@ -68,8 +68,10 @@ try:
     with open(make_model, 'w', encoding='utf-8') as stream:
         stream.write(
             'import Part, FreeCAD as App\n'
-            'Part.makeBox(6, 4, 4, App.Vector(-3, -2, 3)).exportStep(%r)\n' % model_path
-            'Part.makeBox(12, 4, 3, App.Vector(0, -2, -1.5)).exportStep(%r)\n' % plug_model_path
+            'Part.makeBox(6, 4, 4, App.Vector(-3, -2, 3)).exportStep(%r)\n'
+            'Part.makeBox(12, 4, 3, App.Vector(0, -2, -1.5)).exportStep(%r)\n'
+            % (model_path, plug_model_path)
+
         )
     made = subprocess.run(fc + [make_model], capture_output=True, text=True, timeout=300)
     check('synthetic connector STEP model is created',

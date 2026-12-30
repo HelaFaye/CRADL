@@ -785,9 +785,6 @@ class Window:
                 clearance = self.cable_clearance_box.value()
                 set_connector_field('CRADL_CABLE_CLEARANCE', round(clearance, 3))
                 plug_model = self.mating_model_box.text().strip()
-                if plug_model and not os.path.isabs(os.path.expanduser(plug_model)) and '\\' in plug_model:
-                    # Preserve a KiCad project-relative path verbatim; the builder resolves KIPRJMOD.
-                    pass
                 set_connector_field('CRADL_MATING_MODEL', plug_model)
                 set_connector_field('CRADL_MATING_ROLL',
                                     round(self.mating_roll_box.value(), 1) if plug_model else None)
