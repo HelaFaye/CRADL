@@ -87,6 +87,15 @@ see-through, in place or pulled apart, for `kicad-cli pcb render`.
 
 ### The rules
 
+- **Hard rules for through-hole pins** (set by the project owner, 30 Dec 2026):
+  where pin tips stand up off the board (a header's mating side), the case
+  has a **window** through it; where pin tails stick out of the board (the
+  solder side), the case has a **relief** shaped round them, under a closed
+  surface. A relief, not a window, is the default for anything that comes
+  close to a piece without having to come out through it.
+- **Render the real connector.** A part whose model is a stand-in block for
+  the case geometry still renders with its detailed model, and every render of
+  a whole case includes the side the connectors face.
 - CRADL balances mechanical stability against a thin profile; it is not about
   more material. Each printed part is a skin: a plate a `back_wall` thick under
   the board where its back presses (the direct contact), each part's relief
