@@ -126,10 +126,6 @@ def assess(board, cfg=None, base_dir=None, catalog_path=None):
         add('fastening', 'blocker', 'The selected fastening method needs board mounting holes, but none were detected.',
             ['Selected fastening: %s.' % fasten],
             'Add mounting holes or choose a fastening method that does not rely on holes.')
-    elif fasten == 'snap' and len(holes) < 2:
-        add('fastening', 'blocker', 'Snap closure needs at least two mounting holes to locate and retain the board stack.',
-            ['Detected mounting holes: %d.' % len(holes)],
-            'Add or explicitly redesign the snap locating pattern; CRADL will not invent pin locations.')
     elif fasten in ('screws', 'snap'):
         add('fastening', 'pass', 'The board has mounting holes for the selected fastening method.',
             ['Detected mounting holes: %d.' % len(holes), 'Selected fastening: %s.' % fasten])
