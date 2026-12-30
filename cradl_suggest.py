@@ -42,6 +42,7 @@ CONNECTOR_RULE = 'connector.edge_opening.v1'
 BUTTON_RULE = 'button.flexure_flap.v1'
 RADIO_RULE = 'radio.antenna_pocket.v1'
 DISPLAY_RULE = 'display.active_window.v1'
+CONNECTOR_ACCESS_RULE = 'connector.access_path.v1'
 
 CONN_REF = cradl_rules.COMPILED[CONNECTOR_RULE]['reference_pattern']
 CONN_WORDS = cradl_rules.COMPILED[CONNECTOR_RULE]['name_pattern']
@@ -132,6 +133,21 @@ def suggest(board, cfg):
             w += ' antenna'
         elif role == 'display':
             w += ' display'
+        # Connector access intent is separate from connector classification. An interior
+        # connector is routed only when the board explicitly marks it for external access.
+        access_intent, access_intent_error = cradl_rules.connector_access_intent(
+            fp.get('fields', {}).get('CRADL_ACCESS_INTENT'))
+        if access_intent_error:
+            covered.append({'kind': 'connector_access', 'ref': ref,
+                            'what': 'unsupported CRADL_ACCESS_INTENT %r; use external or internal'
+                                    % access_intent_error})
+            continue
+        connector_candidate = (role == 'connector' or
+                               (role == 'auto' and (CONN_REF.match(ref) or CONN_WORDS.search(w))))
+        if connector_candidate and access_intent == 'internal':
+            covered.append({'kind': 'connector_access', 'ref': ref,
+                            'what': 'connector explicitly marked internal; no case exterior access is required'})
+            continue
         # connectors at an edge
         if role == 'connector' or (role == 'auto' and (CONN_REF.match(ref) or CONN_WORDS.search(w))):
             gaps = edge_gaps(box, outline)
@@ -165,6 +181,40 @@ def suggest(board, cfg):
                 geometry_confidence = 'medium' if fp.get('models') else 'low'
                 out.append(cradl_rules.annotate(suggestion, CONNECTOR_RULE, confidence, evidence,
                                                 geometry_confidence=geometry_confidence, explicit_role=explicit_role))
+                continue
+            if access_intent == 'external':
+                fields = fp.get('fields', {})
+                exit_direction = str(fields.get('CRADL_CABLE_EXIT') or '').strip().lower()
+                profile_id = str(fields.get('CRADL_CABLE_PROFILE') or '').strip()
+                evidence = [
+                    'CRADL_ACCESS_INTENT explicitly requests exterior access.',
+                    'Connector is not within %.1f mm of a board edge; direct wall mating access is not assumed.'
+                    % EDGE_REACH,
+                    'Cable exit direction: %s.' % (exit_direction or 'not supplied'),
+                    'Cable profile: %s.' % (profile_id or 'not supplied'),
+                ]
+                if fp.get('models'):
+                    evidence.append('3D model references exist: %s' % ', '.join(fp['models']))
+                else:
+                    evidence.append('No connector STEP model reference is recorded.')
+                suggestion = {
+                    'id': 'cable-route:%s' % ref,
+                    'kind': 'cable_route',
+                    'ref': ref,
+                    'title': '%s (%s): route an exterior cable passage' % (ref, fp.get('value') or 'connector'),
+                    'why': 'the connector is explicitly intended for external access but is not adjacent to a case wall',
+                    'change': {'cable_route': {
+                        'ref': ref, 'exit_direction': exit_direction, 'profile_id': profile_id,
+                        'custom_diameter_mm': fields.get('CRADL_CABLE_DIAMETER'),
+                        'custom_bend_radius_mm': fields.get('CRADL_CABLE_BEND_RADIUS'),
+                        'radial_clearance_mm': fields.get('CRADL_CABLE_CLEARANCE'),
+                    }},
+                    'box': box, 'side': fp['side'],
+                }
+                out.append(cradl_rules.annotate(
+                    suggestion, CONNECTOR_ACCESS_RULE,
+                    'high' if explicit_role else 'medium', evidence,
+                    geometry_confidence='low', explicit_role=explicit_role))
                 continue
         # push switches
         if role == 'button' or (role == 'auto' and (SW_REF.match(ref) or SW_WORDS.search(w)) and not SIDE_PRESSED.search(w)):
