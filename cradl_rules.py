@@ -16,6 +16,16 @@ RULE_VERSION = 1
 # versioned engineering starting points derived from the GBAGate touch-carrier iterations, not
 # universal values for every resin, printer, enclosure or load case.
 DESIGN_DEFAULTS = {
+    'cable_access.v1': {
+        'id': 'connector.cable_access_clearance.v1',
+        'radial_clearance_mm': 0.25,
+        'provenance': (
+            'Provisional starting clearance inherited from CRADL case part-clearance defaults; '
+            'not a cable-specific fit measurement. Prefer CRADL_CABLE_CLEARANCE or a calibrated '
+            'process fit class for a production design.'
+        ),
+        'review_required': True,
+    },
     'snap_lip.v1': {
         'id': 'fastening.snap_lip.v1',
         'lip': {'height': 1.5, 'clear': 0.1, 'radius': 0.6, 'thickness': 0.6},
