@@ -167,6 +167,38 @@ def load_port_step(at, report):
 load_port_cad = load_port_step
 
 
+def load_port_axis_step(at, report):
+    """Return the measured unit outward normal for a connector in case STEP axes, if recorded."""
+    if not isinstance(at, dict) or 'port' not in at:
+        return None
+    ref = str(at['port'])
+    ports = report.get('connector_ports', [])
+    if not isinstance(ports, list):
+        raise ValueError('report.json connector_ports must be a list')
+    candidates = []
+    for item in ports:
+        if not isinstance(item, dict) or str(item.get('ref')) != ref:
+            continue
+        axis = item.get('actual_outward_axis_step')
+        if axis is None:
+            continue
+        if item.get('axis_coordinate_frame') not in (None, 'case_step_axes'):
+            raise ValueError('port %s outward axis declares unexpected coordinate frame %r'
+                             % (ref, item.get('axis_coordinate_frame')))
+        if (not isinstance(axis, (list, tuple)) or len(axis) != 3
+                or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and np.isfinite(float(v))
+                           for v in axis)):
+            raise ValueError('port %s has invalid outward axis' % ref)
+        values = [float(v) for v in axis]
+        length = float(np.linalg.norm(values))
+        if abs(length - 1.0) > 1e-4:
+            raise ValueError('port %s outward axis is not unit length (%.6f)' % (ref, length))
+        candidates.append(values)
+    if len(candidates) > 1:
+        raise ValueError('port %s has multiple outward-axis records' % ref)
+    return candidates[0] if candidates else None
+
+
 def load_port_source_cad(at, report):
     """Return the connector source assembly-STEP point for provenance, if recorded."""
     if not isinstance(at, dict) or 'port' not in at:
@@ -213,9 +245,11 @@ def load_target_provenance(load, report):
     if isinstance(target, dict) and 'port' in target:
         port = load_port_step(target, report)
         source = load_port_source_cad(target, report)
+        outward_axis = load_port_axis_step(target, report)
         return {
             'at': dict(target),
             'port_ref': str(target['port']),
+            'port_outward_axis_step': [round(float(v), 6) for v in outward_axis] if outward_axis is not None else None,
             'port_point_cad_mm': [round(float(v), 4) for v in source] if source is not None else None,
             'port_point_step_mm': [round(float(v), 4) for v in port],
             'coordinate_frame': 'case_step_mm',
