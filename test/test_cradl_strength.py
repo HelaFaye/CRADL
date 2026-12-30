@@ -17,7 +17,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
 import cradl_strength as cs   # noqa: E402
 import cradl_schema as schema  # noqa: E402
-import cradl_schema as schema  # noqa: E402
 
 fails = 0
 
@@ -162,6 +161,32 @@ high_z_facets = cs.patch(sidewall_mesh, [20.0, 5.0, cs.load_patch_z({'z_mm': 10.
                          '-x', 1.6)
 low_z_centres = sidewall_centres[2][np.isin(sidewall_bf, low_z_facets)]
 high_z_centres = sidewall_centres[2][np.isin(sidewall_bf, high_z_facets)]
+# Exercise the complete measured-port path against the same synthetic sidewall:
+# resolve the physical port point, inherit its Z, and select only nearby load facets.
+test_port_report = {
+    'connector_ports': [
+        {'ref': 'J10', 'kind': 'cable_exit', 'actual_point_cad_mm': [20.0, 5.0, 6.7]},
+    ]
+}
+test_port_spec = {'footprints': [], 'pockets': []}
+port_point = cs.load_port_cad({'port': 'J10'}, test_port_report)
+port_xy = cs.load_at_xy({'port': 'J10'}, test_port_spec, test_port_report)
+port_patch_z = cs.load_patch_z({}, 0.0, 12.0, 0, port_z=port_point[2])
+port_facets = cs.patch(sidewall_mesh, port_xy + [port_patch_z], '-x', 1.6)
+port_centres = sidewall_centres[2][np.isin(sidewall_bf, port_facets)]
+override_z = cs.load_patch_z({'z_mm': 9.5}, 0.0, 12.0, 0, port_z=port_point[2])
+override_facets = cs.patch(sidewall_mesh, port_xy + [override_z], '-x', 1.6)
+override_centres = sidewall_centres[2][np.isin(sidewall_bf, override_facets)]
+check('resolved port J10 selects an actual sidewall FE patch centred at its measured Z',
+      port_point == [20.0, 5.0, 6.7]
+      and len(port_facets) > 0 and len(port_centres) > 0
+      and np.abs(port_centres - 6.7).max() < 1.6,
+      str({'port': port_point, 'selected_z': port_centres}))
+check('explicit z_mm moves a port-targeted FE patch away from the measured port height',
+      len(override_facets) > 0 and len(override_centres) > 0
+      and np.abs(override_centres - 9.5).max() < 1.6
+      and not np.intersect1d(port_facets, override_facets).size,
+      str({'port_z': port_centres, 'override_z': override_centres}))
 check('sidewall FE patch at low explicit Z selects the lower port band',
       low_z_facets is not None and len(low_z_facets) > 0
       and len(low_z_centres) > 0 and np.abs(low_z_centres - 2.0).max() < 1.6,
