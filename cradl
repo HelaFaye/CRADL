@@ -328,7 +328,7 @@ def cmd_auto_pipeline(args):
     write_json(report['outputs']['assessment'], assessment)
     pending_cable_routes = [
         decision for decision in synthesis['decisions']
-        if decision.get('kind') == 'cable_route' and decision.get('status') == 'planned_review'
+        if decision.get('kind') == 'cable_route'
     ]
     if pending_cable_routes:
         report['status'] = 'blocked_pending_cable_route_geometry'
