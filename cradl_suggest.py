@@ -53,7 +53,7 @@ RADIO = cradl_rules.COMPILED[RADIO_RULE]['name_pattern']
 DISPLAY = cradl_rules.COMPILED[DISPLAY_RULE]['name_pattern']
 EDGE_REACH = cradl_rules.RULES[CONNECTOR_RULE]['edge_reach_mm']
 PAIR = cradl_rules.RULES[BUTTON_RULE]['pair_distance_mm']
-FLAP_DEFAULT_RUN = cradl_rules.RULES[BUTTON_RULE]['lone_run_mm'
+FLAP_DEFAULT_RUN = cradl_rules.RULES[BUTTON_RULE]['lone_run_mm']
 
 
 def overlaps(a, b):
@@ -132,7 +132,7 @@ def suggest(board, cfg):
                 suggestion = {'id': 'opening:%s' % ref, 'kind': 'opening', 'ref': ref,
                               'title': '%s (%s): an opening in the %s wall%s' % (
                                   ref, fp.get('value') or 'connector', wall, ', moulded to the plug' if shaped else ''),
-                              'why': 'a connector reaching the board\\'s %s edge (%.1f mm from it)' % (wall, gaps[wall]),
+                              'why': 'a connector reaching the board\'s %s edge (%.1f mm from it)' % (wall, gaps[wall]),
                               'change': {'field': {'ref': ref, 'name': 'CRADL_OPENING', 'value': value}},
                               'box': box, 'side': fp['side']}
                 out.append(cradl_rules.annotate(suggestion, CONNECTOR_RULE, confidence, evidence))
