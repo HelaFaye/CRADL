@@ -193,6 +193,13 @@ bad = copy.deepcopy(base)
 bad['connector_ports'][0]['actual_outward_axis_step'] = [2.0, 0.0, 0.0]
 results['non_unit_axis'] = cradl_verify.validate_connector_port_frames(bad)
 bad = copy.deepcopy(base)
+bad['connector_ports'][0]['actual_outward_axis_step'] = [0.0, 1.0, 0.0]
+results['axis_disagrees_with_source'] = cradl_verify.validate_connector_port_frames(bad)
+bad = copy.deepcopy(base)
+bad['connector_ports'][0].pop('actual_outward_axis_step', None)
+bad['connector_ports'][0]['axis_coordinate_frame'] = 'assembly_step_axes'
+results['wrong_axis_frame_without_axis'] = cradl_verify.validate_connector_port_frames(bad)
+bad = copy.deepcopy(base)
 bad['connector_ports'][0]['coordinate_frame'] = 'assembly_step_mm'
 results['wrong_point_frame'] = cradl_verify.validate_connector_port_frames(bad)
 bad = copy.deepcopy(base)
@@ -226,6 +233,12 @@ json.dump(results, open(%r, 'w', encoding='utf-8'), indent=2)
     check('independent port verifier blocks non-unit outward normals',
           frame_probe_result.get('non_unit_axis', {}).get('status') == 'blocker',
           str(frame_probe_result.get('non_unit_axis')))
+    check('independent port verifier blocks source/STEP outward-axis disagreement',
+          frame_probe_result.get('axis_disagrees_with_source', {}).get('status') == 'blocker',
+          str(frame_probe_result.get('axis_disagrees_with_source')))
+    check('independent port verifier blocks a wrong axis frame even when the vector is missing',
+          frame_probe_result.get('wrong_axis_frame_without_axis', {}).get('status') == 'blocker',
+          str(frame_probe_result.get('wrong_axis_frame_without_axis')))
     check('independent port verifier blocks mislabeled final STEP coordinates',
           frame_probe_result.get('wrong_point_frame', {}).get('status') == 'blocker',
           str(frame_probe_result.get('wrong_point_frame')))

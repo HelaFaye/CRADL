@@ -18,7 +18,7 @@ import sys
 import Part
 import FreeCAD as App
 
-VERSION = 2
+VERSION = 3
 
 
 def finite(value):
@@ -169,6 +169,11 @@ def validate_connector_port_frames(report):
         step_axis_raw = item.get('actual_outward_axis_step')
         source_axis = None
         step_axis = None
+        axis_frame = item.get('axis_coordinate_frame')
+        if axis_frame not in ('case_step_axes', None):
+            errors.append('%s (%s) outward axis coordinate frame is not case_step_axes.' % (prefix, ref))
+        elif step_axis_raw is not None and axis_frame is None:
+            reviews.append('%s (%s) outward axis coordinate frame is not explicitly labelled.' % (prefix, ref))
         if source_axis_raw is not None:
             if (not isinstance(source_axis_raw, (list, tuple)) or len(source_axis_raw) != 3
                     or not all(finite(value) for value in source_axis_raw)):
@@ -181,10 +186,6 @@ def validate_connector_port_frames(report):
                 errors.append('%s (%s) source outward axis has an unexpected frame label.' % (prefix, ref))
 
         if step_axis_raw is not None:
-            if item.get('axis_coordinate_frame') not in ('case_step_axes', None):
-                errors.append('%s (%s) outward axis coordinate frame is not case_step_axes.' % (prefix, ref))
-            elif item.get('axis_coordinate_frame') is None:
-                reviews.append('%s (%s) outward axis coordinate frame is not explicitly labelled.' % (prefix, ref))
             if (not isinstance(step_axis_raw, (list, tuple)) or len(step_axis_raw) != 3
                     or not all(finite(value) for value in step_axis_raw)):
                 errors.append('%s (%s) case STEP outward axis is not three finite numbers.' % (prefix, ref))
