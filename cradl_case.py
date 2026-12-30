@@ -355,6 +355,44 @@ def connector_exit_face(candidates, direction):
     return largest[2], axis, largest[1]
 
 
+def mating_envelope_shape(path, face_center, axis, roll_degrees=0.0):
+    """Load a real plug STEP envelope and align its datum to a connector mating face.
+
+    The plug model convention is explicit: the mating datum is the local X=0 plane,
+    the body extends in +X, and the centre of that plane is local Y=Z=0.
+    """
+    import math
+    try:
+        roll = float(roll_degrees or 0.0)
+    except (TypeError, ValueError):
+        raise ValueError('mating-envelope roll must be a finite angle in degrees')
+    if not math.isfinite(roll):
+        raise ValueError('mating-envelope roll must be a finite angle in degrees')
+    shape = Part.read(path)
+    if shape.isNull() or not shape.Solids or not shape.isValid() or shape.Volume <= 0:
+        raise ValueError('plug STEP must import as a valid solid with positive volume')
+    bb = shape.BoundBox
+    if bb.XLength <= 0.1 or abs(bb.XMin) > 0.05:
+        raise ValueError('plug STEP datum must be at local X=0 with the body extending in +X')
+    if abs((bb.YMin + bb.YMax) / 2.0) > 0.1 or abs((bb.ZMin + bb.ZMax) / 2.0) > 0.1:
+        raise ValueError('plug STEP mating datum must be centred on local Y=Z=0')
+    x_axis = App.Vector(axis.x, axis.y, axis.z)
+    x_axis.normalize()
+    z_axis = App.Vector(0, 0, 1)
+    y_axis = z_axis.cross(x_axis)
+    if y_axis.Length < 0.99:
+        raise ValueError('plug mating axis must be one of the four board-plane directions')
+    y_axis.normalize()
+    rotation = App.Rotation(x_axis, y_axis, z_axis, 'ZXY')
+    if abs(roll) > 1e-9:
+        rotation = App.Rotation(x_axis, roll).multiply(rotation)
+    placement = App.Placement(face_center, rotation)
+    shape.Placement = placement.multiply(shape.Placement)
+    if not shape.isValid():
+        raise ValueError('aligned plug STEP envelope is not a valid solid')
+    return shape
+
+
 def cable_pipe(points, radius, bend_radius):
     """Create a solid circular cable envelope along a centerline with true-radius 90-degree bends."""
     import math
@@ -468,6 +506,8 @@ def main():
     protected_cable_features = []       # ribs, stops and joints that a cable passage may not weaken
     cable_tools = []                    # exact cable envelopes appended to the case cuts
     cable_routes_report = []
+    mating_tools = []                   # explicit plug-insertion envelopes aligned to resolved port faces
+    mating_envelopes_report = []
     bw, tw = cfg['back_wall'], cfg['top_wall']
 
     def layers_of(z0, z1):
@@ -855,6 +895,67 @@ def main():
         })
         cable_tools.append({'ref': ref, 'shape': tube, 'record': route_record})
         cable_routes_report.append(route_record)
+
+    # An optional STEP plug envelope proves the volume needed for insertion at a direct
+    # mating aperture. No generic connector-family dimensions are invented.
+    for fp_ in spec.get('footprints', []):
+        fields = fp_.get('fields', {})
+        raw_model = str(fields.get('CRADL_MATING_MODEL') or '').strip()
+        if not raw_model:
+            continue
+        ref = fp_.get('ref')
+        if fields.get('CRADL_ACCESS_INTENT') != 'external':
+            raise SystemExit('cradl_case.py: %s has CRADL_MATING_MODEL but is not marked for external access' % ref)
+        direction = str(fields.get('CRADL_CABLE_EXIT') or '').strip().lower()
+        opening = next((item for item in spec.get('openings', []) if item.get('ref') == ref), None)
+        if not isinstance(opening, dict) or opening.get('wall') != direction:
+            raise SystemExit('cradl_case.py: %s plug insertion gauge requires a direct opening on its selected %s side'
+                             % (ref, direction or 'unknown'))
+        model_refs = set(fp_.get('models') or [])
+        if not model_refs:
+            raise SystemExit('cradl_case.py: %s plug insertion gauge has no connector STEP model' % ref)
+        cx0, cy0, cx1, cy1 = fp_['courtyard']
+        near = (X(cx0) - 3, X(cx1) + 3, Y(cy1) - 3, Y(cy0) + 3)
+        connector_solids = [
+            (name, solid)
+            for name, model in parts if name in model_refs
+            for solid in model.Solids
+            if (users.get(name, 0) == 1 or
+                (near[0] <= solid.BoundBox.Center.x <= near[1]
+                 and near[2] <= solid.BoundBox.Center.y <= near[3]))
+        ]
+        if not connector_solids:
+            raise SystemExit('cradl_case.py: %s connector STEP model did not resolve to solids for its mating gauge' % ref)
+        try:
+            face_center, mating_axis, face_model = connector_exit_face(connector_solids, direction)
+        except Exception as ex:
+            raise SystemExit('cradl_case.py: %s mating face unresolved for plug insertion gauge: %s' % (ref, ex))
+        board_source = spec.get('source_path') or env('CRADL_BOARD')
+        board_dir = os.path.dirname(os.path.abspath(board_source))
+        raw_model = raw_model.replace('${KIPRJMOD}', board_dir)
+        model_path = os.path.expanduser(os.path.expandvars(raw_model))
+        if not os.path.isabs(model_path):
+            model_path = os.path.join(board_dir, model_path)
+        model_path = os.path.realpath(model_path)
+        if not os.path.isfile(model_path):
+            raise SystemExit('cradl_case.py: %s plug insertion STEP does not exist: %s' % (ref, model_path))
+        try:
+            gauge = mating_envelope_shape(
+                model_path, face_center, mating_axis, fields.get('CRADL_MATING_ROLL', 0.0))
+        except Exception as ex:
+            raise SystemExit('cradl_case.py: %s plug insertion STEP is invalid or mis-datumed: %s' % (ref, ex))
+        gauge_name = 'mating-gauge-%s.step' % re.sub(r'[^A-Za-z0-9_.-]', '_', str(ref))
+        mating_record = {
+            'ref': ref, 'status': 'built', 'model': os.path.relpath(model_path, board_dir),
+            'gauge_file': gauge_name, 'direction': direction,
+            'roll_degrees': float(fields.get('CRADL_MATING_ROLL') or 0.0),
+            'actual_face_cad_mm': [round(face_center.x, 4), round(face_center.y, 4), round(face_center.z, 4)],
+            'actual_model': face_model,
+            'datum_convention': 'local X=0 mating plane, +X outward, Y=Z=0 at mating-plane centre',
+            'case_clearance_check': 'pending',
+        }
+        mating_tools.append({'ref': ref, 'shape': gauge, 'record': mating_record})
+        mating_envelopes_report.append(mating_record)
 
     for o in spec['openings']:
         cx0, cy0, cx1, cy1 = o['courtyard']
@@ -1361,6 +1462,23 @@ def main():
             if overlap > 0.05:
                 raise SystemExit('cradl_case.py: %s cable passage would cut through a contact stop' % cable['ref'])
         pieces[i] = pieces[i].fuse(b).removeSplitter()
+    # A plug-insertion envelope is an independent physical gauge. It must clear the
+    # completed case solids, not just the cutting tool used to make the aperture.
+    for mating in mating_tools:
+        collisions = []
+        for piece_name, piece_shape in zip(names, pieces):
+            try:
+                overlap = mating['shape'].common(piece_shape).Volume
+            except Exception as ex:
+                raise SystemExit('cradl_case.py: %s mating-gauge intersection check failed for %s: %s'
+                                 % (mating['ref'], piece_name, ex))
+            if overlap > 0.05:
+                collisions.append({'piece': piece_name, 'overlap_mm3': round(overlap, 4)})
+        if collisions:
+            raise SystemExit('cradl_case.py: %s plug insertion envelope intersects the case: %s'
+                             % (mating['ref'], json.dumps(collisions, sort_keys=True)))
+        mating['record']['case_clearance_check'] = 'passed'
+        mating['record']['case_collisions'] = []
     move = App.Vector(-dx, -dy, -zf)                               # to KiCad's model frame
     report = {}
     for name, shape in zip(names, pieces):
@@ -1395,7 +1513,7 @@ def main():
                    'buttons': button_report, 'peg_clashes': peg_clashes, 'snaps': snap_report, 'pads': len(cfg.get('pads', [])),
                    'pockets': len(spec['pockets']), 'windows': len(spec['windows']),
                    'openings': len(spec['openings']), 'holes': len(spec['holes']),
-                   'cable_routes': cable_routes_report})
+                   'cable_routes': cable_routes_report, 'mating_envelopes': mating_envelopes_report})
     for cable in cable_tools:
         gauge = cable['shape'].copy()
         gauge.translate(move)
@@ -1405,6 +1523,15 @@ def main():
             raise SystemExit('cradl_case.py: %s cable gauge STEP export failed' % cable['ref'])
         cable['record']['gauge_file'] = os.path.basename(gauge_path)
         cable['record']['gauge_exported'] = True
+    for mating in mating_tools:
+        gauge = mating['shape'].copy()
+        gauge.translate(move)
+        gauge_path = os.path.join(out, mating['record']['gauge_file'])
+        gauge.exportStep(gauge_path)
+        if not os.path.isfile(gauge_path) or os.path.getsize(gauge_path) == 0:
+            raise SystemExit('cradl_case.py: %s plug insertion gauge STEP export failed' % mating['ref'])
+        mating['record']['gauge_exported'] = True
+        mating['record']['gauge_file'] = os.path.basename(gauge_path)
     json.dump(report, open(os.path.join(out, 'report.json'), 'w'), indent=1)
     print('%d parts (%d solids, %d boxed, %d with extra tolerance), cuts per piece %s, %d pockets, '
           '%d windows, %d openings, %d holes'
