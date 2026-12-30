@@ -101,8 +101,10 @@ try:
     json.dump({
         'files': ['back', 'front'],
         'connector_ports': [
-            {'ref': 'J10', 'kind': 'cable_exit', 'actual_point_cad_mm': [23.4, -10.25, 6.7]},
-            {'ref': 'J11', 'kind': 'mating_face', 'actual_point_cad_mm': [57.1, -9.5, 3.2]},
+            {'ref': 'J10', 'kind': 'cable_exit', 'actual_point_cad_mm': [23.4, -10.25, 6.7],
+             'actual_point_step_mm': [20.4, -8.25, 5.7]},
+            {'ref': 'J11', 'kind': 'mating_face', 'actual_point_cad_mm': [57.1, -9.5, 3.2],
+             'actual_point_step_mm': [54.1, -7.5, 2.2]},
         ],
     }, open(os.path.join(port_preview_dir, 'report.json'), 'w'))
     k.sel = ['U1']

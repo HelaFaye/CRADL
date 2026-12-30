@@ -1535,6 +1535,25 @@ def main():
         mating['record']['case_clearance_check'] = 'passed'
         mating['record']['case_collisions'] = []
     move = App.Vector(-dx, -dy, -zf)                               # to KiCad's model frame
+    case_step_translation = [float(move.x), float(move.y), float(move.z)]
+    for connector_port in connector_ports_report:
+        source_point = connector_port.get('actual_point_cad_mm')
+        if not isinstance(source_point, (list, tuple)) or len(source_point) != 3:
+            raise SystemExit('cradl_case.py: %s connector port has no source CAD point'
+                             % connector_port.get('ref', '?'))
+        connector_port['actual_point_step_mm'] = [
+            round(float(source_point[i]) + case_step_translation[i], 4) for i in range(3)]
+        connector_port['coordinate_frame'] = 'case_step_mm'
+    for cable in cable_routes_report:
+        source_point = cable.get('actual_exit_cad_mm')
+        if isinstance(source_point, (list, tuple)) and len(source_point) == 3:
+            cable['actual_exit_step_mm'] = [
+                round(float(source_point[i]) + case_step_translation[i], 4) for i in range(3)]
+    for mating in mating_envelopes_report:
+        source_point = mating.get('actual_face_cad_mm')
+        if isinstance(source_point, (list, tuple)) and len(source_point) == 3:
+            mating['actual_face_step_mm'] = [
+                round(float(source_point[i]) + case_step_translation[i], 4) for i in range(3)]
     report = {}
     for name, shape in zip(names, pieces):
         shape.translate(move)
@@ -1569,7 +1588,8 @@ def main():
                    'pockets': len(spec['pockets']), 'windows': len(spec['windows']),
                    'openings': len(spec['openings']), 'holes': len(spec['holes']),
                    'cable_routes': cable_routes_report, 'mating_envelopes': mating_envelopes_report,
-                   'connector_ports': connector_ports_report})
+                   'connector_ports': connector_ports_report,
+                   'case_step_translation_mm': [round(v, 6) for v in case_step_translation]})
     for cable in cable_tools:
         gauge = cable['shape'].copy()
         gauge.translate(move)

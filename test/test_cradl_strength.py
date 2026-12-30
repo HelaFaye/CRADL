@@ -70,11 +70,14 @@ check('z_mm is not accepted for vertical +/-z patch loads', vertical_z_rejected)
 
 port_report = {
     'connector_ports': [
-        {'ref': 'J10', 'kind': 'cable_exit', 'actual_point_cad_mm': [23.4, -10.25, 6.7]},
-        {'ref': 'J11', 'kind': 'mating_face', 'actual_point_cad_mm': [57.1, -9.5, 3.2]},
+        {'ref': 'J10', 'kind': 'cable_exit', 'actual_point_cad_mm': [23.4, -10.25, 6.7],
+         'actual_point_step_mm': [20.4, -8.25, 5.7]},
+        {'ref': 'J11', 'kind': 'mating_face', 'actual_point_cad_mm': [57.1, -9.5, 3.2],
+         'actual_point_step_mm': [54.1, -7.5, 2.2]},
         {'ref': 'J12', 'kind': 'mating_face', 'actual_point_cad_mm': [30.0, -4.0, 1.5],
-         'plug_insertion_gauge': 'not supplied'},
+         'actual_point_step_mm': [27.0, -2.0, 0.5], 'plug_insertion_gauge': 'not supplied'},
     ],
+    'case_step_translation_mm': [-3.0, 2.0, -1.0],
 }
 port_spec = {'footprints': [{'ref': 'J10', 'pos': [20.0, 12.0]}],
              'pockets': [{'box': [5.0, 6.0, 15.0, 16.0]}]}
@@ -82,15 +85,16 @@ check('load location parser round-trips a resolved physical port',
       schema.parse('at', 'port J10') == {'port': 'J10'}
       and schema.show('at', {'port': 'J10'}) == 'port J10')
 check('cable port target uses measured STEP exit X/Y and CAD frame directly',
-      cs.load_at_xy({'port': 'J10'}, port_spec, port_report) == [23.4, -10.25])
+      cs.load_at_xy({'port': 'J10'}, port_spec, port_report) == [20.4, -8.25])
 check('mating port target uses measured STEP mating-face X/Y',
-      cs.load_at_xy({'port': 'J11'}, port_spec, port_report) == [57.1, -9.5])
+      cs.load_at_xy({'port': 'J11'}, port_spec, port_report) == [54.1, -7.5])
 check('direct mating face remains loadable when no plug insertion gauge was supplied',
-      cs.load_port_cad({'port': 'J12'}, port_report) == [30.0, -4.0, 1.5])
+      cs.load_port_cad({'port': 'J12'}, port_report) == [27.0, -2.0, 0.5])
 port_provenance = cs.load_target_provenance({'at': {'port': 'J10'}}, port_report)
-check('FEM load provenance retains the connector reference and exact measured CAD XYZ',
+check('FEM load provenance retains the connector reference and exact measured case STEP XYZ',
       port_provenance == {'at': {'port': 'J10'}, 'port_ref': 'J10',
-                          'port_point_cad_mm': [23.4, -10.25, 6.7]})
+                          'port_point_step_mm': [20.4, -8.25, 5.7],
+                          'coordinate_frame': 'case_step_mm'})
 check('resolved cable port automatically supplies the FE patch Z if no override is given',
       cs.load_patch_z({}, -2.0, 12.0, 0, port_z=6.7) == 6.7)
 check('an explicit load Z overrides the resolved port Z',
@@ -101,6 +105,18 @@ try:
 except ValueError:
     unknown_port_rejected = True
 check('unresolved physical port targets fail closed', unknown_port_rejected)
+legacy_port_report = {
+    'case_step_translation_mm': [-3.0, 2.0, -1.0],
+    'cable_routes': [{'ref': 'J10', 'actual_exit_cad_mm': [23.4, -10.25, 6.7]}],
+}
+check('legacy per-feature CAD coordinates are transformed when case STEP offset is recorded',
+      cs.load_port_cad({'port': 'J10'}, legacy_port_report) == [20.4, -8.25, 5.7])
+try:
+    cs.load_port_cad({'port': 'J10'}, {'cable_routes': legacy_port_report['cable_routes']})
+    legacy_without_frame_rejected = False
+except ValueError:
+    legacy_without_frame_rejected = True
+check('legacy source CAD coordinates without a recorded STEP transform fail closed', legacy_without_frame_rejected)
 
 # snap fits: the strain they may bend to, and the length that keeps them to it
 eps = cs.snap_strain(51.0, 1800.0, 0.6)
@@ -169,8 +185,10 @@ high_z_centres = sidewall_centres[2][np.isin(sidewall_bf, high_z_facets)]
 # resolve the physical port point, inherit its Z, and select only nearby load facets.
 test_port_report = {
     'connector_ports': [
-        {'ref': 'J10', 'kind': 'cable_exit', 'actual_point_cad_mm': [20.0, 5.0, 6.7]},
-    ]
+        {'ref': 'J10', 'kind': 'cable_exit', 'actual_point_cad_mm': [23.0, 7.0, 7.7],
+         'actual_point_step_mm': [20.0, 5.0, 6.7]},
+    ],
+    'case_step_translation_mm': [-3.0, -2.0, -1.0],
 }
 test_port_spec = {'footprints': [], 'pockets': []}
 port_point = cs.load_port_cad({'port': 'J10'}, test_port_report)
@@ -181,7 +199,7 @@ port_centres = sidewall_centres[2][np.isin(sidewall_bf, port_facets)]
 override_z = cs.load_patch_z({'z_mm': 11.0}, 0.0, 12.0, 0, port_z=port_point[2])
 override_facets = cs.patch(sidewall_mesh, port_xy + [override_z], '-x', 1.6)
 override_centres = sidewall_centres[2][np.isin(sidewall_bf, override_facets)]
-check('resolved port J10 selects an actual sidewall FE patch centred at its measured Z',
+check('resolved port J10 selects an actual sidewall FE patch centred at its transformed STEP Z',
       port_point == [20.0, 5.0, 6.7]
       and len(port_facets) > 0 and len(port_centres) > 0
       and np.abs(port_centres - 6.7).max() < 1.6,

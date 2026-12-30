@@ -410,20 +410,24 @@ class LoadsTab:
             try:
                 report = json.load(open(report_path))
                 resolved_ports = report.get('connector_ports', [])
+                has_translation = isinstance(report.get('case_step_translation_mm'), (list, tuple))
                 if isinstance(resolved_ports, list) and resolved_ports:
                     for item in resolved_ports:
-                        if item.get('ref') and item.get('actual_point_cad_mm'):
+                        has_step_point = bool(item.get('actual_point_step_mm'))
+                        has_transformable_point = bool(item.get('actual_point_cad_mm')) and has_translation
+                        if item.get('ref') and (has_step_point or has_transformable_point):
                             label = 'cable exit' if item.get('kind') == 'cable_exit' else 'mating face'
                             out.append(('%s %s (resolved STEP port)' % (label, item['ref']),
                                         {'port': item['ref']}))
                 else:
-                    # Older build reports: preserve their route and plug-gauge locations.
-                    for kind, key, label in (
-                        ('cable_routes', 'actual_exit_cad_mm', 'cable exit'),
-                        ('mating_envelopes', 'actual_face_cad_mm', 'mating face'),
+                    # Older reports are surfaced only when their source CAD point can be
+                    # transformed into the case STEP frame with a recorded translation.
+                    for kind, step_key, cad_key, label in (
+                        ('cable_routes', 'actual_exit_step_mm', 'actual_exit_cad_mm', 'cable exit'),
+                        ('mating_envelopes', 'actual_face_step_mm', 'actual_face_cad_mm', 'mating face'),
                     ):
                         for item in report.get(kind, []):
-                            if item.get('ref') and item.get(key):
+                            if item.get('ref') and (item.get(step_key) or (item.get(cad_key) and has_translation)):
                                 out.append(('%s %s (resolved STEP port)' % (label, item['ref']),
                                             {'port': item['ref']}))
             except (OSError, ValueError, TypeError):

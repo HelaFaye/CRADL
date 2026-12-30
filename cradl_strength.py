@@ -88,39 +88,54 @@ from cradl_resins import flat, lower, modulus_of, resins, snap_length, snap_stra
 
 
 def load_port_cad(at, report):
-    """Resolve a connector port target to its measured XYZ point in the exported case frame."""
+    """Resolve a connector port in the final case STEP coordinate frame used by FEM."""
     if not isinstance(at, dict) or 'port' not in at:
         return None
     ref = str(at['port'])
     candidates = []
+    shift = report.get('case_step_translation_mm')
+
+    def point_in_case_step(step_point, source_point, kind):
+        if step_point is not None:
+            point = step_point
+        elif source_point is not None and shift is not None:
+            if not isinstance(shift, (list, tuple)) or len(shift) != 3:
+                raise ValueError('report.json has an invalid case_step_translation_mm')
+            point = [float(source_point[i]) + float(shift[i]) for i in range(3)]
+        else:
+            raise ValueError('port %s has source CAD coordinates but no coordinate in the exported case STEP frame'
+                             % ref)
+        if (not isinstance(point, (list, tuple)) or len(point) != 3
+                or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and np.isfinite(float(v))
+                           for v in point)):
+            raise ValueError('port %s has invalid %s case STEP coordinates' % (ref, kind))
+        return [float(point[0]), float(point[1]), float(point[2])]
+
     resolved_ports = report.get('connector_ports', [])
     if isinstance(resolved_ports, list):
         for item in resolved_ports:
             if isinstance(item, dict) and str(item.get('ref')) == ref:
-                point = item.get('actual_point_cad_mm')
-                if point is not None:
-                    candidates.append((item.get('kind', 'connector port'), point))
-    # Compatibility with build reports predating the unified connector_ports list.
+                point = point_in_case_step(item.get('actual_point_step_mm'),
+                                           item.get('actual_point_cad_mm'),
+                                           item.get('kind', 'connector port'))
+                candidates.append((item.get('kind', 'connector port'), point))
+    # Compatibility with older per-feature records only when their source-to-STEP
+    # translation is available; unframed points are never fed to a mesh solver.
     if not candidates:
         for item in report.get('cable_routes', []):
             if isinstance(item, dict) and str(item.get('ref')) == ref:
-                point = item.get('actual_exit_cad_mm')
-                if point is not None:
-                    candidates.append(('cable exit', point))
+                point = point_in_case_step(item.get('actual_exit_step_mm'),
+                                           item.get('actual_exit_cad_mm'), 'cable exit')
+                candidates.append(('cable exit', point))
         for item in report.get('mating_envelopes', []):
             if isinstance(item, dict) and str(item.get('ref')) == ref:
-                point = item.get('actual_face_cad_mm')
-                if point is not None:
-                    candidates.append(('mating face', point))
+                point = point_in_case_step(item.get('actual_face_step_mm'),
+                                           item.get('actual_face_cad_mm'), 'mating face')
+                candidates.append(('mating face', point))
     if len(candidates) != 1:
-        raise ValueError('port %s must resolve to exactly one measured connector port in report.json (found %d)'
+        raise ValueError('port %s must resolve to exactly one measured connector port in the case STEP frame (found %d)'
                          % (ref, len(candidates)))
-    kind, point = candidates[0]
-    if (not isinstance(point, (list, tuple)) or len(point) != 3
-            or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and np.isfinite(float(v))
-                       for v in point)):
-        raise ValueError('port %s has invalid %s CAD coordinates' % (ref, kind))
-    return [float(point[0]), float(point[1]), float(point[2])]
+    return candidates[0][1]
 
 
 def load_target_provenance(load, report):
@@ -131,7 +146,8 @@ def load_target_provenance(load, report):
         return {
             'at': dict(target),
             'port_ref': str(target['port']),
-            'port_point_cad_mm': [round(float(v), 4) for v in port],
+            'port_point_step_mm': [round(float(v), 4) for v in port],
+            'coordinate_frame': 'case_step_mm',
         }
     return {'at': target, 'port_ref': None, 'port_point_cad_mm': None}
 
