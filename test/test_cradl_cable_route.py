@@ -63,11 +63,13 @@ def mount_hole(ref, x, y):
 T = tempfile.mkdtemp(prefix='cradl-cable-route-')
 try:
     model_path = os.path.join(T, 'usb-c-mating-face.step')
+    plug_model_path = os.path.join(T, 'usb-c-plug-envelope.step')
     make_model = os.path.join(T, 'make_model.py')
     with open(make_model, 'w', encoding='utf-8') as stream:
         stream.write(
             'import Part, FreeCAD as App\n'
             'Part.makeBox(6, 4, 4, App.Vector(-3, -2, 3)).exportStep(%r)\n' % model_path
+            'Part.makeBox(12, 4, 3, App.Vector(0, -2, -1.5)).exportStep(%r)\n' % plug_model_path
         )
     made = subprocess.run(fc + [make_model], capture_output=True, text=True, timeout=300)
     check('synthetic connector STEP model is created',
@@ -79,7 +81,9 @@ try:
     edge_access_fields = (
         '    (property "CRADL_ACCESS_INTENT" "external" (at 0 0) (layer "F.Fab") (hide yes))\n'
         '    (property "CRADL_CABLE_EXIT" "right" (at 0 0) (layer "F.Fab") (hide yes))\n'
-    )
+        '    (property "CRADL_MATING_MODEL" "%s" (at 0 0) (layer "F.Fab") (hide yes))\n'
+        '    (property "CRADL_MATING_ROLL" "0" (at 0 0) (layer "F.Fab") (hide yes))\n'
+    ) % plug_model_path
     access_fields = (
         '    (property "CRADL_ROLE" "connector" (at 0 0) (layer "F.Fab") (hide yes))\n'
         '    (property "CRADL_ACCESS_INTENT" "external" (at 0 0) (layer "F.Fab") (hide yes))\n'
@@ -156,6 +160,14 @@ try:
           and direct_opening.get('how') == 'shaped'
           and not any(route.get('ref') == 'J11' for route in report.get('cable_routes', [])),
           str(direct_opening))
+    mating = next((item for item in report.get('mating_envelopes', []) if item.get('ref') == 'J11'), {})
+    mating_check = next((item for item in verify.get('checks', []) if item.get('id') == 'connector_mating:J11'), {})
+    mating_gauge_path = os.path.join(out, mating.get('gauge_file') or '')
+    check('a real plug STEP envelope is aligned to J11 and clears the finished case solids',
+          mating.get('status') == 'built' and mating.get('case_clearance_check') == 'passed'
+          and mating.get('gauge_exported') is True and os.path.isfile(mating_gauge_path)
+          and mating_check.get('status') == 'pass',
+          str((mating, mating_check)))
     routes = report.get('cable_routes', [])
     route = routes[0] if routes else {}
     check('FreeCAD resolves the real STEP mating face and builds one route to the right wall',
@@ -191,10 +203,12 @@ try:
 out = %r
 front = Part.read(out + "/front.step")
 gauge = Part.read(out + "/cable-route-J10.step")
+mating = Part.read(out + "/mating-gauge-J11.step")
 # Model frame is x=X, y=-Y, z=0 at the front board face. The tunnel should be
 # air in the right wall and material immediately beside the cable envelope.
 result = {
     "gauge_valid": gauge.isValid() and bool(gauge.Solids),
+    "mating_gauge_valid": mating.isValid() and bool(mating.Solids),
     "wall_center_is_open": not front.isInside(App.Vector(front.BoundBox.XMax - 0.75, gauge.BoundBox.Center.y, gauge.BoundBox.Center.z), 0.01, True),
     "wall_beside_is_solid": front.isInside(App.Vector(front.BoundBox.XMax - 0.75, gauge.BoundBox.Center.y - 4.0, gauge.BoundBox.Center.z), 0.01, True),
     "mating_aperture_is_open": not front.isInside(App.Vector(front.BoundBox.XMax - 0.75, -10.0, 5.0), 0.01, True),
@@ -213,6 +227,9 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
     check('STEP probe confirms the direct mating aperture while retaining adjacent case wall',
           probed.returncode == 0 and probe_result.get('mating_aperture_is_open') is True
           and probe_result.get('mating_aperture_wall_is_retained') is True,
+          str(probe_result))
+    check('exported physical plug gauge is a valid STEP solid',
+          probed.returncode == 0 and probe_result.get('mating_gauge_valid') is True,
           str(probe_result))
 finally:
     import shutil

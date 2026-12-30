@@ -287,6 +287,13 @@ class Window:
         self.cable_clearance_box.setRange(0.0, 5.0)
         self.cable_clearance_box.setDecimals(2)
         self.cable_clearance_box.setSuffix(' mm radial clearance')
+        self.mating_model_box = QtWidgets.QLineEdit()
+        self.mating_model_box.setPlaceholderText('relative or absolute STEP path; local X=0 mating plane, +X outward')
+        self.mating_model_box.setToolTip('Optional physical plug STEP envelope. Its mating datum must be local X=0, the plug extends in +X, and the mating-plane centre is Y=Z=0. Relative paths are resolved from the board folder.')
+        self.mating_roll_box = QtWidgets.QDoubleSpinBox()
+        self.mating_roll_box.setRange(-360.0, 360.0)
+        self.mating_roll_box.setDecimals(1)
+        self.mating_roll_box.setSuffix(' deg roll around port axis')
         self.cable_profile_box.currentIndexChanged.connect(lambda _=0: self.update_cable_profile_controls())
         access_grid.addWidget(QtWidgets.QLabel('Exterior access'), 0, 0)
         access_grid.addWidget(self.access_intent_box, 0, 1, 1, 2)
@@ -297,6 +304,10 @@ class Window:
         access_grid.addWidget(self.cable_diameter_box, 2, 2)
         access_grid.addWidget(self.cable_bend_box, 3, 2)
         access_grid.addWidget(self.cable_clearance_box, 3, 1)
+        access_grid.addWidget(QtWidgets.QLabel('Physical plug envelope (optional STEP)'), 4, 0)
+        access_grid.addWidget(self.mating_model_box, 4, 1, 1, 2)
+        access_grid.addWidget(QtWidgets.QLabel('Plug model orientation'), 5, 0)
+        access_grid.addWidget(self.mating_roll_box, 5, 1, 1, 2)
         pl.addWidget(access_box)
         self.press = QtWidgets.QCheckBox('Press it through the case (a flap over it), its free end')
         self.flap_dir = QtWidgets.QComboBox()
@@ -331,7 +342,7 @@ class Window:
         self.part_apply = QtWidgets.QPushButton('Apply')
         pl.addWidget(self.part_apply)
         pl.addStretch(1)
-        self.part_widgets = [self.role_box, box, self.reach, access_box, self.access_intent_box, self.cable_profile_box, self.cable_exit_box, self.cable_diameter_box, self.cable_bend_box, self.cable_clearance_box, self.press, self.flap_dir, self.flap_wr, self.flap_wf, self.fit, self.part_apply] + self.tol
+        self.part_widgets = [self.role_box, box, self.reach, access_box, self.access_intent_box, self.cable_profile_box, self.cable_exit_box, self.cable_diameter_box, self.cable_bend_box, self.cable_clearance_box, self.mating_model_box, self.mating_roll_box, self.press, self.flap_dir, self.flap_wr, self.flap_wf, self.fit, self.part_apply] + self.tol
         self.fit.currentIndexChanged.connect(lambda i: [sp.setVisible(i == len(FITS) - 1) for sp in self.tol])
         self.size_box.currentIndexChanged.connect(lambda i: [sp.setEnabled(i == 1) for sp in (self.size_w, self.size_h)])
         self.tabs.addTab(part, 'Selected part')
@@ -676,6 +687,11 @@ class Window:
             except (TypeError, ValueError):
                 widget.setValue(0.0)
         self.update_cable_profile_controls()
+        self.mating_model_box.setText(fields.get('CRADL_MATING_MODEL', ''))
+        try:
+            self.mating_roll_box.setValue(float(fields.get('CRADL_MATING_ROLL', 0.0) or 0.0))
+        except (TypeError, ValueError):
+            self.mating_roll_box.setValue(0.0)
         self.press.setChecked(bool(st['flaps']))
         self.flap_dir.clear()
         if st['flap']:
@@ -747,22 +763,34 @@ class Window:
             set_connector_field('CRADL_ACCESS_INTENT', access_intent)
             if access_intent == 'external':
                 profile_id = self.cable_profile_box.currentData()
-                if not profile_id:
-                    raise ValueError('Select a cable profile before enabling external connector access.')
-                set_connector_field('CRADL_CABLE_PROFILE', profile_id)
                 set_connector_field('CRADL_CABLE_EXIT', self.cable_exit_box.currentText())
                 if profile_id == 'custom':
                     diameter = self.cable_diameter_box.value()
                     bend_radius = self.cable_bend_box.value()
                     if diameter <= 0 or bend_radius <= 0:
                         raise ValueError('Custom cable routing requires a positive outside diameter and minimum bend radius.')
+                    set_connector_field('CRADL_CABLE_PROFILE', 'custom')
                     set_connector_field('CRADL_CABLE_DIAMETER', round(diameter, 3))
                     set_connector_field('CRADL_CABLE_BEND_RADIUS', round(bend_radius, 3))
+                elif profile_id:
+                    set_connector_field('CRADL_CABLE_PROFILE', profile_id)
+                    set_connector_field('CRADL_CABLE_DIAMETER', None)
+                    set_connector_field('CRADL_CABLE_BEND_RADIUS', None)
                 else:
+                    # A direct mating aperture needs no cable profile. A recessed route without
+                    # a profile remains an explicit synthesis blocker rather than getting a guess.
+                    set_connector_field('CRADL_CABLE_PROFILE', None)
                     set_connector_field('CRADL_CABLE_DIAMETER', None)
                     set_connector_field('CRADL_CABLE_BEND_RADIUS', None)
                 clearance = self.cable_clearance_box.value()
                 set_connector_field('CRADL_CABLE_CLEARANCE', round(clearance, 3))
+                plug_model = self.mating_model_box.text().strip()
+                if plug_model and not os.path.isabs(os.path.expanduser(plug_model)) and '\\' in plug_model:
+                    # Preserve a KiCad project-relative path verbatim; the builder resolves KIPRJMOD.
+                    pass
+                set_connector_field('CRADL_MATING_MODEL', plug_model)
+                set_connector_field('CRADL_MATING_ROLL',
+                                    round(self.mating_roll_box.value(), 1) if plug_model else None)
             self.apply_flap(st, fp, ref)
             self.note('%s: applied' % ref)
         except (cradl_bridge.NotInKiCad, ValueError) as ex:
