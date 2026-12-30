@@ -162,6 +162,16 @@ try:
           build_detail)
     if build.returncode:
         sys.exit(1)
+    port_frame_check = next((item for item in verify.get('checks', [])
+                             if item.get('id') == 'connector_port_frames'), {})
+    port_frame_summary = verify.get('connector_port_frames', {})
+    check('cradl verify independently validates connector port points and outward-axis frames',
+          port_frame_check.get('status') == 'pass'
+          and port_frame_summary.get('status') == 'pass'
+          and port_frame_summary.get('ports_checked') == 3
+          and port_frame_summary.get('points_checked') == 3
+          and port_frame_summary.get('axes_checked') == 3,
+          str((port_frame_check, port_frame_summary)))
     connector_ports = {item.get('ref'): item for item in report.get('connector_ports', [])}
     j10_route_for_port = next((item for item in report.get('cable_routes', []) if item.get('ref') == 'J10'), {})
     check('builder records the exact cable exit and mating face independently of plug-gauge status',

@@ -27,6 +27,211 @@ def finite(value):
 
 
 
+def validate_connector_port_frames(report):
+    """Independently validate connector port coordinates and outward normals in report.json.
+
+    The case STEP files are translated versions of the assembly STEP geometry (not rotated).
+    Source and final coordinates must therefore differ by the recorded translation only.
+    Missing legacy provenance is unverified; malformed or contradictory metadata is a blocker.
+    """
+    if not isinstance(report, dict):
+        return {
+            'status': 'blocker', 'ports_checked': 0, 'evidence': ['Build report is not an object.'],
+            'summary': 'Connector port coordinate-frame metadata cannot be read.',
+            'next_step': 'Regenerate report.json from a successful case build.',
+        }
+
+    ports = report.get('connector_ports')
+    legacy_routes = report.get('cable_routes', [])
+    legacy_mating = report.get('mating_envelopes', [])
+    has_legacy_ports = (
+        isinstance(legacy_routes, list) and bool(legacy_routes)
+    ) or (
+        isinstance(legacy_mating, list) and bool(legacy_mating)
+    )
+    if ports is None:
+        if has_legacy_ports:
+            return {
+                'status': 'unverified', 'ports_checked': 0,
+                'evidence': ['Legacy cable/mating records exist but the canonical connector_ports list is absent.'],
+                'summary': 'Connector locations exist, but their source-to-case-STEP frame relationship was not recorded.',
+                'next_step': 'Rebuild with a CRADL version that writes canonical connector_ports frame metadata.',
+            }
+        return {
+            'status': 'pass', 'ports_checked': 0, 'evidence': ['No connector access ports were requested.'],
+            'summary': 'No connector port coordinate frames require verification.',
+            'next_step': None,
+        }
+    if not isinstance(ports, list):
+        return {
+            'status': 'blocker', 'ports_checked': 0,
+            'evidence': ['report.json connector_ports is %r, not a list.' % type(ports).__name__],
+            'summary': 'The connector_ports manifest is malformed.',
+            'next_step': 'Regenerate the case build report; connector port records must be a list.',
+        }
+    if not ports:
+        if has_legacy_ports:
+            return {
+                'status': 'unverified', 'ports_checked': 0,
+                'evidence': ['Legacy cable/mating records exist but connector_ports is empty.'],
+                'summary': 'Legacy connector records cannot be independently checked against the final STEP frame.',
+                'next_step': 'Rebuild with canonical connector_ports metadata.',
+            }
+        return {
+            'status': 'pass', 'ports_checked': 0, 'evidence': ['The canonical connector_ports list is empty.'],
+            'summary': 'No connector port coordinate frames require verification.',
+            'next_step': None,
+        }
+
+    errors = []
+    reviews = []
+    translation = report.get('case_step_translation_mm')
+    shift = None
+    if translation is None:
+        reviews.append('The top-level case_step_translation_mm is absent.')
+    elif (not isinstance(translation, (list, tuple)) or len(translation) != 3
+          or not all(finite(value) for value in translation)):
+        errors.append('case_step_translation_mm must contain three finite numbers.')
+    else:
+        shift = [float(value) for value in translation]
+    if report.get('case_step_translation_from') not in ('assembly_step_mm', None):
+        errors.append('case_step_translation_from is not assembly_step_mm.')
+    elif report.get('case_step_translation_from') is None:
+        reviews.append('case_step_translation_from is not explicitly labelled.')
+    if report.get('case_step_translation_to') not in ('case_step_mm', None):
+        errors.append('case_step_translation_to is not case_step_mm.')
+    elif report.get('case_step_translation_to') is None:
+        reviews.append('case_step_translation_to is not explicitly labelled.')
+
+    seen_refs = set()
+    point_count = 0
+    axis_count = 0
+    for index, item in enumerate(ports):
+        prefix = 'connector_ports[%d]' % index
+        if not isinstance(item, dict):
+            errors.append('%s is not an object.' % prefix)
+            continue
+        ref = item.get('ref')
+        if not isinstance(ref, str) or not ref.strip():
+            errors.append('%s has no non-empty connector reference.' % prefix)
+            ref = 'index %d' % index
+        elif ref in seen_refs:
+            errors.append('%s duplicates connector reference %s.' % (prefix, ref))
+        seen_refs.add(ref)
+        if item.get('kind') not in ('cable_exit', 'mating_face'):
+            errors.append('%s (%s) has unsupported port kind %r.' % (prefix, ref, item.get('kind')))
+
+        source_raw = item.get('actual_point_cad_mm')
+        step_raw = item.get('actual_point_step_mm')
+        source = None
+        step_point = None
+        if source_raw is not None:
+            if item.get('source_coordinate_frame') not in ('assembly_step_mm', None):
+                errors.append('%s (%s) source coordinate frame is not assembly_step_mm.' % (prefix, ref))
+            elif item.get('source_coordinate_frame') is None:
+                reviews.append('%s (%s) source coordinate frame is not explicitly labelled.' % (prefix, ref))
+            if (not isinstance(source_raw, (list, tuple)) or len(source_raw) != 3
+                    or not all(finite(value) for value in source_raw)):
+                errors.append('%s (%s) source CAD point is not three finite coordinates.' % (prefix, ref))
+            else:
+                source = [float(value) for value in source_raw]
+        else:
+            reviews.append('%s (%s) has no source assembly-STEP point for provenance.' % (prefix, ref))
+
+        if step_raw is not None:
+            if item.get('coordinate_frame') not in ('case_step_mm', None):
+                errors.append('%s (%s) final point coordinate frame is not case_step_mm.' % (prefix, ref))
+            elif item.get('coordinate_frame') is None:
+                reviews.append('%s (%s) final point coordinate frame is not explicitly labelled.' % (prefix, ref))
+            if (not isinstance(step_raw, (list, tuple)) or len(step_raw) != 3
+                    or not all(finite(value) for value in step_raw)):
+                errors.append('%s (%s) case STEP point is not three finite coordinates.' % (prefix, ref))
+            else:
+                step_point = [float(value) for value in step_raw]
+                point_count += 1
+        else:
+            if item.get('coordinate_frame') not in (None, 'case_step_mm'):
+                errors.append('%s (%s) has an unexpected case STEP frame label.' % (prefix, ref))
+            if source is not None and shift is not None:
+                reviews.append('%s (%s) has no stored final STEP point; a point can only be reconstructed from the translation.' %
+                               (prefix, ref))
+            else:
+                errors.append('%s (%s) has no usable case STEP point.' % (prefix, ref))
+
+        if source is not None and step_point is not None and shift is not None:
+            expected = [source[axis] + shift[axis] for axis in range(3)]
+            deltas = [abs(step_point[axis] - expected[axis]) for axis in range(3)]
+            if max(deltas) > 0.001:
+                errors.append('%s (%s) source+translation disagrees with actual_point_step_mm (max delta %.6f mm).' %
+                              (prefix, ref, max(deltas)))
+
+        source_axis_raw = item.get('actual_outward_axis_assembly')
+        step_axis_raw = item.get('actual_outward_axis_step')
+        source_axis = None
+        step_axis = None
+        if source_axis_raw is not None:
+            if (not isinstance(source_axis_raw, (list, tuple)) or len(source_axis_raw) != 3
+                    or not all(finite(value) for value in source_axis_raw)):
+                errors.append('%s (%s) source outward axis is not three finite numbers.' % (prefix, ref))
+            else:
+                source_axis = [float(value) for value in source_axis_raw]
+                if abs(math.sqrt(sum(value * value for value in source_axis)) - 1.0) > 1e-4:
+                    errors.append('%s (%s) source outward axis is not unit length.' % (prefix, ref))
+            if item.get('source_coordinate_frame') not in ('assembly_step_mm', None):
+                errors.append('%s (%s) source outward axis has an unexpected frame label.' % (prefix, ref))
+
+        if step_axis_raw is not None:
+            if item.get('axis_coordinate_frame') not in ('case_step_axes', None):
+                errors.append('%s (%s) outward axis coordinate frame is not case_step_axes.' % (prefix, ref))
+            elif item.get('axis_coordinate_frame') is None:
+                reviews.append('%s (%s) outward axis coordinate frame is not explicitly labelled.' % (prefix, ref))
+            if (not isinstance(step_axis_raw, (list, tuple)) or len(step_axis_raw) != 3
+                    or not all(finite(value) for value in step_axis_raw)):
+                errors.append('%s (%s) case STEP outward axis is not three finite numbers.' % (prefix, ref))
+            else:
+                step_axis = [float(value) for value in step_axis_raw]
+                if abs(math.sqrt(sum(value * value for value in step_axis)) - 1.0) > 1e-4:
+                    errors.append('%s (%s) case STEP outward axis is not unit length.' % (prefix, ref))
+                else:
+                    axis_count += 1
+        else:
+            reviews.append('%s (%s) has no measured outward unit normal.' % (prefix, ref))
+
+        if source_axis is not None and step_axis is not None:
+            if max(abs(source_axis[axis] - step_axis[axis]) for axis in range(3)) > 1e-5:
+                errors.append('%s (%s) source and case STEP outward axes disagree; case export is expected to apply translation only.' %
+                              (prefix, ref))
+
+    evidence = [
+        'Connector ports checked: %d.' % len(ports),
+        'Ports with a stored final STEP point: %d.' % point_count,
+        'Ports with a stored final STEP outward unit normal: %d.' % axis_count,
+    ]
+    evidence.extend(errors)
+    evidence.extend(reviews)
+    if errors:
+        status = 'blocker'
+        summary = 'Connector port coordinate or outward-axis metadata is malformed or contradictory.'
+        next_step = 'Regenerate the case report and verify every source point, final STEP point, translation and unit outward normal.'
+    elif reviews:
+        status = 'unverified'
+        summary = 'Connector port frame metadata is structurally usable but missing some independent provenance.'
+        next_step = 'Rebuild with complete source/final coordinate and outward-normal metadata before relying on port-directed FEM placement.'
+    else:
+        status = 'pass'
+        summary = 'Every connector port point and measured outward normal agrees with the recorded assembly-to-case STEP transform.'
+        next_step = None
+    return {
+        'status': status,
+        'ports_checked': len(ports),
+        'points_checked': point_count,
+        'axes_checked': axis_count,
+        'evidence': evidence,
+        'summary': summary,
+        'next_step': next_step,
+    }
+
+
 def sampled_wall_thickness(shape, max_samples=128, deflection_mm=0.6, region_box=None,
                            normal_axis=None, normal_alignment_threshold=0.85):
     """Measure sampled normal thicknesses on a final solid; this is not a guaranteed global minimum.
@@ -188,6 +393,11 @@ def verify(out_dir, config=None):
         report = {}
     if not isinstance(board, dict):
         board = {}
+
+    connector_port_frames = validate_connector_port_frames(report)
+    add('connector_port_frames', connector_port_frames['status'],
+        connector_port_frames['summary'], connector_port_frames['evidence'],
+        connector_port_frames['next_step'])
 
     names = report.get('files')
     if not isinstance(names, list) or not names or not all(isinstance(n, str) and n for n in names):
@@ -746,6 +956,7 @@ def verify(out_dir, config=None):
         'ready_to_print': False,
         'counts': counts,
         'parts': part_results,
+        'connector_port_frames': connector_port_frames,
         'wall_thickness': wall_thickness,
         'cable_path_wall_thickness': cable_path_wall_thickness,
         'cable_exit_wall_thickness': cable_exit_wall_thickness,
