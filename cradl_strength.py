@@ -138,18 +138,48 @@ def load_port_cad(at, report):
     return candidates[0][1]
 
 
+def load_port_source_cad(at, report):
+    """Return the connector source CAD-frame point for provenance, never for mesh placement."""
+    if not isinstance(at, dict) or 'port' not in at:
+        return None
+    ref = str(at['port'])
+    candidates = []
+    for item in report.get('connector_ports', []):
+        if isinstance(item, dict) and str(item.get('ref')) == ref and item.get('actual_point_cad_mm') is not None:
+            candidates.append(item['actual_point_cad_mm'])
+    if not candidates:
+        for item in report.get('cable_routes', []):
+            if isinstance(item, dict) and str(item.get('ref')) == ref and item.get('actual_exit_cad_mm') is not None:
+                candidates.append(item['actual_exit_cad_mm'])
+        for item in report.get('mating_envelopes', []):
+            if isinstance(item, dict) and str(item.get('ref')) == ref and item.get('actual_face_cad_mm') is not None:
+                candidates.append(item['actual_face_cad_mm'])
+    if len(candidates) != 1:
+        raise ValueError('port %s must have exactly one source CAD point for provenance (found %d)'
+                         % (ref, len(candidates)))
+    point = candidates[0]
+    if (not isinstance(point, (list, tuple)) or len(point) != 3
+            or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and np.isfinite(float(v))
+                       for v in point)):
+        raise ValueError('port %s has invalid source CAD coordinates' % ref)
+    return [float(v) for v in point]
+
+
 def load_target_provenance(load, report):
     """Return the configured load target and measured physical port point, if any."""
     target = load.get('at')
     if isinstance(target, dict) and 'port' in target:
         port = load_port_cad(target, report)
+        source = load_port_source_cad(target, report)
         return {
             'at': dict(target),
             'port_ref': str(target['port']),
+            'port_point_cad_mm': [round(float(v), 4) for v in source],
             'port_point_step_mm': [round(float(v), 4) for v in port],
             'coordinate_frame': 'case_step_mm',
         }
-    return {'at': target, 'port_ref': None, 'port_point_cad_mm': None}
+    return {'at': target, 'port_ref': None, 'port_point_cad_mm': None,
+            'port_point_step_mm': None, 'coordinate_frame': None}
 
 
 def load_at_xy(at, spec, report):
