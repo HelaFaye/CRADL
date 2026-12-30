@@ -4,6 +4,7 @@
     cradl build BOARD.kicad_pcb CRADL.json OUTDIR      the case: OUTDIR/back.step, front.step, report.json
     cradl board BOARD.kicad_pcb OUT.json               what CRADL reads from the board (no KiCad needed)
     cradl assess BOARD.kicad_pcb [CRADL.json] [--json] [--strict] pre-build readiness gates
+    cradl verify OUTDIR [CRADL.json]                    verify the built STEP parts and functional geometry report
     cradl strength CRADL.json OUTDIR [--all] [--apply] [--size MM] [--fine MM] [--resin NAME]
     cradl calibrate make OUTDIR/board.json CRADL.json CALDIR
     cradl calibrate measure CALDIR/calibration.json [--apply CRADL.json]
@@ -159,6 +160,22 @@ def cmd_assess(args):
     return subprocess.call(cmd)
 
 
+def cmd_verify(args):
+    """re-import case STEP files in FreeCAD and check geometry against the builder report"""
+    if not 1 <= len(args) <= 2:
+        raise SystemExit('cradl verify OUTDIR [CRADL.json]')
+    out = os.path.abspath(args[0])
+    fc = need('FreeCAD (freecadcmd)', find_freecadcmd(),
+              'Install FreeCAD (freecad.org), or set CRADL_FREECADCMD to its freecadcmd.')
+    env = dict(os.environ, CRADL_OUT=out)
+    if len(args) == 2:
+        config = os.path.abspath(args[1])
+        if not os.path.isfile(config):
+            raise SystemExit('cradl verify: config does not exist: %s' % config)
+        env['CRADL_CONFIG'] = config
+    return run('verify case geometry', fc + [os.path.join(HERE, 'cradl_verify.py')], env=env)
+
+
 def cmd_preview(args):
     if not 2 <= len(args) <= 3:
         raise SystemExit('cradl preview BOARD.kicad_pcb CRADL.json [OUTDIR]')
@@ -264,7 +281,7 @@ def cmd_tools(args):
     return 0 if all(found.values()) else 1
 
 
-COMMANDS = {'build': cmd_build, 'board': cmd_board, 'assess': cmd_assess, 'strength': cmd_strength, 'calibrate': cmd_calibrate,
+COMMANDS = {'build': cmd_build, 'board': cmd_board, 'assess': cmd_assess, 'verify': cmd_verify, 'strength': cmd_strength, 'calibrate': cmd_calibrate,
             'render': cmd_render, 'export': cmd_export, 'suggest': cmd_suggest, 'preview': cmd_preview,
             'tools': cmd_tools}
 
