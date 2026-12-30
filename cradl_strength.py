@@ -92,18 +92,27 @@ def load_port_cad(at, report):
         return None
     ref = str(at['port'])
     candidates = []
-    for item in report.get('cable_routes', []):
-        if isinstance(item, dict) and str(item.get('ref')) == ref:
-            point = item.get('actual_exit_cad_mm')
-            if point is not None:
-                candidates.append(('cable exit', point))
-    for item in report.get('mating_envelopes', []):
-        if isinstance(item, dict) and str(item.get('ref')) == ref:
-            point = item.get('actual_face_cad_mm')
-            if point is not None:
-                candidates.append(('mating face', point))
+    resolved_ports = report.get('connector_ports', [])
+    if isinstance(resolved_ports, list):
+        for item in resolved_ports:
+            if isinstance(item, dict) and str(item.get('ref')) == ref:
+                point = item.get('actual_point_cad_mm')
+                if point is not None:
+                    candidates.append((item.get('kind', 'connector port'), point))
+    # Compatibility with build reports predating the unified connector_ports list.
+    if not candidates:
+        for item in report.get('cable_routes', []):
+            if isinstance(item, dict) and str(item.get('ref')) == ref:
+                point = item.get('actual_exit_cad_mm')
+                if point is not None:
+                    candidates.append(('cable exit', point))
+        for item in report.get('mating_envelopes', []):
+            if isinstance(item, dict) and str(item.get('ref')) == ref:
+                point = item.get('actual_face_cad_mm')
+                if point is not None:
+                    candidates.append(('mating face', point))
     if len(candidates) != 1:
-        raise ValueError('port %s must resolve to exactly one measured cable exit or mating face in report.json (found %d)'
+        raise ValueError('port %s must resolve to exactly one measured connector port in report.json (found %d)'
                          % (ref, len(candidates)))
     kind, point = candidates[0]
     if (not isinstance(point, (list, tuple)) or len(point) != 3

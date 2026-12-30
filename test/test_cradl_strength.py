@@ -70,8 +70,12 @@ check('z_mm is not accepted for vertical +/-z patch loads', vertical_z_rejected)
 
 
 port_report = {
-    'cable_routes': [{'ref': 'J10', 'actual_exit_cad_mm': [23.4, -10.25, 6.7]}],
-    'mating_envelopes': [{'ref': 'J11', 'actual_face_cad_mm': [57.1, -9.5, 3.2]}],
+    'connector_ports': [
+        {'ref': 'J10', 'kind': 'cable_exit', 'actual_point_cad_mm': [23.4, -10.25, 6.7]},
+        {'ref': 'J11', 'kind': 'mating_face', 'actual_point_cad_mm': [57.1, -9.5, 3.2]},
+        {'ref': 'J12', 'kind': 'mating_face', 'actual_point_cad_mm': [30.0, -4.0, 1.5],
+         'plug_insertion_gauge': 'not supplied'},
+    ],
 }
 port_spec = {'footprints': [{'ref': 'J10', 'pos': [20.0, 12.0]}],
              'pockets': [{'box': [5.0, 6.0, 15.0, 16.0]}]}
@@ -82,6 +86,8 @@ check('cable port target uses measured STEP exit X/Y and CAD frame directly',
       cs.load_at_xy({'port': 'J10'}, port_spec, port_report) == [23.4, -10.25])
 check('mating port target uses measured STEP mating-face X/Y',
       cs.load_at_xy({'port': 'J11'}, port_spec, port_report) == [57.1, -9.5])
+check('direct mating face remains loadable when no plug insertion gauge was supplied',
+      cs.load_port_cad({'port': 'J12'}, port_report) == [30.0, -4.0, 1.5])
 check('resolved cable port automatically supplies the FE patch Z if no override is given',
       cs.load_patch_z({}, -2.0, 12.0, 0, port_z=6.7) == 6.7)
 check('an explicit load Z overrides the resolved port Z',

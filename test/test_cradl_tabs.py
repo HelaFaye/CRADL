@@ -97,8 +97,10 @@ try:
     os.makedirs(out, exist_ok=True)
     json.dump({
         'files': ['back', 'front'],
-        'cable_routes': [{'ref': 'J10', 'actual_exit_cad_mm': [23.4, -10.25, 6.7]}],
-        'mating_envelopes': [{'ref': 'J11', 'actual_face_cad_mm': [57.1, -9.5, 3.2]}],
+        'connector_ports': [
+            {'ref': 'J10', 'kind': 'cable_exit', 'actual_point_cad_mm': [23.4, -10.25, 6.7]},
+            {'ref': 'J11', 'kind': 'mating_face', 'actual_point_cad_mm': [57.1, -9.5, 3.2]},
+        ],
     }, open(os.path.join(out, 'report.json'), 'w'))
     k.sel = ['U1']
     w.poll_selection()

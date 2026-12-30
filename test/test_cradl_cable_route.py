@@ -158,6 +158,13 @@ try:
           build_detail)
     if build.returncode:
         sys.exit(1)
+    connector_ports = {item.get('ref'): item for item in report.get('connector_ports', [])}
+    check('builder records the exact cable exit and mating face independently of plug-gauge status',
+          connector_ports.get('J10', {}).get('kind') == 'cable_exit'
+          and connector_ports.get('J11', {}).get('kind') == 'mating_face'
+          and connector_ports.get('J10', {}).get('actual_point_cad_mm') == route_expected_port
+          and connector_ports.get('J11', {}).get('actual_point_cad_mm') is not None,
+          str(connector_ports))
     opening_spans = {item.get('ref'): item for item in report.get('opening_spans', [])}
     direct_opening = opening_spans.get('J11', {})
     check('near-wall connector is handled as a selected-side mating aperture, not a cable tunnel',

@@ -405,14 +405,23 @@ class LoadsTab:
         if report_path and os.path.isfile(report_path):
             try:
                 report = json.load(open(report_path))
-                for kind, key, label in (
-                    ('cable_routes', 'actual_exit_cad_mm', 'cable exit'),
-                    ('mating_envelopes', 'actual_face_cad_mm', 'mating face'),
-                ):
-                    for item in report.get(kind, []):
-                        if item.get('ref') and item.get(key):
+                resolved_ports = report.get('connector_ports', [])
+                if isinstance(resolved_ports, list) and resolved_ports:
+                    for item in resolved_ports:
+                        if item.get('ref') and item.get('actual_point_cad_mm'):
+                            label = 'cable exit' if item.get('kind') == 'cable_exit' else 'mating face'
                             out.append(('%s %s (resolved STEP port)' % (label, item['ref']),
                                         {'port': item['ref']}))
+                else:
+                    # Older build reports: preserve their route and plug-gauge locations.
+                    for kind, key, label in (
+                        ('cable_routes', 'actual_exit_cad_mm', 'cable exit'),
+                        ('mating_envelopes', 'actual_face_cad_mm', 'mating face'),
+                    ):
+                        for item in report.get(kind, []):
+                            if item.get('ref') and item.get(key):
+                                out.append(('%s %s (resolved STEP port)' % (label, item['ref']),
+                                            {'port': item['ref']}))
             except (OSError, ValueError, TypeError):
                 pass
         return out
