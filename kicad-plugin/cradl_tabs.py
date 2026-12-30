@@ -401,6 +401,20 @@ class LoadsTab:
             for f in b['footprints']:
                 if f.get('ref') and not f['ref'].startswith(('R', 'C', 'H', 'D', 'Q')):
                     out.append(('part %s (%s)' % (f['ref'], f.get('value', '')), {'ref': f['ref']}))
+        report_path = os.path.join(self.w.out_dir, 'report.json') if self.w.out_dir else ''
+        if report_path and os.path.isfile(report_path):
+            try:
+                report = json.load(open(report_path))
+                for kind, key, label in (
+                    ('cable_routes', 'actual_exit_cad_mm', 'cable exit'),
+                    ('mating_envelopes', 'actual_face_cad_mm', 'mating face'),
+                ):
+                    for item in report.get(kind, []):
+                        if item.get('ref') and item.get(key):
+                            out.append(('%s %s (resolved STEP port)' % (label, item['ref']),
+                                        {'port': item['ref']}))
+            except (OSError, ValueError, TypeError):
+                pass
         return out
 
     def refresh_places(self):

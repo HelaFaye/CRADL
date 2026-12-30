@@ -46,7 +46,8 @@ CONFIG is the case's cradl.json, read for:
   loads      a list of {name, piece, governs, at, push, force, radius, limit, z_mm}:
                governs: the config's wall parameter this load sizes (back_wall, top_wall, wall)
                at:     [X, Y] on the board, {"ref": "U1"} (a footprint's position), {"pocket": 0}
-                       (a CRADL pocket's centre) or {"edge": "+y"} (the middle of that side of the
+                       (a CRADL pocket's centre), {"port": "J10"} (a measured cable exit/mating
+                       face from report.json) or {"edge": "+y"} (the middle of that side of the
                        piece, at mid-height)
                push:   "+z", "-z", "+x", "-x", "+y", "-y": the force's direction in the piece's frame;
                        it lands on the outermost faces facing against it, within radius (mm, 4) of at
@@ -85,11 +86,66 @@ AXES = {'x': 0, 'y': 1, 'z': 2}
 from cradl_resins import flat, lower, modulus_of, resins, snap_length, snap_strain, strength_of  # noqa: E402,F401  (moved; names kept here)
 
 
-def load_patch_z(load, zlo, zhi, push_axis):
+def load_port_cad(at, report):
+    """Resolve a connector port target to its measured XYZ point in the exported case frame."""
+    if not isinstance(at, dict) or 'port' not in at:
+        return None
+    ref = str(at['port'])
+    candidates = []
+    for item in report.get('cable_routes', []):
+        if isinstance(item, dict) and str(item.get('ref')) == ref:
+            point = item.get('actual_exit_cad_mm')
+            if point is not None:
+                candidates.append(('cable exit', point))
+    for item in report.get('mating_envelopes', []):
+        if isinstance(item, dict) and str(item.get('ref')) == ref:
+            point = item.get('actual_face_cad_mm')
+            if point is not None:
+                candidates.append(('mating face', point))
+    if len(candidates) != 1:
+        raise ValueError('port %s must resolve to exactly one measured cable exit or mating face in report.json (found %d)'
+                         % (ref, len(candidates)))
+    kind, point = candidates[0]
+    if (not isinstance(point, (list, tuple)) or len(point) != 3
+            or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and np.isfinite(float(v))
+                       for v in point)):
+        raise ValueError('port %s has invalid %s CAD coordinates' % (ref, kind))
+    return [float(point[0]), float(point[1]), float(point[2])]
+
+
+def load_at_xy(at, spec, report):
+    """Resolve load X/Y to the exported case frame: X, -board-Y."""
+    if isinstance(at, list) and len(at) == 2:
+        return [float(at[0]), -float(at[1])]
+    if isinstance(at, dict):
+        if 'ref' in at:
+            fp = next((item for item in spec.get('footprints', []) if item.get('ref') == at['ref']), None)
+            if fp is None:
+                raise ValueError('load references unknown footprint %s' % at['ref'])
+            return [float(fp['pos'][0]), -float(fp['pos'][1])]
+        if 'pocket' in at:
+            pockets = spec.get('pockets', [])
+            index = at['pocket']
+            if not isinstance(index, int) or isinstance(index, bool) or index < 0 or index >= len(pockets):
+                raise ValueError('load references unknown pocket %r' % index)
+            box = pockets[index]['box']
+            return [(float(box[0]) + float(box[2])) / 2.0,
+                    -(float(box[1]) + float(box[3])) / 2.0]
+        if 'port' in at:
+            point = load_port_cad(at, report)
+            return point[:2]
+    raise ValueError('load location must be [X,Y], ref, pocket or a resolved port')
+
+
+def load_patch_z(load, zlo, zhi, push_axis, port_z=None):
     """Resolve an optional sidewall load-patch height in the exported case coordinate frame."""
     value = load.get('z_mm')
     if value is None:
-        return (float(zlo) + float(zhi)) / 2.0
+        chosen = port_z if port_z is not None else (float(zlo) + float(zhi)) / 2.0
+        if chosen < float(zlo) - 1e-6 or chosen > float(zhi) + 1e-6:
+            raise ValueError('resolved port Z %.4f lies outside the case piece Z range %.4f..%.4f'
+                             % (chosen, zlo, zhi))
+        return float(chosen)
     if push_axis == 2:
         raise ValueError('z_mm is only meaningful for sidewall loads (push +x, -x, +y or -y)')
     if (not isinstance(value, (int, float)) or isinstance(value, bool)
@@ -395,22 +451,18 @@ def main(argv):
                         ('box', x0w - w_ - 0.5, x1w + w_ + 0.5, y1w - band, y1w + w_ + 0.5, z0_, z1_)]
             for ld in lds:                                  # round each load, generously
                 at = ld['at']
-                if isinstance(at, list):
-                    cx_, cy_ = at[0], -at[1]
-                elif 'ref' in at:
-                    fp_ = next(f for f in spec['footprints'] if f['ref'] == at['ref'])
-                    cx_, cy_ = fp_['pos'][0], -fp_['pos'][1]
-                elif 'pocket' in at:
-                    b_ = spec['pockets'][at['pocket']]['box']
-                    cx_, cy_ = (b_[0] + b_[2]) / 2, -(b_[1] + b_[3]) / 2
-                else:
+                if isinstance(at, dict) and 'edge' in at:
                     e_ = at['edge']
                     cx_, cy_ = (xmn + xmx) / 2, (ymn + ymx) / 2
                     if e_[1] == 'x':
                         cx_ = xmx if e_[0] == '+' else xmn
                     else:
                         cy_ = ymx if e_[0] == '+' else ymn
-                patch_z = load_patch_z(ld, zmn, zmx, AXES[ld['push'][1]])
+                else:
+                    cx_, cy_ = load_at_xy(at, spec, report)
+                port = load_port_cad(at, report) if isinstance(at, dict) and 'port' in at else None
+                patch_z = load_patch_z(ld, zmn, zmx, AXES[ld['push'][1]],
+                                       port_z=port[2] if port and AXES[ld['push'][1]] != 2 else None)
                 out.append(('ball', cx_, cy_, patch_z, ld.get('radius', 4.0) + 6.0))
             return out
         say('%s: meshing (%.1f mm%s)' % (piece, a.size, ', %.2f mm at the lip and the loads' % a.fine if a.fine else ''))
@@ -422,23 +474,17 @@ def main(argv):
         for ld in lds:
             at, push = ld['at'], ld['push']
             ax = AXES[push[1]]
-            if isinstance(at, list):
-                pt = [at[0], -at[1], None]
-            elif 'ref' in at:
-                fp = next(f for f in spec['footprints'] if f['ref'] == at['ref'])
-                pt = [fp['pos'][0], -fp['pos'][1], None]
-            elif 'pocket' in at:
-                b = spec['pockets'][at['pocket']]['box']
-                pt = [(b[0] + b[2]) / 2, -(b[1] + b[3]) / 2, None]
-            elif 'edge' in at:
+            if isinstance(at, dict) and 'edge' in at:
                 e = at['edge']
                 pt = [(m.p[0].min() + m.p[0].max()) / 2, (m.p[1].min() + m.p[1].max()) / 2, None]
                 i = AXES[e[1]]
                 pt[i] = m.p[i].max() if e[0] == '+' else m.p[i].min()
             else:
-                raise SystemExit('cradl_strength.py: load %r: no position' % ld['name'])
+                pt = load_at_xy(at, spec, report) + [None]
+            port = load_port_cad(at, report) if isinstance(at, dict) and 'port' in at else None
             if ax != 2:
-                pt[2] = load_patch_z(ld, zlo, zhi, ax)
+                pt[2] = load_patch_z(ld, zlo, zhi, ax,
+                                     port_z=port[2] if port is not None else None)
             pt_b = list(pt)
             pt[ax] = None
             fac = patch(m, pt, push, ld.get('radius', 4.0))

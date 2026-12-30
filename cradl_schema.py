@@ -211,9 +211,9 @@ def parse(kind, text):
         return int(text)
     if kind == 'mm_list':
         return [float(v) for v in text.replace(',', ' ').split()]
-    if kind == 'at':                                   # "X, Y", "ref U1", "pocket 0", "edge +y"
+    if kind == 'at':                                   # "X, Y", "ref U1", "pocket 0", "edge +y", "port J10"
         w = text.replace(',', ' ').split()
-        if len(w) == 2 and w[0] in ('ref', 'pocket', 'edge'):
+        if len(w) == 2 and w[0] in ('ref', 'pocket', 'edge', 'port'):
             return {w[0]: int(w[1]) if w[0] == 'pocket' else w[1]}
         return [float(w[0]), float(w[1])]
     return text

@@ -17,6 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
 import cradl_strength as cs   # noqa: E402
 import cradl_schema as schema  # noqa: E402
+import cradl_schema as schema  # noqa: E402
 
 fails = 0
 
@@ -66,6 +67,31 @@ try:
 except ValueError:
     vertical_z_rejected = True
 check('z_mm is not accepted for vertical +/-z patch loads', vertical_z_rejected)
+
+
+port_report = {
+    'cable_routes': [{'ref': 'J10', 'actual_exit_cad_mm': [23.4, -10.25, 6.7]}],
+    'mating_envelopes': [{'ref': 'J11', 'actual_face_cad_mm': [57.1, -9.5, 3.2]}],
+}
+port_spec = {'footprints': [{'ref': 'J10', 'pos': [20.0, 12.0]}],
+             'pockets': [{'box': [5.0, 6.0, 15.0, 16.0]}]}
+check('load location parser round-trips a resolved physical port',
+      schema.parse('at', 'port J10') == {'port': 'J10'}
+      and schema.show('at', {'port': 'J10'}) == 'port J10')
+check('cable port target uses measured STEP exit X/Y and CAD frame directly',
+      cs.load_at_xy({'port': 'J10'}, port_spec, port_report) == [23.4, -10.25])
+check('mating port target uses measured STEP mating-face X/Y',
+      cs.load_at_xy({'port': 'J11'}, port_spec, port_report) == [57.1, -9.5])
+check('resolved cable port automatically supplies the FE patch Z if no override is given',
+      cs.load_patch_z({}, -2.0, 12.0, 0, port_z=6.7) == 6.7)
+check('an explicit load Z overrides the resolved port Z',
+      cs.load_patch_z({'z_mm': 8.1}, -2.0, 12.0, 0, port_z=6.7) == 8.1)
+try:
+    cs.load_at_xy({'port': 'J99'}, port_spec, port_report)
+    unknown_port_rejected = False
+except ValueError:
+    unknown_port_rejected = True
+check('unresolved physical port targets fail closed', unknown_port_rejected)
 
 # snap fits: the strain they may bend to, and the length that keeps them to it
 eps = cs.snap_strain(51.0, 1800.0, 0.6)
