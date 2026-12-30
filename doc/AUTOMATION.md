@@ -37,11 +37,16 @@ and iterate or ask for the missing information rather than silently invent it.
 - `cradl_rules.py` now provides a versioned v1 registry for connector, button, radio/antenna and
   display interpretation, with explicit `CRADL_ROLE` values (`connector`, `button`, `radio`,
   `display`, `ignore`; empty means automatic). Unknown role values block inference for that part.
-- `cradl_suggest.py` proposes connector openings, button flaps, antenna pockets and display
-  windows with rule IDs, evidence, classification confidence, geometry confidence, and review
-  reasons. The Selected part panel lets a designer supply an explicit role when library names are
-  vague. Bulk acceptance is restricted to suggestions that do not require review; all current
-  heuristics still require review.
+- `cradl_suggest.py` proposes connector openings, recessed-connector cable routes, button flaps,
+  antenna pockets and display windows with rule IDs, evidence, classification confidence, geometry
+  confidence, and review reasons. The Selected part panel captures connector exterior-access intent,
+  cable profile, cable-exit direction and optional custom cable dimensions. Bulk acceptance is
+  restricted to suggestions that do not require review; all current heuristics still require review.
+- `cradl_access.py` plans a conservative board-space cable centerline to the requested case edge,
+  preferring a straight exit and otherwise searching an orthogonal detour around inflated courtyard
+  and keep-out boxes with minimum-bend-radius spacing. The route remains explicitly unverified: it
+  is not cut into either conformal skin, and the automatic build blocks rather than silently omit a
+  requested route until the FreeCAD swept-solid implementation exists.
 - `cradl_plan.py` previews the board-relative outline, openings, flaps, fasteners, access holes,
   pockets, and windows.
 - `cradl_case.py` uses KiCad's STEP export and FreeCAD/OpenCASCADE to build the parts, conformal
@@ -56,9 +61,9 @@ and iterate or ask for the missing information rather than silently invent it.
   measured process calibration and post-build STEP checks pass.
 
 These are important building blocks, but they do not yet constitute a complete rule-driven design
-system. The connector cable-profile resolver is now available as rule data and a tested calculation;
-external-access intent, mating-face detection, automatic cable-slot routing and final swept-cable
-verification are still unimplemented. The initial registry only centralizes four feature-classification rules, not all mechanical
+system. Connector access metadata and 2D candidate routing now exist, but exact mating-face detection,
+3D swept-cable collision checks, cutting slots into the conformal skins and final STEP passage
+verification remain unimplemented. Automatic builds intentionally block on requested routes. The initial registry only centralizes four feature-classification rules, not all mechanical
 and manufacturing defaults. Some features intentionally start from courtyards and need human
 measurements or trimming; load cases are entered by the designer; the build does not yet guarantee
 that every generated part is collision-free, printable, serviceable, and mechanically adequate as
@@ -191,7 +196,7 @@ resulting geometry.
   verify connector-opening spans, and flag peg clashes, flexure strain failures, blocked access
   and box-recess approximations. Its report explicitly leaves local wall thickness, assembly
   interactions, FEM, process calibration and thermal/RF behaviour unverified.
-- [ ] Extend the geometry verifier with local wall-thickness and assembly/contact-path analysis.
+- [ ] Extend the geometry verifier with local wall-thickness, cable-envelope and assembly/contact-path analysis.
 - [x] Add evidence-gated first-pass synthesis: model-backed connectors/buttons, keep-out-backed
   antenna pockets, no courtyard-derived display openings, and an explicit snap/lip starting profile.
 - [x] Make `cradl build` run synthesis, stage-specific preflight, CAD generation, bounded FEM
@@ -204,9 +209,13 @@ resulting geometry.
   compares per-load stress and deflection across successively finer global/local meshes and
   refuses to claim strength convergence when changes exceed the configured tolerance.
 - [x] Add a versioned connector-access rule and manufacturer-specific cable-envelope resolver for USB-C, USB-A-to-C, HDMI Type-A and RJ45 Cat 6 sample cables. The resolver adds radial fit clearance, carries minimum bend-radius evidence, and fails closed for unknown cable types or missing custom dimensions.
-- [ ] Add explicit connector external-access intent and mating-axis inputs; do not assume every board connector is exposed to the outside.
+- [x] Add explicit `CRADL_ACCESS_INTENT` (`external`/`internal`), cable profile, exit-direction and optional custom cable-envelope fields; keep these separate from jumper/service `CRADL_ACCESS`.
+- [x] Add a conservative 2D cable-route candidate planner using footprint/keep-out bounding boxes, a straight-path preference, and bend-radius-aware orthogonal detours; write routes into the derived board manifest and retain review evidence.
+- [x] Block automatic CAD builds when an exterior cable route is requested but 3D CAD sweep/cut verification is not implemented; do not output a case that silently omits the requested access.
+- [ ] Resolve the connector's actual STEP cable-exit face and mating orientation, rather than relying on footprint direction/bounding boxes.
 - [ ] Derive mating-side windows from the physical connector interface and plug insertion envelope when a mating face can reach an exterior face directly.
-- [ ] Route cable egress slots from recessed connector exits to suitable case walls using the selected cable diameter, bend radius and a collision-free swept cable volume. Avoid component bodies, assembly supports, fasteners, and structurally critical regions; verify the final STEP passage.
+- [ ] Convert a candidate centerline into a 3D, bend-radius-compliant swept cable envelope; intersect the envelope against all resolved assembly solids, contact supports/stops, fasteners and the two conformal skins.
+- [ ] Cut the verified cable passage through the appropriate case skin(s), then verify cable clearance, local wall thickness, structural load path and final STEP continuity.
 - [ ] Extract contact stops/ribs and contact pads from actual module-PCB geometry, with geometric checks against component keep-outs and service openings.
 - [ ] Extend the geometry verifier with local wall-thickness and assembly/contact-path analysis.
 - [ ] Expand the regression corpus with a copy of the GBAGate touch-carrier board/config and assert
