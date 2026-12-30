@@ -121,6 +121,59 @@ except ValueError:
     legacy_without_frame_rejected = True
 check('legacy source CAD coordinates without a recorded STEP transform fail closed', legacy_without_frame_rejected)
 
+# The builder may store both frames; their relationship must be internally consistent.
+bad_point_report = {
+    'case_step_translation_mm': [-3.0, 2.0, -1.0],
+    'connector_ports': [{
+        'ref': 'J10', 'kind': 'cable_exit',
+        'source_coordinate_frame': 'assembly_step_mm',
+        'actual_point_cad_mm': [23.4, -10.25, 6.7],
+        'coordinate_frame': 'case_step_mm',
+        'actual_point_step_mm': [99.0, 99.0, 99.0],
+    }],
+}
+try:
+    cs.load_port_step({'port': 'J10'}, bad_point_report)
+    inconsistent_coordinates_rejected = False
+except ValueError:
+    inconsistent_coordinates_rejected = True
+check('source and final STEP coordinates cannot contradict the recorded translation',
+      inconsistent_coordinates_rejected)
+for bad_shift in ([1.0, 2.0], [1.0, float('nan'), 3.0], [1.0, True, 3.0], '0,0,0'):
+    try:
+        cs.load_port_step({'port': 'J10'}, {
+            'case_step_translation_mm': bad_shift,
+            'connector_ports': [{
+                'ref': 'J10', 'actual_point_cad_mm': [1.0, 2.0, 3.0],
+            }],
+        })
+        invalid_translation_rejected = False
+    except ValueError:
+        invalid_translation_rejected = True
+    check('malformed case STEP translation is rejected: %r' % (bad_shift,), invalid_translation_rejected)
+try:
+    cs.load_port_step({'port': 'J10'}, {
+        'case_step_translation_mm': [-3.0, 2.0, -1.0],
+        'case_step_translation_from': 'board_mm',
+        'case_step_translation_to': 'case_step_mm',
+        'connector_ports': [{'ref': 'J10', 'actual_point_cad_mm': [23.4, -10.25, 6.7]}],
+    })
+    wrong_translation_source_rejected = False
+except ValueError:
+    wrong_translation_source_rejected = True
+check('unexpected translation source frame is rejected', wrong_translation_source_rejected)
+try:
+    cs.load_port_step({'port': 'J10'}, {
+        'connector_ports': [{
+            'ref': 'J10', 'coordinate_frame': 'assembly_step_mm',
+            'actual_point_step_mm': [20.4, -8.25, 5.7],
+        }],
+    })
+    wrong_point_frame_rejected = False
+except ValueError:
+    wrong_point_frame_rejected = True
+check('STEP points mislabeled with the assembly frame are rejected', wrong_point_frame_rejected)
+
 # snap fits: the strain they may bend to, and the length that keeps them to it
 eps = cs.snap_strain(51.0, 1800.0, 0.6)
 check('a snap may bend to 0.6 of the yield strain (Blu: 1.70 %)', abs(eps - 0.6 * 51 / 1800) < 1e-12, '%.4f' % eps)

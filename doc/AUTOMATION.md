@@ -20,7 +20,9 @@ and iterate or ask for the missing information rather than silently invent it.
 
 - Working branch: `automation`
 - Base: `main` at `ad91e571da774383cd6c80713e2676a5aaf06f78`
-- Current pre-fix head: `5600368016c2cf9f084ec9236e3e990f0a505812`
+- Coordinate-frame correction is on the branch: connector source points are recorded in
+  `assembly_step_mm`, translated points in `case_step_mm`; the FEM port resolver checks both
+  against the recorded transform before placing a load patch.
 - Root or nested `AGENTS.md`: none in the branch tree.
 - Relevant documents reviewed: `README.md`, `doc/PLUGIN.md`, `.github/workflows/ci.yml`.
 - Latest exact-head CI before this mutation-spec repair: run #240. The real FreeCAD 26.3 build and

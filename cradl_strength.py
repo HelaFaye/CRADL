@@ -113,19 +113,26 @@ def load_port_step(at, report):
         return [float(v) for v in point]
 
     def point_in_case_step(step_point, source_point, kind, item=None):
+        source = None
+        if source_point is not None:
+            if item and item.get('source_coordinate_frame') not in (None, 'assembly_step_mm'):
+                raise ValueError('port %s source point declares unexpected coordinate frame %r'
+                                 % (ref, item.get('source_coordinate_frame')))
+            source = finite_point(source_point, 'assembly STEP')
         if step_point is not None:
             if item and item.get('coordinate_frame') not in (None, 'case_step_mm'):
                 raise ValueError('port %s STEP point declares unexpected coordinate frame %r'
                                  % (ref, item.get('coordinate_frame')))
             point = finite_point(step_point, 'case STEP')
-        elif source_point is not None and shift is not None:
-            if item and item.get('source_coordinate_frame') not in (None, 'assembly_step_mm'):
-                raise ValueError('port %s source point declares unexpected coordinate frame %r'
-                                 % (ref, item.get('source_coordinate_frame')))
-            source = finite_point(source_point, 'assembly STEP')
+            if source is not None and shift is not None:
+                expected = [source[i] + shift[i] for i in range(3)]
+                if any(abs(point[i] - expected[i]) > 0.001 for i in range(3)):
+                    raise ValueError('port %s source and case STEP points disagree with the recorded translation '
+                                     '(source+translation=%s, STEP=%s)' % (ref, expected, point))
+        elif source is not None and shift is not None:
             point = [source[i] + shift[i] for i in range(3)]
         else:
-            raise ValueError('port %s has source CAD coordinates but no coordinate in the exported case STEP frame'
+            raise ValueError('port %s has source assembly STEP coordinates but no coordinate in the exported case STEP frame'
                              % ref)
         return point
 
