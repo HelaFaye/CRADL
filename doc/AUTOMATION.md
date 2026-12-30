@@ -51,6 +51,9 @@ and iterate or ask for the missing information rather than silently invent it.
 - `cradl_calibrate.py` measures printed shrinkage and writes a print scale.
 - The KiCad plugin exposes suggestions, part editing, case settings, loads, strength, build, and
   print/export workflows.
+- `cradl_assess.py` provides a read-only pre-build assessment with stage-scoped blockers, review
+  items and unverified gates; it does not claim print readiness before model resolution, FEM,
+  measured process calibration and post-build STEP checks pass.
 
 These are important building blocks, but they do not yet constitute a complete rule-driven design
 system. The initial registry only centralizes four feature-classification rules, not all mechanical
@@ -176,8 +179,9 @@ resulting geometry.
   fastening, topology, material limits and printer/process constraints.
 - [ ] Identify every place where a bounding box/courtyard is currently used as a substitute for
   functional 3D geometry, and label it approximate or replace it with functional geometry.
-- [ ] Add a design-level report that distinguishes passed, failed and unverified hard constraints,
-  and states what remains before a case can be called ready to print.
+- [x] Add a read-only pre-build report that distinguishes blockers, review items and unverified
+  build/print gates, with evidence and a next step for each item. It deliberately cannot declare
+  print readiness before the model, FEM, calibration and post-build geometry gates are verified.
 - [ ] Implement first-pass configuration synthesis and a bounded build/verify/repair loop against a
   growing real-board and synthetic regression corpus.
 
