@@ -163,8 +163,18 @@ class KiCadBridge:
             return Vector2.from_xy(int(round(x * MM)), int(round(y * MM)))
         items = []
         for sh in shapes:
-            width = 0.05 if sh['kind'] in ('slot', 'press') else 0.12
-            if 'polygon' in sh:
+            width = 0.25 if sh['kind'] == 'cable_route' else 0.05 if sh['kind'] in ('slot', 'press') else 0.12
+            if 'polyline' in sh:
+                pts = sh['polyline']
+                for a, b in zip(pts, pts[1:]):
+                    s = BoardSegment()
+                    s.start, s.end, s.layer = v(*a), v(*b), lay
+                    s.attributes.stroke.width = int(width * MM)
+                    items.append(s)
+                if not pts:
+                    continue
+                where = pts[0]
+            elif 'polygon' in sh:
                 pts = sh['polygon'] + sh['polygon'][:1]
                 for a, b in zip(pts, pts[1:]):
                     s = BoardSegment()
