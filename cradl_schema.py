@@ -19,6 +19,7 @@ Defaults come from cradl_case.py's DEFAULTS where it has the key (read from its 
 cradl_strength.py's documented defaults (written here).
 """
 import json
+import math
 import os
 import sys
 
@@ -127,10 +128,12 @@ TABLES = {
     'loads': ('Loads', 'what the case must take: a thumb, a finger, a grip', [
         ('name', 'text', 'Name'), ('piece', 'piece', 'Piece'), ('governs', 'governs', 'Sizes'),
         ('at', 'at', 'Where'), ('z_mm', 'optional_mm', 'Z height (sidewall loads; unset: port Z or piece mid-height)'),
-        ('push', 'push', 'Push'), ('force', 'number', 'Force (N)'), ('radius', 'mm', 'Radius'),
+        ('push', 'push', 'Patch face / default force'),
+        ('force_direction', 'direction3', 'Force direction: unit case STEP XYZ (blank: use Push)'),
+        ('force', 'number', 'Force (N)'), ('radius', 'mm', 'Radius'),
         ('limit', 'optional_mm', 'Deflection limit (unset: the clearance)')],
         {'name': 'a thumb', 'piece': 'back', 'governs': 'back_wall', 'at': [0.0, 0.0], 'z_mm': None,
-         'push': '+z', 'force': 20.0, 'radius': 6.0, 'limit': 0.25}),
+         'push': '+z', 'force_direction': None, 'force': 20.0, 'radius': 6.0, 'limit': 0.25}),
 }
 
 STRENGTH_DEFAULTS = {'safety_factor': 3.0, 'min_wall': 0.8, 'rib': {'max': 4.0}, 'material': {'catalog': 'materials/resins.json', 'name': 'Blu'}}
@@ -203,7 +206,7 @@ def effective(cfg, path):
 def parse(kind, text):
     """a cell's text as its kind's value (None for an empty optional); ValueError if it is not"""
     text = (text or '').strip()
-    if kind in ('optional_mm',) and text == '':
+    if kind in ('optional_mm', 'direction3') and text == '':
         return None
     if kind in ('mm', 'number', 'optional_mm'):
         return float(text)
@@ -211,6 +214,14 @@ def parse(kind, text):
         return int(text)
     if kind == 'mm_list':
         return [float(v) for v in text.replace(',', ' ').split()]
+    if kind == 'direction3':
+        values = [float(v) for v in text.replace(',', ' ').split()]
+        if len(values) != 3 or not all(math.isfinite(v) for v in values):
+            raise ValueError('three finite case STEP XYZ components required')
+        length = math.sqrt(sum(v * v for v in values))
+        if abs(length - 1.0) > 1e-4:
+            raise ValueError('force direction must be a unit vector (length %.6f)' % length)
+        return values
     if kind == 'at':                                   # "X, Y", "ref U1", "pocket 0", "edge +y", "port J10"
         w = text.replace(',', ' ').split()
         if len(w) == 2 and w[0] in ('ref', 'pocket', 'edge', 'port'):
@@ -256,6 +267,26 @@ def check(cfg):
             ok = v in choices
         if not ok:
             out.append('%s (%s): %r is not a %s' % (label, path, v, kind))
+    loads = cfg.get('loads', [])
+    if loads is not None:
+        if not isinstance(loads, list):
+            out.append('Loads (loads): %r is not a list' % loads)
+        else:
+            for index, load in enumerate(loads):
+                if not isinstance(load, dict):
+                    out.append('Load %d: %r is not an object' % (index + 1, load))
+                    continue
+                direction = load.get('force_direction')
+                if direction is not None:
+                    valid = (isinstance(direction, list) and len(direction) == 3
+                             and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                                     and math.isfinite(float(v)) for v in direction))
+                    if valid:
+                        length = math.sqrt(sum(float(v) ** 2 for v in direction))
+                        valid = abs(length - 1.0) <= 1e-4
+                    if not valid:
+                        out.append('Load %d force_direction: %r is not a finite unit vector in case STEP XYZ' %
+                                   (index + 1, direction))
     return out
 
 

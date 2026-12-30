@@ -309,6 +309,41 @@ def load_patch_z(load, zlo, zhi, push_axis, port_z=None):
     return value
 
 
+def load_force_direction(load):
+    """Resolve the applied force vector in case STEP axes; Push still selects the loaded face."""
+    push = load.get('push')
+    if not isinstance(push, str) or len(push) != 2 or push[1] not in AXES or push[0] not in ('+', '-'):
+        raise ValueError('load push must be one of +x, -x, +y, -y, +z or -z')
+    explicit = load.get('force_direction')
+    if explicit is None:
+        vector = np.zeros(3, dtype=float)
+        vector[AXES[push[1]]] = 1.0 if push[0] == '+' else -1.0
+        return vector, 'push'
+    if (not isinstance(explicit, (list, tuple)) or len(explicit) != 3
+            or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and np.isfinite(float(v))
+                       for v in explicit)):
+        raise ValueError('force_direction must contain three finite case STEP XYZ components')
+    vector = np.asarray([float(v) for v in explicit], dtype=float)
+    length = float(np.linalg.norm(vector))
+    if abs(length - 1.0) > 1e-4:
+        raise ValueError('force_direction must be a unit vector (length %.6f)' % length)
+    return vector, 'explicit'
+
+
+def force_projection_deflection(displacement, nodes, direction, modulus=1.0):
+    """Maximum patch displacement projected along the applied unit force vector."""
+    vector = np.asarray(direction, dtype=float)
+    if vector.shape != (3,) or not np.all(np.isfinite(vector)) or abs(float(np.linalg.norm(vector)) - 1.0) > 1e-4:
+        raise ValueError('deflection projection requires a finite unit force direction')
+    values = np.asarray(displacement, dtype=float)
+    if values.ndim != 2 or values.shape[0] != 3:
+        raise ValueError('displacement must be a 3 x vertex array')
+    indices = np.asarray(nodes, dtype=int)
+    if indices.size == 0 or np.any(indices < 0) or np.any(indices >= values.shape[1]):
+        raise ValueError('deflection projection requires valid patch nodes')
+    return float(np.max(np.abs(vector @ values[:, indices])) * float(modulus))
+
+
 def needed(t0, stress, allowable, deflection, limit, min_wall):
     """the wall a load needs: a bending panel's stress goes as 1/t^2, its deflection as 1/t^3"""
     ks, kd = (stress / allowable) ** 0.5, (deflection / limit) ** (1 / 3)
@@ -641,9 +676,8 @@ def main(argv):
             fac = patch(m, pt, push, ld.get('radius', 4.0))
             if fac is None or len(fac) == 0:
                 raise SystemExit('cradl_strength.py: load %r: no face found there' % ld['name'])
-            d = [0.0, 0.0, 0.0]
-            d[ax] = 1.0 if push[0] == '+' else -1.0
-            wanted.append((ld, fac, d, pt_b))
+            d, direction_source = load_force_direction(ld)
+            wanted.append((ld, fac, d, pt_b, direction_source))
         def at_holes(c, n):
             fixed = np.zeros(c.shape[1], dtype=bool)
             for hx, hy in holes:
@@ -700,19 +734,23 @@ def main(argv):
         if stops:
             say('%s: %d stop faces, gaps %s mm; solved at E %.0f MPa'
                 % (piece, len(stops), ', '.join('%.2f' % float(np.min(st[3])) for st in stops), E))
-        sols, nfixed, ndof = solve_piece(m, at_holes, planes, [(f, d, ld['force']) for ld, f, d, _ in wanted], nu,
+        sols, nfixed, ndof = solve_piece(m, at_holes, planes, [(f, d, ld['force']) for ld, f, d, _, _ in wanted], nu,
                                          modulus=E, stops=stops)
         cen = m.p[:, m.t].mean(axis=1)
         away = np.ones(m.t.shape[1], dtype=bool)
         for hx, hy in holes:
             away &= np.hypot(cen[0] - hx, cen[1] - hy) > hole_r + 1.5
-        for (ld, fac, d, pt_b), (u, ib, vm, area) in zip(wanted, sols):
+        for (ld, fac, d, pt_b, direction_source), (u, ib, vm, area) in zip(wanted, sols):
             nodes = np.unique(m.facets[:, fac])
             ux = u[ib.nodal_dofs]                          # 3 x vertices (E = 1)
-            defl1 = np.abs(ux[AXES[ld['push'][1]], nodes]).max() * E   # as at E = 1
+            defl1 = force_projection_deflection(ux, nodes, d, E)   # projected along the applied force
             k = int(np.argmax(np.where(away, vm, 0)))
             res = {'load': ld['name'], 'piece': piece, 'governs': ld['governs'], 't0_mm': cfg[ld['governs']],
-                   'push': ld['push'], **load_target_provenance(ld, report),
+                   'push': ld['push'],
+                   'force_direction_step': [round(float(v), 6) for v in d],
+                   'force_direction_frame': 'case_step_axes',
+                   'force_direction_source': direction_source,
+                   **load_target_provenance(ld, report),
                    'at_board': [round(float(pt_b[0]), 2), round(float(-pt_b[1]), 2)],
                    'patch_z_mm': round(float(pt_b[2]), 3) if pt_b[2] is not None else None,
                    'z_mm': [round(float(zlo), 2), round(float(zhi), 2)], 'radius': ld.get('radius', 4.0),
