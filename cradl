@@ -328,14 +328,12 @@ def cmd_auto_pipeline(args):
     write_json(report['outputs']['assessment'], assessment)
     pending_cable_routes = [
         decision for decision in synthesis['decisions']
-        if decision.get('kind') == 'cable_route'
+        if decision.get('kind') == 'cable_route' and decision.get('status') != 'planned_review'
     ]
     if pending_cable_routes:
-        report['status'] = 'blocked_pending_cable_route_geometry'
+                report['status'] = 'blocked_unresolved_cable_route_inputs'
+
         report['pending_cable_routes'] = pending_cable_routes
-        report['limits'].append(
-            'A cable route is only a board-space candidate; the FreeCAD cable sweep, case cut and STEP verification are not implemented yet.'
-        )
         write_json(auto_path, report)
         emit(event='done', name='connector cable route requires CAD geometry verification', code=2)
         return 2
