@@ -94,22 +94,40 @@ def load_port_step(at, report):
     ref = str(at['port'])
     candidates = []
     shift = report.get('case_step_translation_mm')
+    if shift is not None:
+        if (not isinstance(shift, (list, tuple)) or len(shift) != 3
+                or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and np.isfinite(float(v))
+                           for v in shift)):
+            raise ValueError('report.json has an invalid case_step_translation_mm')
+        if report.get('case_step_translation_from') not in (None, 'assembly_step_mm'):
+            raise ValueError('report.json connector translation does not start in assembly_step_mm')
+        if report.get('case_step_translation_to') not in (None, 'case_step_mm'):
+            raise ValueError('report.json connector translation does not end in case_step_mm')
+        shift = [float(v) for v in shift]
 
-    def point_in_case_step(step_point, source_point, kind):
-        if step_point is not None:
-            point = step_point
-        elif source_point is not None and shift is not None:
-            if not isinstance(shift, (list, tuple)) or len(shift) != 3:
-                raise ValueError('report.json has an invalid case_step_translation_mm')
-            point = [float(source_point[i]) + float(shift[i]) for i in range(3)]
-        else:
-            raise ValueError('port %s has source CAD coordinates but no coordinate in the exported case STEP frame'
-                             % ref)
+    def finite_point(point, frame_name):
         if (not isinstance(point, (list, tuple)) or len(point) != 3
                 or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and np.isfinite(float(v))
                            for v in point)):
-            raise ValueError('port %s has invalid %s case STEP coordinates' % (ref, kind))
-        return [float(point[0]), float(point[1]), float(point[2])]
+            raise ValueError('port %s has invalid %s coordinates' % (ref, frame_name))
+        return [float(v) for v in point]
+
+    def point_in_case_step(step_point, source_point, kind, item=None):
+        if step_point is not None:
+            if item and item.get('coordinate_frame') not in (None, 'case_step_mm'):
+                raise ValueError('port %s STEP point declares unexpected coordinate frame %r'
+                                 % (ref, item.get('coordinate_frame')))
+            point = finite_point(step_point, 'case STEP')
+        elif source_point is not None and shift is not None:
+            if item and item.get('source_coordinate_frame') not in (None, 'assembly_step_mm'):
+                raise ValueError('port %s source point declares unexpected coordinate frame %r'
+                                 % (ref, item.get('source_coordinate_frame')))
+            source = finite_point(source_point, 'assembly STEP')
+            point = [source[i] + shift[i] for i in range(3)]
+        else:
+            raise ValueError('port %s has source CAD coordinates but no coordinate in the exported case STEP frame'
+                             % ref)
+        return point
 
     resolved_ports = report.get('connector_ports', [])
     if isinstance(resolved_ports, list):
@@ -117,7 +135,7 @@ def load_port_step(at, report):
             if isinstance(item, dict) and str(item.get('ref')) == ref:
                 point = point_in_case_step(item.get('actual_point_step_mm'),
                                            item.get('actual_point_cad_mm'),
-                                           item.get('kind', 'connector port'))
+                                           item.get('kind', 'connector port'), item)
                 candidates.append((item.get('kind', 'connector port'), point))
     # Compatibility with older per-feature records only when their source-to-STEP
     # translation is available; unframed points are never fed to a mesh solver.
@@ -125,12 +143,12 @@ def load_port_step(at, report):
         for item in report.get('cable_routes', []):
             if isinstance(item, dict) and str(item.get('ref')) == ref:
                 point = point_in_case_step(item.get('actual_exit_step_mm'),
-                                           item.get('actual_exit_cad_mm'), 'cable exit')
+                                           item.get('actual_exit_cad_mm'), 'cable exit', item)
                 candidates.append(('cable exit', point))
         for item in report.get('mating_envelopes', []):
             if isinstance(item, dict) and str(item.get('ref')) == ref:
                 point = point_in_case_step(item.get('actual_face_step_mm'),
-                                           item.get('actual_face_cad_mm'), 'mating face')
+                                           item.get('actual_face_cad_mm'), 'mating face', item)
                 candidates.append(('mating face', point))
     if len(candidates) != 1:
         raise ValueError('port %s must resolve to exactly one measured connector port in the case STEP frame (found %d)'
