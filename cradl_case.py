@@ -317,7 +317,9 @@ def main():
     body = bodies[0]
     parts = [p for p in parts if p is not body and p[0] != body[0]]
     bb = body[1].BoundBox
-    dx, dy, zb = bb.XMin - ox0, bb.YMax + oy0, bb.ZMin           # board -> export: x = X + dx, y = -Y + dy
+    # board -> export: x = X + dx, y = -Y + dy, matched centre to centre: the outline carries half the
+    # Edge.Cuts line's width all round and the body none, so corners would be off by that much
+    dx, dy, zb = bb.Center.x - (ox0 + ox1) / 2, bb.Center.y + (oy0 + oy1) / 2, bb.ZMin
 
     def X(x):
         return x + dx
