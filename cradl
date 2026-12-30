@@ -422,8 +422,13 @@ def cmd_auto_pipeline(args):
             report['verification'] = {'status': 'unreadable', 'exit_code': verify_code,
                                       'ready_to_print': False}
     else:
-        report['verification'] = {'status': 'missing_report', 'exit_code': verify_code,
-                                  'ready_to_print': False}
+        report['verification'] = {
+            'status': 'missing_report',
+            'exit_code': verify_code,
+            'ready_to_print': False,
+            'geometry_integrity_passed': False,
+            'counts': {'blockers': 1, 'review': 0, 'unverified': 0, 'passed': 0},
+        }
 
     if a.render:
         png = os.path.join(out, 'case-exploded.png')
@@ -434,13 +439,14 @@ def cmd_auto_pipeline(args):
     report['final_config'] = resolved_path
     report['source_files_modified'] = False
     blockers = report['verification'].get('counts', {}).get('blockers', 0)
-    report['status'] = ('geometry_failed' if verify_code or blockers
+    verification_missing = report['verification'].get('status') in ('missing_report', 'unreadable')
+    report['status'] = ('geometry_failed' if verify_code or blockers or verification_missing
                         else 'built_needs_strength_review' if report['strength']['status'] != 'stable' and derived_config.get('loads')
                         else 'built_not_print_ready')
     write_json(auto_path, report)
     emit(event='summary', name='automatic case design', status=report['status'],
          ready_to_print=report['verification'].get('ready_to_print', False))
-    if verify_code or blockers:
+    if verify_code or blockers or verification_missing:
         return 1
     if derived_config.get('loads') and report['strength']['status'] != 'stable':
         return 3
