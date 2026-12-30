@@ -198,6 +198,13 @@ try:
           and verify.get('counts', {}).get('blockers') == 0
           and cable_check.get('status') == 'pass',
           str(cable_check))
+    wall_screen = verify.get('wall_thickness', {})
+    check('plug/cable route build records sampled local wall thickness on both conformal skins',
+          set(wall_screen) == {'back', 'front'}
+          and all(item.get('resolved_samples', 0) > 0 and item.get('minimum_sampled_mm', 0) > 0
+                  and item.get('guaranteed_global_minimum') is False
+                  for item in wall_screen.values()),
+          str(wall_screen))
 
     probe = os.path.join(T, 'probe_cable.py')
     with open(probe, 'w', encoding='utf-8') as stream:

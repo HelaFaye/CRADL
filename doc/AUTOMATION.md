@@ -204,9 +204,13 @@ high-confidence classification remains separate from confidence in resulting geo
   FEM, calibration and post-build geometry gates are verified.
 - [x] Add `cradl verify`: re-import each STEP piece, validate solid geometry and builder metrics,
   verify connector-opening spans, and flag peg clashes, flexure strain failures, blocked access
-  and box-recess approximations. Its report explicitly leaves local wall thickness, assembly
-  interactions, FEM, process calibration and thermal/RF behaviour unverified.
-- [ ] Extend the geometry verifier with local wall-thickness and assembly/contact-path analysis around cable passages.
+  and box-recess approximations. Its report also samples normal-ray wall thickness on final STEP
+  solids, records the sampled minimum and location, and explicitly does not claim a guaranteed
+  global minimum or print readiness. Assembly interactions, FEM, process calibration and thermal/RF
+  behaviour remain separate verification gates.
+- [x] Add bounded deterministic normal-ray sampling of final STEP surfaces and report local sampled wall thickness and the thinnest sampled location per case piece; keep it explicitly unverified and sample-limited.
+- [ ] Validate thickness sampling against thin-wall coupons, finer local meshes and analytic curved-wall fixtures; define resin/process-specific limits before turning any measurement into a pass/fail gate.
+- [ ] Extend the geometry verifier with assembly/contact-path analysis around cable passages.
 - [x] Add evidence-gated first-pass synthesis: model-backed connectors/buttons, keep-out-backed
   antenna pockets, no courtyard-derived display openings, and an explicit snap/lip starting profile.
 - [x] Make `cradl build` run synthesis, stage-specific preflight, CAD generation, bounded FEM

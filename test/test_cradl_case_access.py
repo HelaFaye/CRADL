@@ -129,6 +129,33 @@ try:
           and verify_report.get('counts', {}).get('review', 0) > 0
           and verify_report.get('counts', {}).get('unverified', 0) > 0
           and verify_report.get('ready_to_print') is False)
+    wall_thickness = verify_report.get('wall_thickness', {})
+    check('final case report includes bounded local wall-thickness screening without claiming a guaranteed minimum',
+          set(wall_thickness) == {'back', 'front'}
+          and all(item.get('resolved_samples', 0) > 0
+                  and item.get('minimum_sampled_mm', 0) > 0
+                  and item.get('guaranteed_global_minimum') is False
+                  for item in wall_thickness.values()),
+          str(wall_thickness))
+    # Analytic 20 x 20 x 2 mm block: normal-ray sampling should find the known 2 mm
+    # thickness, while retaining its explicit sample-only/non-guaranteed status.
+    thickness_probe = os.path.join(T, 'thickness_probe.py')
+    with open(thickness_probe, 'w') as stream:
+        stream.write('''import json, os, sys, Part
+sys.path.insert(0, %r)
+import cradl_verify
+shape = Part.makeBox(20, 20, 2)
+result = cradl_verify.sampled_wall_thickness(shape, max_samples=128, deflection_mm=0.2)
+json.dump(result, open(%r, 'w'))
+''' % (ROOT, os.path.join(T, 'wall-thickness.json')))
+    thickness_run = subprocess.run(fc + [thickness_probe], capture_output=True, text=True, timeout=300)
+    thickness_result = json.load(open(os.path.join(T, 'wall-thickness.json'))) if os.path.isfile(os.path.join(T, 'wall-thickness.json')) else {}
+    check('known box thickness is measured as 2 mm by opposing normal rays',
+          thickness_run.returncode == 0
+          and thickness_result.get('resolved_samples', 0) > 0
+          and abs(thickness_result.get('minimum_sampled_mm', 0) - 2.0) < 0.05
+          and thickness_result.get('guaranteed_global_minimum') is False,
+          (thickness_run.stdout + thickness_run.stderr)[-500:] + str(thickness_result))
     calibration = auto_report.get('calibration', {})
     calibration_files = calibration.get('files', {})
     check('automatic build generates a printer/resin calibration coupon and measurement template',
