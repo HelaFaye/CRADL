@@ -161,7 +161,7 @@ def suggest(board, cfg):
             # A selected mating/cable-exit side near its matching board edge gets a direct
             # aperture candidate. Cable OD is never used to size the connector/plug opening.
             if exit_direction in cradl_access.DIRECTIONS and gaps[exit_direction] <= EDGE_REACH:
-                shaped = bool(fp.get('models') and SHELLED.search(w))
+                shaped = bool(SHELLED.search(w))
                 value = exit_direction + (' shape+0.5' if shaped else '')
                 evidence = [
                     'CRADL_ACCESS_INTENT explicitly requests exterior access.',

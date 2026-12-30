@@ -76,6 +76,10 @@ try:
     if not os.path.isfile(model_path):
         sys.exit(1)
 
+    edge_access_fields = (
+        '    (property "CRADL_ACCESS_INTENT" "external" (at 0 0) (layer "F.Fab") (hide yes))\n'
+        '    (property "CRADL_CABLE_EXIT" "right" (at 0 0) (layer "F.Fab") (hide yes))\n'
+    )
     access_fields = (
         '    (property "CRADL_ROLE" "connector" (at 0 0) (layer "F.Fab") (hide yes))\n'
         '    (property "CRADL_ACCESS_INTENT" "external" (at 0 0) (layer "F.Fab") (hide yes))\n'
@@ -97,6 +101,7 @@ try:
         + mount_hole('H1', 5, 5)
         + mount_hole('H2', 55, 5)
         + connector_fp('J10', 20, 20, model_path, access_fields)
+        + connector_fp('J11', 57.5, 10, model_path, edge_access_fields)
         + ')\n'
     )
     board_path = os.path.join(T, 'cable.kicad_pcb')
@@ -144,6 +149,13 @@ try:
           build_detail)
     if build.returncode:
         sys.exit(1)
+    opening_spans = {item.get('ref'): item for item in report.get('opening_spans', [])}
+    direct_opening = opening_spans.get('J11', {})
+    check('near-wall connector is handled as a selected-side mating aperture, not a cable tunnel',
+          direct_opening.get('wall') == 'right'
+          and direct_opening.get('how') == 'shaped'
+          and not any(route.get('ref') == 'J11' for route in report.get('cable_routes', [])),
+          str(direct_opening))
     routes = report.get('cable_routes', [])
     route = routes[0] if routes else {}
     check('FreeCAD resolves the real STEP mating face and builds one route to the right wall',
@@ -184,6 +196,8 @@ result = {
     "gauge_valid": gauge.isValid() and bool(gauge.Solids),
     "wall_center_is_open": not front.isInside(App.Vector(front.BoundBox.XMax - 0.75, gauge.BoundBox.Center.y, gauge.BoundBox.Center.z), 0.01, True),
     "wall_beside_is_solid": front.isInside(App.Vector(front.BoundBox.XMax - 0.75, gauge.BoundBox.Center.y - 4.0, gauge.BoundBox.Center.z), 0.01, True),
+    "mating_aperture_is_open": not front.isInside(App.Vector(front.BoundBox.XMax - 0.75, -10.0, 5.0), 0.01, True),
+    "mating_aperture_wall_is_retained": front.isInside(App.Vector(front.BoundBox.XMax - 0.75, -14.0, 5.0), 0.01, True),
 }
 json.dump(result, open(out + "/probe-cable.json", "w"))
 ''' % out)
@@ -195,6 +209,10 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
           and probe_result.get('wall_center_is_open') is True
           and probe_result.get('wall_beside_is_solid') is True,
           (probed.stdout + probed.stderr)[-800:] + str(probe_result))
+    check('STEP probe confirms the direct mating aperture while retaining adjacent case wall',
+          probed.returncode == 0 and probe_result.get('mating_aperture_is_open') is True
+          and probe_result.get('mating_aperture_wall_is_retained') is True,
+          str(probe_result))
 finally:
     import shutil
     shutil.rmtree(T, ignore_errors=True)
