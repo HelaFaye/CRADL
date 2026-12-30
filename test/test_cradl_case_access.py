@@ -93,6 +93,34 @@ try:
     if r.returncode:
         sys.exit(1)
     rep = json.load(open(os.path.join(out, 'report.json')))
+    verify_run = subprocess.run([sys.executable, cradl, 'verify', out, cfg],
+                                capture_output=True, text=True, timeout=600)
+    verify_report = json.load(open(os.path.join(out, 'verify.json')))
+    check('cradl verify re-imports every STEP piece and finds no hard geometry failures',
+          verify_run.returncode == 0 and verify_report.get('geometry_integrity_passed') is True
+          and verify_report.get('counts', {}).get('blockers') == 0
+          and sorted(verify_report.get('parts', {})) == ['back', 'front'],
+          (verify_run.stdout + verify_run.stderr)[-1000:] + str(verify_report.get('counts')))
+    check('verifier keeps known access/box approximations as review and never claims print readiness',
+          verify_report.get('status') == 'review'
+          and verify_report.get('counts', {}).get('review', 0) > 0
+          and verify_report.get('counts', {}).get('unverified', 0) > 0
+          and verify_report.get('ready_to_print') is False)
+    # A missing STEP part must fail verification rather than leaving a stale green report.
+    front_step = os.path.join(out, 'front.step')
+    missing_step = front_step + '.missing'
+    os.replace(front_step, missing_step)
+    try:
+        missing_run = subprocess.run([sys.executable, cradl, 'verify', out, cfg],
+                                     capture_output=True, text=True, timeout=600)
+        missing_report = json.load(open(os.path.join(out, 'verify.json')))
+        check('missing STEP piece is a hard verification failure',
+              missing_run.returncode == 1 and missing_report.get('counts', {}).get('blockers', 0) > 0
+              and any(c.get('id') == 'step_file:front' and c.get('status') == 'blocker'
+                      for c in missing_report.get('checks', [])),
+              (missing_run.stdout + missing_run.stderr)[-700:])
+    finally:
+        os.replace(missing_step, front_step)
     acc = {a['name']: a for a in rep.get('access', [])}
     check('the report: holes asked for JP1, JP2, JP3 and U5, not JP4', sorted(acc) == ['JP1', 'JP2', 'JP3', 'U5'], str(sorted(acc)))
     check('JP1: open, its courtyard grown 1 mm (5 x 4)', 'blocked_by' not in acc.get('JP1', {})
