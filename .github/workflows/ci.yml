@@ -26,7 +26,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           set -e
-          for t in test_cradl_kicad test_cradl_access test_cradl_render test_cradl_suggest test_cradl_assess test_cradl_auto test_cradl_verdict test_cradl_strength \
+          for t in test_cradl_kicad test_cradl_access test_cradl_render test_cradl_suggest test_cradl_assess test_cradl_auto test_cradl_auto_cli test_cradl_verdict test_cradl_strength \
                    test_cradl_calibrate test_cradl_plugin test_cradl_window test_cradl_tabs test_cradl_package; do
             echo "== $t"
             python3 test/$t.py
