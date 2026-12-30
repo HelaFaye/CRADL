@@ -129,6 +129,21 @@ try:
           and verify_report.get('counts', {}).get('review', 0) > 0
           and verify_report.get('counts', {}).get('unverified', 0) > 0
           and verify_report.get('ready_to_print') is False)
+    calibration = auto_report.get('calibration', {})
+    calibration_files = calibration.get('files', {})
+    check('automatic build generates a printer/resin calibration coupon and measurement template',
+          calibration.get('status') == 'ready_to_measure'
+          and all(os.path.isfile(path) and os.path.getsize(path) > 0
+                  for path in calibration_files.values())
+          and set(calibration_files) == {'step', 'stl', 'measurements'},
+          str(calibration))
+    if calibration_files.get('measurements') and os.path.isfile(calibration_files['measurements']):
+        calibration_template = json.load(open(calibration_files['measurements']))
+        check('calibration template records nominal X/Y/Z, hole, fin and board-fit measurements',
+              all(feature.get('measured') is None for feature in calibration_template.get('features', []))
+              and {'x', 'y', 'z', 'hole', 'fin', 'fit'} <=
+                  {feature.get('axis') for feature in calibration_template.get('features', [])},
+              str(sorted({feature.get('axis') for feature in calibration_template.get('features', [])})))
     # A missing STEP part must fail verification rather than leaving a stale green report.
     front_step = os.path.join(out, 'front.step')
     missing_step = front_step + '.missing'
