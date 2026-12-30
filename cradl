@@ -21,7 +21,8 @@
 It finds what it needs (doc/PLUGIN.md, 'Setup it handles'): FreeCAD from an install already there
 (CRADL_FREECADCMD, then freecadcmd/FreeCADCmd on the PATH, then the usual places per system,
 Flatpak included); kicad-cli (CRADL_KICAD_CLI, the PATH, the usual places); a Python with gmsh and
-scikit-fem for strength (CRADL_FEM_PYTHON, then this Python if it has them). FreeCAD's and KiCad's
+scikit-fem for strength (CRADL_FEM_PYTHON, then CRADL's own fem-venv beside it, then this Python
+if it has them). FreeCAD's and KiCad's
 settings folders follow FREECAD_USER_HOME / XDG_* / KICAD_CONFIG_HOME / KICAD_CACHE_HOME when set.
 """
 import glob
@@ -116,8 +117,13 @@ def find_kicad_cli():
 
 
 def find_fem_python():
+    """CRADL_FEM_PYTHON, else CRADL's own environment beside it (fem-venv, as the window's Settings
+    installs it), else this Python if it has gmsh and scikit-fem"""
     if os.environ.get('CRADL_FEM_PYTHON'):
         return os.environ['CRADL_FEM_PYTHON']
+    for exe in (os.path.join(HERE, 'fem-venv', 'bin', 'python'), os.path.join(HERE, 'fem-venv', 'Scripts', 'python.exe')):
+        if os.path.isfile(exe):
+            return exe
     try:
         import gmsh  # noqa: F401
         import skfem  # noqa: F401

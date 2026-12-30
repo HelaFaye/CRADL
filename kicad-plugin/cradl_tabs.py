@@ -697,6 +697,10 @@ class SettingsDialog:
         self.w.start(['tools'])
 
     def venv_dir(self):
+        """beside CRADL (where `cradl` looks first) when that folder can be written, else the user's data folder"""
+        home = self.w.home
+        if home and os.access(home, os.W_OK):
+            return os.path.join(home, 'fem-venv')
         base = QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.AppDataLocation) or os.path.expanduser('~/.local/share/CRADL')
         return os.path.join(base, 'fem-venv')
 
