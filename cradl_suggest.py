@@ -108,8 +108,32 @@ def suggest(board, cfg):
         if ref in marked:                                  # its opening is set, wherever it is
             covered.append({'kind': 'opening', 'ref': ref, 'what': 'its opening is set: %s' % fp['fields'].get('CRADL_OPENING', '')})
             continue
+        role, invalid_role = cradl_rules.classify_role(fp.get('role'))
+        explicit_role = role not in ('auto', None)
+        if invalid_role:
+            covered.append({'kind': 'classification', 'ref': ref,
+                            'what': 'unsupported CRADL_ROLE %r; valid values are %s, so automatic inference was not attempted'
+                                    % (invalid_role, ', '.join(cradl_rules.VALID_ROLES))})
+            continue
+        if role == 'ignore':
+            covered.append({'kind': 'classification', 'ref': ref,
+                            'what': 'explicitly excluded from CRADL suggestions (CRADL_ROLE=ignore)'})
+            continue
+        # A role override selects a rule even when a library name or reference is uninformative.
+        if role == 'connector':
+            w += ' connector'
+        elif role == 'button':
+            if SIDE_PRESSED.search(w):
+                covered.append({'kind': 'classification', 'ref': ref,
+                                'what': 'CRADL_ROLE=button conflicts with side-actuated/horizontal naming; resolve actuator direction before adding a flap'})
+                continue
+            w += ' push_button'
+        elif role == 'radio':
+            w += ' antenna'
+        elif role == 'display':
+            w += ' display'
         # connectors at an edge
-        if CONN_REF.match(ref) or CONN_WORDS.search(w):
+        if role == 'connector' or (role == 'auto' and (CONN_REF.match(ref) or CONN_WORDS.search(w))):
             gaps = edge_gaps(box, outline)
             wall = min(gaps, key=gaps.get)
             if gaps[wall] <= EDGE_REACH:
@@ -118,12 +142,15 @@ def suggest(board, cfg):
                 ref_match = bool(CONN_REF.search(ref))
                 name_match = bool(CONN_WORDS.search(w))
                 confidence_key = 'reference_and_name' if ref_match and name_match else 'name_only' if name_match else 'reference_only'
-                confidence = cradl_rules.RULES[CONNECTOR_RULE]['confidence'][confidence_key]
+                confidence = 'high' if explicit_role else cradl_rules.RULES[CONNECTOR_RULE]['confidence'][confidence_key]
                 evidence = []
-                if ref_match:
-                    evidence.append('reference %s matches the connector reference rule' % ref)
-                if name_match:
-                    evidence.append('library/value/model names match connector terms')
+                if explicit_role:
+                    evidence.append('CRADL_ROLE explicitly classifies this footprint as a connector')
+                else:
+                    if ref_match:
+                        evidence.append('reference %s matches the connector reference rule' % ref)
+                    if name_match:
+                        evidence.append('library/value/model names match connector terms')
                 evidence.append('courtyard is %.2f mm from the %s board edge' % (gaps[wall], wall))
                 if fp.get('models'):
                     evidence.append('3D model references exist: %s' % ', '.join(fp['models']))
@@ -135,10 +162,11 @@ def suggest(board, cfg):
                               'why': 'a connector reaching the board\'s %s edge (%.1f mm from it)' % (wall, gaps[wall]),
                               'change': {'field': {'ref': ref, 'name': 'CRADL_OPENING', 'value': value}},
                               'box': box, 'side': fp['side']}
-                out.append(cradl_rules.annotate(suggestion, CONNECTOR_RULE, confidence, evidence))
+                out.append(cradl_rules.annotate(suggestion, CONNECTOR_RULE, confidence, evidence,
+                                                geometry_confidence='low', explicit_role=explicit_role))
                 continue
         # push switches
-        if (SW_REF.match(ref) or SW_WORDS.search(w)) and not SIDE_PRESSED.search(w):
+        if role == 'button' or (role == 'auto' and (SW_REF.match(ref) or SW_WORDS.search(w)) and not SIDE_PRESSED.search(w)):
             near = [i for i, b in enumerate(cfg.get('buttons', [])) if inside(b['at'], box, 1.0)]
             used_buttons.update(near)
             if near:
@@ -147,7 +175,7 @@ def suggest(board, cfg):
                 switches.append(fp)
             continue
         # radios
-        if RADIO.search(w):
+        if role == 'radio' or (role == 'auto' and RADIO.search(w)):
             area, how = None, ''
             if fp.get('keepouts'):
                 bs = [k['box'] for k in fp['keepouts']]
@@ -166,8 +194,10 @@ def suggest(board, cfg):
                 geometry_source = ('footprint_keepout' if fp.get('keepouts') else
                                     'named_board_antenna_area' if how.startswith("the board's rule area") else
                                     'footprint_courtyard_fallback')
-                confidence = cradl_rules.RULES[RADIO_RULE]['confidence_by_geometry'][geometry_source]
-                evidence = ['library/value/model names match radio-module terms']
+                geometry_confidence = cradl_rules.RULES[RADIO_RULE]['confidence_by_geometry'][geometry_source]
+                confidence = 'high' if explicit_role else 'medium'
+                evidence = (['CRADL_ROLE explicitly classifies this footprint as a radio/antenna']
+                            if explicit_role else ['library/value/model names match radio-module terms'])
                 if geometry_source == 'footprint_keepout':
                     evidence.append("antenna region comes from the footprint's own keep-out geometry")
                 elif geometry_source == 'named_board_antenna_area':
@@ -181,16 +211,18 @@ def suggest(board, cfg):
                               'change': {'zone': {'name': 'CRADL pocket (%s antenna)' % ref, 'layer': side_layer(fp['side']),
                                                   'box': [round(v, 3) for v in (area or box)]}},
                               'box': area or box, 'side': fp['side']}
-                out.append(cradl_rules.annotate(suggestion, RADIO_RULE, confidence, evidence))
+                out.append(cradl_rules.annotate(suggestion, RADIO_RULE, confidence, evidence,
+                                                geometry_confidence=geometry_confidence, explicit_role=explicit_role))
             continue
         # displays
-        if DISPLAY.search(w):
+        if role == 'display' or (role == 'auto' and DISPLAY.search(w)):
             done = [p for p in board.get('windows', []) if overlaps(p['box'], box)]
             if done:
                 covered.append({'kind': 'window', 'ref': ref, 'what': 'a window is over it: %s' % done[0]['name']})
             else:
-                evidence = ['library/value/model names match display terms',
-                            'the proposed rectangle is the footprint courtyard, not a documented active-area outline']
+                evidence = (['CRADL_ROLE explicitly classifies this footprint as a display']
+                            if explicit_role else ['library/value/model names match display terms'])
+                evidence.append('the proposed rectangle is the footprint courtyard, not a documented active-area outline')
                 if fp.get('models'):
                     evidence.append('3D model references exist, but the active pixel/viewing area has not been extracted')
                 else:
@@ -202,7 +234,8 @@ def suggest(board, cfg):
                                                   'box': [round(v, 3) for v in box]}},
                               'box': box, 'side': fp['side']}
                 out.append(cradl_rules.annotate(suggestion, DISPLAY_RULE,
-                                                cradl_rules.RULES[DISPLAY_RULE]['confidence'], evidence))
+                                                'high' if explicit_role else 'medium', evidence,
+                                                geometry_confidence='low', explicit_role=explicit_role))
     # flaps over the switches: pairs face each other, a lone one points to the board's middle
     for fp in switches:
         p = fp['pos']
@@ -218,12 +251,16 @@ def suggest(board, cfg):
         ref_match = bool(SW_REF.search(fp['ref']))
         name_match = bool(SW_WORDS.search(words_of(fp)))
         confidence_key = 'reference_and_name' if ref_match and name_match else 'name_only' if name_match else 'reference_only'
-        confidence = cradl_rules.RULES[BUTTON_RULE]['confidence'][confidence_key]
+        explicit_button = fp.get('role', '').strip().lower() == 'button'
+        confidence = 'high' if explicit_button else cradl_rules.RULES[BUTTON_RULE]['confidence'][confidence_key]
         evidence = []
-        if ref_match:
-            evidence.append('reference %s matches the switch reference rule' % fp['ref'])
-        if name_match:
-            evidence.append('library/value/model names match push-switch terms')
+        if explicit_button:
+            evidence.append('CRADL_ROLE explicitly classifies this footprint as a push button')
+        else:
+            if ref_match:
+                evidence.append('reference %s matches the switch reference rule' % fp['ref'])
+            if name_match:
+                evidence.append('library/value/model names match push-switch terms')
         evidence.append('footprint is on the %s side at %s' % (fp['side'], list(p)))
         if mates:
             evidence.append('nearest same-side switch %s is %.2f mm away' % (mate['ref'], math.dist(mate['pos'], p)))
@@ -237,7 +274,8 @@ def suggest(board, cfg):
                       'title': '%s (%s): a flap in the case to press it through' % (fp['ref'], fp.get('value') or 'switch'),
                       'why': 'a push switch on the %s; %s' % (fp['side'], why),
                       'change': {'config': {'buttons': entry}}, 'box': fp['courtyard'], 'side': fp['side']}
-        out.append(cradl_rules.annotate(suggestion, BUTTON_RULE, confidence, evidence))
+        out.append(cradl_rules.annotate(suggestion, BUTTON_RULE, confidence, evidence,
+                                        geometry_confidence='low', explicit_role=explicit_button))
     # what is set but tied to no footprint seen above: flaps over a module's own switches, a pocket or
     # window drawn by hand
     claimed = {c['what'].split(': ', 1)[-1] for c in covered}
