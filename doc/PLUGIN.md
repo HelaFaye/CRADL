@@ -41,7 +41,7 @@ up, build it, see it, check its strength, make the calibration print, export wha
                                           ├─ board reader (no SWIG: parses .kicad_pcb)
                                           ├─ assess      (read-only design readiness gates)
                                           ├─ kicad-cli  (STEP export, renders)
-                                          ├─ freecadcmd (case, calibration print)
+                                          ├─ freecadcmd (case build, STEP verification, calibration print)
                                           └─ FEM Python (gmsh, scikit-fem, pyamg: strength)
 
 - **Heavy work stays out of KiCad.** A case build takes minutes and gigabytes; the plugin starts
@@ -50,9 +50,9 @@ up, build it, see it, check its strength, make the calibration print, export wha
 - **No SWIG anywhere.** `cradl_board.py` moves from `pcbnew` to reading the `.kicad_pcb` file
   (S-expressions: outline, holes, footprints with fields, positions, sides, 3D models, courtyards,
   rule areas). That works headless, in CI, and in KiCad 11.
-- **One command line** first, which the plugin then drives: `cradl build`, `cradl strength`,
-  `cradl calibrate make|measure`, `cradl render`, `cradl export` (scaled print files). The shell
-  workflow and the plugin are then the same thing.
+- **One command line** first, which the plugin then drives: `cradl assess`, `cradl build`,
+  `cradl verify`, `cradl strength`, `cradl calibrate make|measure`, `cradl render`,
+  `cradl export` (scaled print files). The shell workflow and the plugin are then the same thing.
 
 ## The window
 
