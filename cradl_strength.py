@@ -256,8 +256,12 @@ def load_target_provenance(load, report):
             'port_point_step_mm': [round(float(v), 4) for v in port],
             'coordinate_frame': 'case_step_mm',
         }
-    return {'at': target, 'port_ref': None, 'port_point_cad_mm': None,
-            'port_point_step_mm': None, 'coordinate_frame': None}
+    return {
+        'at': target, 'port_ref': None, 'port_point_cad_mm': None,
+        'port_source_coordinate_frame': None,
+        'port_point_step_mm': None, 'coordinate_frame': None,
+        'port_outward_axis_step': None, 'port_outward_axis_frame': None,
+    }
 
 
 def load_at_xy(at, spec, report):

@@ -104,8 +104,11 @@ port_provenance = cs.load_target_provenance({'at': {'port': 'J10'}}, port_report
 check('FEM load provenance retains the connector reference and exact measured case STEP XYZ',
       port_provenance == {'at': {'port': 'J10'}, 'port_ref': 'J10',
                           'port_point_cad_mm': [23.4, -10.25, 6.7],
+                           'port_source_coordinate_frame': 'assembly_step_mm',
                           'port_point_step_mm': [20.4, -8.25, 5.7],
-                          'port_outward_axis_step': [1.0, 0.0, 0.0], 'coordinate_frame': 'case_step_mm'})
+                          'coordinate_frame': 'case_step_mm',
+                           'port_outward_axis_step': [1.0, 0.0, 0.0],
+                           'port_outward_axis_frame': 'case_step_axes'})
 check('resolved cable port automatically supplies the FE patch Z if no override is given',
       cs.load_patch_z({}, -2.0, 12.0, 0, port_z=6.7) == 6.7)
 check('an explicit load Z overrides the resolved port Z',
