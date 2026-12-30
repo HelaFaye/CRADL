@@ -56,7 +56,9 @@ and iterate or ask for the missing information rather than silently invent it.
   measured process calibration and post-build STEP checks pass.
 
 These are important building blocks, but they do not yet constitute a complete rule-driven design
-system. The initial registry only centralizes four feature-classification rules, not all mechanical
+system. The connector cable-profile resolver is now available as rule data and a tested calculation;
+external-access intent, mating-face detection, automatic cable-slot routing and final swept-cable
+verification are still unimplemented. The initial registry only centralizes four feature-classification rules, not all mechanical
 and manufacturing defaults. Some features intentionally start from courtyards and need human
 measurements or trimming; load cases are entered by the designer; the build does not yet guarantee
 that every generated part is collision-free, printable, serviceable, and mechanically adequate as
@@ -75,19 +77,20 @@ resulting geometry.
    hidden. Hard constraints include non-intersecting solids, valid assembly/removal paths, sufficient
    wall and feature thickness, accessible connectors and fasteners, and valid material/geometry.
    Preferences include compactness, fewer pieces, attractive proportions, and ease of printing.
-4. **Use geometry before labels.** Footprint names and references can nominate a candidate, but
+4. **Treat connector access as a routed mechanical path.** An externally accessible connector needs a mating-side aperture when its actual interface can meet an exterior face directly; otherwise CRADL routes a cable passage to a suitable wall. Use the selected cable's diameter, fit clearance and minimum bend radius, and check its swept path against every solid and load-bearing feature. Do not substitute a generic opening or footprint courtyard for the physical mating envelope.
+5. **Use geometry before labels.** Footprint names and references can nominate a candidate, but
    3D model extents, board keep-outs, pad locations, openings, measured stack-ups, and STEP geometry
    decide whether a feature actually fits. Missing geometry is an explicit unknown, not empty space.
-5. **Make assumptions visible and reviewable.** Every inferred opening, recess, pocket, window,
+6. **Make assumptions visible and reviewable.** Every inferred opening, recess, pocket, window,
    button, load, clearance, split, and fastening choice must include its evidence, rule, confidence,
    and any required human confirmation.
-6. **Design as a constrained loop.** Generate, build, inspect, solve, adjust, and re-check. Stop only
+7. **Design as a constrained loop.** Generate, build, inspect, solve, adjust, and re-check. Stop only
    when all hard constraints pass, or return a precise blocker and the evidence needed to resolve it.
    Bound iteration and detect oscillation; never silently report success after an incomplete solve.
-7. **Calibrate the real manufacturing process.** Printer, resin, orientation, wash/cure, layer
+8. **Calibrate the real manufacturing process.** Printer, resin, orientation, wash/cure, layer
    settings, and measured shrinkage/fit belong to the design inputs. A generic resin default cannot
    promise a first-print fit.
-8. **Keep the design reproducible.** Save the board, rule/profile identifiers and versions, input
+9. **Keep the design reproducible.** Save the board, rule/profile identifiers and versions, input
    assumptions, derived configuration, build report, strength results, and calibration together.
 
 ## Rule layers to implement
@@ -121,7 +124,8 @@ resulting geometry.
 - Derive the case envelope and piece count/parting planes from the board and stacked-module geometry.
 - Place reliefs from actual part geometry with clearance that reflects the selected fit class and
   process calibration.
-- Place connector openings from the mating interface and plug envelope, not simply a courtyard.
+- Place connector mating apertures from the resolved mating face and plug insertion envelope, not simply a courtyard.
+- For connectors explicitly marked for external access, route a cable slot to a suitable wall when direct mating-face access is not geometrically available. Size it from a selected cable profile (or an explicit custom cable envelope) plus calibrated fit clearance, and preserve the cable's minimum bend radius.
 - Place windows from active display dimensions; pockets from antenna/thermal/flexure keep-outs.
 - Design mounting, inserts, pins, snap fits, lips, contact stops, button flexures, ribs and service
   access as interacting features, not independently accepted suggestions.
@@ -199,8 +203,11 @@ resulting geometry.
 - [x] Add a bounded post-sizing FEM mesh-convergence stage on the final fixed geometry. It
   compares per-load stress and deflection across successively finer global/local meshes and
   refuses to claim strength convergence when changes exceed the configured tolerance.
-- [ ] Extract contact stops/ribs and contact pads from actual module-PCB geometry, with geometric
-  checks against component keep-outs and service openings.
+- [x] Add a versioned connector-access rule and manufacturer-specific cable-envelope resolver for USB-C, USB-A-to-C, HDMI Type-A and RJ45 Cat 6 sample cables. The resolver adds radial fit clearance, carries minimum bend-radius evidence, and fails closed for unknown cable types or missing custom dimensions.
+- [ ] Add explicit connector external-access intent and mating-axis inputs; do not assume every board connector is exposed to the outside.
+- [ ] Derive mating-side windows from the physical connector interface and plug insertion envelope when a mating face can reach an exterior face directly.
+- [ ] Route cable egress slots from recessed connector exits to suitable case walls using the selected cable diameter, bend radius and a collision-free swept cable volume. Avoid component bodies, assembly supports, fasteners, and structurally critical regions; verify the final STEP passage.
+- [ ] Extract contact stops/ribs and contact pads from actual module-PCB geometry, with geometric checks against component keep-outs and service openings.
 - [ ] Extend the geometry verifier with local wall-thickness and assembly/contact-path analysis.
 - [ ] Expand the regression corpus with a copy of the GBAGate touch-carrier board/config and assert
   feature decisions, wall/rib fixed-point results and model-resolution outcomes against it.
