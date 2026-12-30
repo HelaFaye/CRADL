@@ -38,6 +38,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import cradl_kicad  # noqa: E402
 import cradl_rules  # noqa: E402
+import cradl_access  # noqa: E402
 
 CONNECTOR_RULE = 'connector.edge_opening.v1'
 BUTTON_RULE = 'button.flexure_flap.v1'
