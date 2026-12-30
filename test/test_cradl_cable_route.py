@@ -86,8 +86,11 @@ try:
     edge_access_fields = (
         '    (property "CRADL_ACCESS_INTENT" "external" (at 0 0) (layer "F.Fab") (hide yes))\n'
         '    (property "CRADL_CABLE_EXIT" "right" (at 0 0) (layer "F.Fab") (hide yes))\n'
-        '    (property "CRADL_MATING_MODEL" "%s" (at 0 0) (layer "F.Fab") (hide yes))\n'
-        '    (property "CRADL_MATING_ROLL" "0" (at 0 0) (layer "F.Fab") (hide yes))\n'
+    )
+    edge_plug_fields = (
+        edge_access_fields.rstrip() + '\\n'
+        '    (property "CRADL_MATING_MODEL" "%s" (at 0 0) (layer "F.Fab") (hide yes))\\n'
+        '    (property "CRADL_MATING_ROLL" "0" (at 0 0) (layer "F.Fab") (hide yes))\\n'
     ) % plug_model_path
     access_fields = (
         '    (property "CRADL_ROLE" "connector" (at 0 0) (layer "F.Fab") (hide yes))\n'
@@ -111,6 +114,7 @@ try:
         + mount_hole('H2', 55, 5)
         + connector_fp('J10', 20, 20, model_path, access_fields)
         + connector_fp('J11', 57.5, 10, model_path, edge_access_fields)
+        + connector_fp('J12', 57.5, 30, model_path, edge_plug_fields)
         + ')\n'
     )
     board_path = os.path.join(T, 'cable.kicad_pcb')
@@ -163,18 +167,26 @@ try:
     check('builder records the exact cable exit and mating face independently of plug-gauge status',
           connector_ports.get('J10', {}).get('kind') == 'cable_exit'
           and connector_ports.get('J11', {}).get('kind') == 'mating_face'
+          and connector_ports.get('J12', {}).get('kind') == 'mating_face'
           and connector_ports.get('J10', {}).get('actual_point_cad_mm') == j10_route_for_port.get('actual_exit_cad_mm')
-          and connector_ports.get('J11', {}).get('actual_point_cad_mm') is not None,
+          and connector_ports.get('J11', {}).get('actual_point_cad_mm') is not None
+          and connector_ports.get('J12', {}).get('actual_point_cad_mm') is not None,
           str(connector_ports))
     opening_spans = {item.get('ref'): item for item in report.get('opening_spans', [])}
     direct_opening = opening_spans.get('J11', {})
+    gauged_opening = opening_spans.get('J12', {})
     check('near-wall connector is handled as a selected-side mating aperture, not a cable tunnel',
           direct_opening.get('wall') == 'right'
           and direct_opening.get('how') == 'shaped'
           and not any(route.get('ref') == 'J11' for route in report.get('cable_routes', [])),
           str(direct_opening))
-    mating = next((item for item in report.get('mating_envelopes', []) if item.get('ref') == 'J11'), {})
-    mating_check = next((item for item in verify.get('checks', []) if item.get('id') == 'connector_mating:J11'), {})
+    check('direct mating port is resolved even when no plug STEP insertion gauge was supplied',
+          gauged_opening.get('wall') == 'right'
+          and connector_ports.get('J11', {}).get('kind') == 'mating_face'
+          and connector_ports.get('J11', {}).get('plug_insertion_gauge') == 'not supplied',
+          str((gauged_opening, connector_ports.get('J11'))))
+    mating = next((item for item in report.get('mating_envelopes', []) if item.get('ref') == 'J12'), {})
+    mating_check = next((item for item in verify.get('checks', []) if item.get('id') == 'connector_mating:J12'), {})
     mating_gauge_path = os.path.join(out, mating.get('gauge_file') or '')
     check('an asymmetric plug STEP envelope uses its centred mating datum and clears the finished case solids',
           mating.get('status') == 'built' and mating.get('case_clearance_check') == 'passed'
