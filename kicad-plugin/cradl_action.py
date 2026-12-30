@@ -20,7 +20,7 @@ import json
 import os
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.realpath(__file__))   # through a symlink in KiCad's plugins folder
 
 
 def cradl_home():
