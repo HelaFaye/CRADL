@@ -68,6 +68,16 @@ with tempfile.TemporaryDirectory() as d:
     case3 = [f for f in ck.kids(three, 'footprint') if ck.field(f, 'Reference') == 'CASE'][0]
     check('three pieces: back, middle, front, 10 mm apart', [(o[0], o[1]) for o in offsets_of(case3)] ==
           [('back.step', -10.0), ('middle1.step', 0.0), ('front.step', 10.0)], str(offsets_of(case3)))
+    old = ('  (footprint "" (layer "F.Cu") (at 0 0)\n    (property "Reference" "CASE" (at 0 0) (layer "F.SilkS"))\n'
+           '    (property "Value" "a lone ) and \\"quote\\" inside" (at 0 0) (layer "F.Fab"))\n'
+           '    (model "/old/back.step") (model "/old/front.step"))\n')
+    earlier = BOARD.replace('  (footprint "Lib:R"', old + '  (footprint "Lib:R"')
+    again = ck.parse(cr.with_case(earlier, cr.case_footprint(d)))
+    refs = [ck.field(f, 'Reference') for f in ck.kids(again, 'footprint')]
+    check('a board that already had a case (an earlier render): only the new one on it', refs == ['R1', 'CASE'], str(refs))
+    models = [m[1] for f in ck.kids(again, 'footprint') for m in ck.kids(f, 'model')]
+    check('the old case\'s models gone', not any(m.startswith('/old/') for m in models), str(models))
+    check('the board with no case: nothing taken off', cr.without_cases(BOARD) == (BOARD, 0))
 try:
     cr.with_case('(something else)', '')
     check('not a board: refused', False)

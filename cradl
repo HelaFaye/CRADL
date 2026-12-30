@@ -206,10 +206,11 @@ def cmd_render(args):
     code = run('render', [kc, 'pcb', 'render', '--side', side, '--rotate', rot, '--zoom', zoom, '--perspective',
                           '--quality', 'high', '--width', w, '--height', h, '-o', png, with_case])
     if not a.keep:
-        try:
-            os.remove(with_case)
-        except OSError:
-            pass
+        for leftover in (with_case, os.path.splitext(with_case)[0] + '.kicad_prl'):   # kicad-cli writes the .kicad_prl
+            try:
+                os.remove(leftover)
+            except OSError:
+                pass
     return code
 
 

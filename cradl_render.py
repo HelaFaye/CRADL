@@ -13,6 +13,7 @@ the position files, its reference CASE and its fields hidden.
 """
 import argparse
 import os
+import re
 import sys
 import uuid
 
@@ -49,11 +50,50 @@ def case_footprint(case_dir, explode=0.0, opacity=0.55):
                '\n'.join(models)))
 
 
+def top_level_spans(text):
+    """(start, end) of each item directly inside the board's (kicad_pcb ...), strings respected"""
+    spans, depth, start, i, n = [], 0, None, 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            i += 1
+            while i < n and text[i] != '"':
+                i += 2 if text[i] == '\\' else 1
+        elif c == '(':
+            depth += 1
+            if depth == 2:
+                start = i
+        elif c == ')':
+            if depth == 2:
+                spans.append((start, i + 1))
+            depth -= 1
+        i += 1
+    return spans
+
+
+CASE_REF = re.compile(r'\(property\s+"Reference"\s+"CASE"')
+
+
+def without_cases(board_text):
+    """the board's text without any case footprint already on it (an earlier render's copy, made by this
+    or by gbagate's render_case.py: reference CASE), and how many were taken off"""
+    out, last, removed = [], 0, 0
+    for a, b in top_level_spans(board_text):
+        item = board_text[a:b]
+        if item.startswith('(footprint') and CASE_REF.search(item):
+            out.append(board_text[last:a])
+            last, removed = b, removed + 1
+    out.append(board_text[last:])
+    return ''.join(out), removed
+
+
 def with_case(board_text, footprint):
-    """the board's text with the footprint added before its last closing parenthesis"""
-    end = board_text.rstrip().rfind(')')
-    if not board_text.lstrip().startswith('(kicad_pcb') or end < 0:
+    """the board's text, any case already on it taken off, with the footprint added before its last
+    closing parenthesis"""
+    if not board_text.lstrip().startswith('(kicad_pcb'):
         raise SystemExit('cradl_render.py: not a KiCad board')
+    board_text, _ = without_cases(board_text)
+    end = board_text.rstrip().rfind(')')
     return board_text[:end] + footprint + board_text[end:]
 
 
@@ -66,6 +106,9 @@ def main(argv):
     ap.add_argument('--opacity', type=float, default=0.55)
     a = ap.parse_args(argv[1:])
     text = open(a.board, encoding='utf-8').read()
+    removed = without_cases(text)[1]
+    if removed:
+        print('%s already had a case on it (an earlier render\'s board?): took it off' % a.board)
     open(a.out, 'w', encoding='utf-8').write(with_case(text, case_footprint(a.case_dir, a.explode, a.opacity)))
     print('%s: the case from %s %s' % (a.out, a.case_dir, 'in place' if not a.explode else 'pulled apart by %g mm' % a.explode))
 
