@@ -29,6 +29,9 @@ import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))   # through a symlink in KiCad's plugins folder
 sys.path.insert(0, HERE)
+SOURCE_ROOT = os.path.dirname(HERE)
+if os.path.isfile(os.path.join(SOURCE_ROOT, 'cradl_rules.py')):
+    sys.path.insert(0, SOURCE_ROOT)
 import cradl_bridge  # noqa: E402
 import cradl_rules  # noqa: E402
 
@@ -751,7 +754,7 @@ class Window:
                 set_connector_field('CRADL_CABLE_CLEARANCE', round(clearance, 3) if clearance > 0 else None)
             self.apply_flap(st, fp, ref)
             self.note('%s: applied' % ref)
-        except cradl_bridge.NotInKiCad as ex:
+        except (cradl_bridge.NotInKiCad, ValueError) as ex:
             self.note(str(ex))
         self.reload()
 
