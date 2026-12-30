@@ -30,6 +30,7 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))   # through a symlink in KiCad's plugins folder
 sys.path.insert(0, HERE)
 import cradl_bridge  # noqa: E402
+import cradl_rules  # noqa: E402
 
 STARTER = {
     "_note": "a starter CRADL config (the window wrote it): two pieces parted at the board's front, a skin round the "
@@ -254,6 +255,46 @@ class Window:
         flap = QtWidgets.QHBoxLayout()
         self.reach = QtWidgets.QCheckBox('Reach it from outside (an open hole over it; jumpers have one unless turned off)')
         pl.addWidget(self.reach)
+
+        access_box = QtWidgets.QGroupBox('External connector cable access')
+        access_grid = QtWidgets.QGridLayout(access_box)
+        self.access_intent_box = QtWidgets.QComboBox()
+        self.access_intent_box.addItem('Automatic / not specified', '')
+        self.access_intent_box.addItem('Accessible from outside', 'external')
+        self.access_intent_box.addItem('Internal only', 'internal')
+        self.cable_profile_box = QtWidgets.QComboBox()
+        self.cable_profile_box.addItem('Select a cable profile', '')
+        for profile_id, profile in sorted(cradl_rules.CONNECTOR_CABLE_PROFILES.items()):
+            self.cable_profile_box.addItem('%s — %s' % (profile['connector_family'], profile_id), profile_id)
+        self.cable_profile_box.addItem('Custom cable dimensions', 'custom')
+        self.cable_exit_box = QtWidgets.QComboBox()
+        self.cable_exit_box.addItems(['left', 'right', 'top', 'bottom'])
+        self.cable_exit_box.setToolTip('The direction the cable physically leaves the connector, in KiCad board coordinates.')
+        self.cable_diameter_box = QtWidgets.QDoubleSpinBox()
+        self.cable_diameter_box.setRange(0.0, 100.0)
+        self.cable_diameter_box.setDecimals(2)
+        self.cable_diameter_box.setSuffix(' mm OD')
+        self.cable_diameter_box.setSpecialValueText('diameter required')
+        self.cable_bend_box = QtWidgets.QDoubleSpinBox()
+        self.cable_bend_box.setRange(0.0, 500.0)
+        self.cable_bend_box.setDecimals(2)
+        self.cable_bend_box.setSuffix(' mm minimum bend radius')
+        self.cable_bend_box.setSpecialValueText('bend radius required')
+        self.cable_clearance_box = QtWidgets.QDoubleSpinBox()
+        self.cable_clearance_box.setRange(0.0, 5.0)
+        self.cable_clearance_box.setDecimals(2)
+        self.cable_clearance_box.setSuffix(' mm radial clearance')
+        self.cable_profile_box.currentIndexChanged.connect(lambda _=0: self.update_cable_profile_controls())
+        access_grid.addWidget(QtWidgets.QLabel('Exterior access'), 0, 0)
+        access_grid.addWidget(self.access_intent_box, 0, 1, 1, 2)
+        access_grid.addWidget(QtWidgets.QLabel('Cable profile'), 1, 0)
+        access_grid.addWidget(self.cable_profile_box, 1, 1, 1, 2)
+        access_grid.addWidget(QtWidgets.QLabel('Cable exits connector toward'), 2, 0)
+        access_grid.addWidget(self.cable_exit_box, 2, 1)
+        access_grid.addWidget(self.cable_diameter_box, 2, 2)
+        access_grid.addWidget(self.cable_bend_box, 3, 2)
+        access_grid.addWidget(self.cable_clearance_box, 3, 1)
+        pl.addWidget(access_box)
         self.press = QtWidgets.QCheckBox('Press it through the case (a flap over it), its free end')
         self.flap_dir = QtWidgets.QComboBox()
         self.flap_wr, self.flap_wf = QtWidgets.QDoubleSpinBox(), QtWidgets.QDoubleSpinBox()
@@ -287,7 +328,7 @@ class Window:
         self.part_apply = QtWidgets.QPushButton('Apply')
         pl.addWidget(self.part_apply)
         pl.addStretch(1)
-        self.part_widgets = [self.role_box, box, self.reach, self.press, self.flap_dir, self.flap_wr, self.flap_wf, self.fit, self.part_apply] + self.tol
+        self.part_widgets = [self.role_box, box, self.reach, access_box, self.access_intent_box, self.cable_profile_box, self.cable_exit_box, self.cable_diameter_box, self.cable_bend_box, self.cable_clearance_box, self.press, self.flap_dir, self.flap_wr, self.flap_wf, self.fit, self.part_apply] + self.tol
         self.fit.currentIndexChanged.connect(lambda i: [sp.setVisible(i == len(FITS) - 1) for sp in self.tol])
         self.size_box.currentIndexChanged.connect(lambda i: [sp.setEnabled(i == 1) for sp in (self.size_w, self.size_h)])
         self.tabs.addTab(part, 'Selected part')
@@ -492,7 +533,7 @@ class Window:
         try:
             self.apply_change(s)
             self.note('accepted: %s' % s['title'])
-        except cradl_bridge.NotInKiCad as ex:
+        except (cradl_bridge.NotInKiCad, ValueError) as ex:
             self.note(str(ex))
         self.reload()
 
@@ -519,6 +560,11 @@ class Window:
         self.reload()
 
     # ---------------------------------------------------------------- the selected part
+    def update_cable_profile_controls(self):
+        custom = self.cable_profile_box.currentData() == 'custom'
+        self.cable_diameter_box.setEnabled(custom)
+        self.cable_bend_box.setEnabled(custom)
+
     def poll_selection(self):
         try:
             refs = self.bridge.selection()
@@ -593,6 +639,29 @@ class Window:
         else:
             self._part_text = None
         self.reach.setChecked(st['reach'])
+        fields = fp.get('fields', {})
+        intent = fields.get('CRADL_ACCESS_INTENT', '')
+        intent_index = self.access_intent_box.findData(intent)
+        self.access_intent_box.setCurrentIndex(max(0, intent_index))
+        profile_id = fields.get('CRADL_CABLE_PROFILE', '')
+        profile_index = self.cable_profile_box.findData(profile_id)
+        if profile_id and profile_index < 0:
+            self.cable_profile_box.addItem('Unknown profile: %s' % profile_id, profile_id)
+            profile_index = self.cable_profile_box.count() - 1
+        self.cable_profile_box.setCurrentIndex(max(0, profile_index))
+        exit_direction = fields.get('CRADL_CABLE_EXIT', 'right')
+        exit_index = self.cable_exit_box.findText(exit_direction)
+        self.cable_exit_box.setCurrentIndex(max(0, exit_index))
+        for widget, key, default in (
+                (self.cable_diameter_box, 'CRADL_CABLE_DIAMETER', 0.0),
+                (self.cable_bend_box, 'CRADL_CABLE_BEND_RADIUS', 0.0),
+                (self.cable_clearance_box, 'CRADL_CABLE_CLEARANCE',
+                 cradl_rules.DESIGN_DEFAULTS['cable_access.v1']['radial_clearance_mm'])):
+            try:
+                widget.setValue(float(fields.get(key, default) or 0.0))
+            except (TypeError, ValueError):
+                widget.setValue(0.0)
+        self.update_cable_profile_controls()
         self.press.setChecked(bool(st['flaps']))
         self.flap_dir.clear()
         if st['flap']:
@@ -650,9 +719,36 @@ class Window:
             tol = FITS[i][1] if i < len(FITS) - 1 else tolerance_text(*[round(sp.value(), 2) for sp in self.tol])
             if tol != st['tolerance']:
                 self.bridge.set_field(ref, 'CRADL_TOLERANCE', tol)
-            if self.reach.isChecked() != st['reach']:      # jumpers: on unless 'none'; other parts: off unless 'open'
+            if self.reach.isChecked() != st['reach']:      # jumper/service access remains separate from connector cable routing
                 self.bridge.set_field(ref, 'CRADL_ACCESS', ('none' if not self.reach.isChecked() else None) if fp.get('jumper')
                                       else ('open' if self.reach.isChecked() else None))
+
+            def set_connector_field(name, value):
+                value = None if value is None or value == '' else str(value)
+                old_value = fp.get('fields', {}).get(name)
+                if old_value != value:
+                    self.bridge.set_field(ref, name, value)
+
+            access_intent = self.access_intent_box.currentData()
+            set_connector_field('CRADL_ACCESS_INTENT', access_intent)
+            if access_intent == 'external':
+                profile_id = self.cable_profile_box.currentData()
+                if not profile_id:
+                    raise ValueError('Select a cable profile before enabling external connector access.')
+                set_connector_field('CRADL_CABLE_PROFILE', profile_id)
+                set_connector_field('CRADL_CABLE_EXIT', self.cable_exit_box.currentText())
+                if profile_id == 'custom':
+                    diameter = self.cable_diameter_box.value()
+                    bend_radius = self.cable_bend_box.value()
+                    if diameter <= 0 or bend_radius <= 0:
+                        raise ValueError('Custom cable routing requires a positive outside diameter and minimum bend radius.')
+                    set_connector_field('CRADL_CABLE_DIAMETER', round(diameter, 3))
+                    set_connector_field('CRADL_CABLE_BEND_RADIUS', round(bend_radius, 3))
+                else:
+                    set_connector_field('CRADL_CABLE_DIAMETER', None)
+                    set_connector_field('CRADL_CABLE_BEND_RADIUS', None)
+                clearance = self.cable_clearance_box.value()
+                set_connector_field('CRADL_CABLE_CLEARANCE', round(clearance, 3) if clearance > 0 else None)
             self.apply_flap(st, fp, ref)
             self.note('%s: applied' % ref)
         except cradl_bridge.NotInKiCad as ex:
