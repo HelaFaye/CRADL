@@ -331,11 +331,11 @@ def cmd_auto_pipeline(args):
         if decision.get('kind') == 'cable_route' and decision.get('status') != 'planned_review'
     ]
     if pending_cable_routes:
-                report['status'] = 'blocked_unresolved_cable_route_inputs'
+        report['status'] = 'blocked_unresolved_cable_route_inputs'
 
         report['pending_cable_routes'] = pending_cable_routes
         write_json(auto_path, report)
-        emit(event='done', name='connector cable route requires CAD geometry verification', code=2)
+        emit(event='done', name='connector cable route inputs unresolved', code=2)
         return 2
 
     if not assessment['ready_to_build']:
