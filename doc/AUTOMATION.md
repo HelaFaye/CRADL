@@ -44,9 +44,10 @@ and iterate or ask for the missing information rather than silently invent it.
   restricted to suggestions that do not require review; all current heuristics still require review.
 - `cradl_access.py` plans a conservative board-space cable centerline to the requested case edge,
   preferring a straight exit and otherwise searching an orthogonal detour around inflated courtyard
-  and keep-out boxes with minimum-bend-radius spacing. The route remains explicitly unverified: it
-  is not cut into either conformal skin, and the automatic build blocks rather than silently omit a
-  requested route until the FreeCAD swept-solid implementation exists.
+  and keep-out boxes with minimum-bend-radius spacing. `cradl_plan.py` and the KiCad bridge draw
+  this candidate as an open polyline labelled UNVERIFIED. It is not cut into either conformal skin,
+  and the automatic build blocks rather than silently omit a requested route until the FreeCAD
+  swept-solid implementation exists.
 - `cradl_plan.py` previews the board-relative outline, openings, flaps, fasteners, access holes,
   pockets, and windows.
 - `cradl_case.py` uses KiCad's STEP export and FreeCAD/OpenCASCADE to build the parts, conformal
