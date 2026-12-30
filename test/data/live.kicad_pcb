@@ -27,6 +27,8 @@
   (footprint "Connector_USB:USB_C_Receptacle" (layer "F.Cu") (at 56 20)
     (property "Reference" "J1")
     (property "Value" "USB_C")
+    (property "CRADL_ACCESS_INTENT" "external" (at 0 0) (layer "F.Fab") (hide yes))
+    (property "CRADL_CABLE_EXIT" "right" (at 0 0) (layer "F.Fab") (hide yes))
     (fp_rect (start -4 -4.5) (end 4.5 4.5) (layer "F.CrtYd"))
   )
   (footprint "Connector_JST:JST_PH_B2B-PH-K_1x02" (layer "F.Cu") (at 10 37)
