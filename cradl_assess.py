@@ -20,7 +20,6 @@ if HERE not in sys.path:
 import cradl_kicad  # noqa: E402
 import cradl_plan  # noqa: E402
 import cradl_resins  # noqa: E402
-import cradl_rules  # noqa: E402
 import cradl_schema  # noqa: E402
 import cradl_suggest  # noqa: E402
 
@@ -137,18 +136,24 @@ def assess(board, cfg=None, base_dir=None, catalog_path=None):
         if source is None:
             source = _catalog_path(material.get('catalog'), base_dir)
         available = cradl_resins.resins(source)
-        matches = [r for r in available if chosen_name and str(chosen_name).casefold() in r['name'].casefold()]
-        if matches:
+        chosen_key = str(chosen_name or '').strip().casefold()
+        matches = [r for r in available
+                   if r['name'].strip().casefold() == chosen_key
+                   or (chosen_key and r['name'].strip().casefold().endswith(' ' + chosen_key))]
+        if len(matches) == 1:
             resin = matches[0]
+        elif len(matches) > 1:
+            catalog_error = 'resin name %r matches multiple catalog entries: %s' % (
+                chosen_name, ', '.join(r['name'] for r in matches))
     except (OSError, ValueError, KeyError, TypeError) as ex:
         catalog_error = '%s: %s' % (source, ex)
     if catalog_error:
-        add('material_catalog', 'blocker', 'The resin catalog could not be read.',
-            [catalog_error], 'Restore the catalog or choose a readable material catalog.')
+        add('material_catalog', 'blocker', 'The resin catalog could not be read or the selected name is ambiguous.',
+            [catalog_error], 'Select one exact resin name from the catalog; do not rely on a partial-name guess.')
     elif resin is None:
-        add('material', 'blocker', 'The selected resin has no usable strength and stiffness entry in the catalog.',
+        add('material', 'blocker', 'The selected resin has no unambiguous strength and stiffness entry in the catalog.',
             ['Selected resin: %r.' % chosen_name, 'Catalog: %s.' % source],
-            'Choose a catalogued resin with mechanical properties before sizing walls or flexures.')
+            'Choose an exact catalogued resin name with mechanical properties before sizing walls or flexures.')
     else:
         add('material', 'pass', 'The selected resin has mechanical properties available for calculation.',
             ['Matched: %s.' % resin['name'],
@@ -231,8 +236,30 @@ def assess(board, cfg=None, base_dir=None, catalog_path=None):
             'Record the calibration measurements and verify the scale was measured for the intended process.',
             gate='print')
     else:
-        add('print_calibration', 'pass', 'A three-axis print scale and calibration record are present.',
-            ['Configured print_scale: %r.' % scale], gate='print')
+        record = cfg['calibration']
+        recorded_scale = record.get('print_scale')
+        shrink = record.get('shrink_pct')
+        complete_record = (
+            isinstance(recorded_scale, list) and len(recorded_scale) == 3
+            and all(_is_number(v) and v > 0 for v in recorded_scale)
+            and isinstance(shrink, dict)
+            and all(axis in shrink and _is_number(shrink[axis]) for axis in 'xyz')
+        )
+        scale_matches = (complete_record and all(
+            math.isclose(float(scale[i]), float(recorded_scale[i]), rel_tol=1e-6, abs_tol=1e-6)
+            for i in range(3)))
+        if not complete_record or not scale_matches:
+            add('print_calibration', 'review', 'The print calibration record is incomplete or does not match print_scale.',
+                ['Configured print_scale: %r.' % scale,
+                 'Recorded print_scale: %r.' % recorded_scale,
+                 'Recorded shrinkage axes: %s.' % (', '.join(sorted(shrink)) if isinstance(shrink, dict) else 'none')],
+                'Re-run calibration for all three axes and apply the resulting record and scale together.',
+                gate='print')
+        else:
+            add('print_calibration', 'pass', 'The three-axis print scale matches a complete calibration record.',
+                ['Configured print_scale: %r.' % scale,
+                 'Measured shrinkage: %s.' % ', '.join('%s %.3f%%' % (axis, shrink[axis]) for axis in 'xyz')],
+                gate='print')
 
     add('postbuild_geometry', 'unverified', 'Final case geometry has not been checked by this pre-build assessment.',
         ['Solid validity, intersections, minimum wall thickness, cutout placement, assembly/removal paths and access require the built STEP parts.'],
