@@ -27,21 +27,21 @@
   },
   {
    "name": "strength from the break stress before the yield",
-   "file": "cradl_strength.py",
+   "file": "cradl_resins.py",
    "old": "    for k in ('tensile_yield_mpa', 'tensile_mpa', 'tensile_break_mpa'):",
    "new": "    for k in ('tensile_break_mpa', 'tensile_yield_mpa', 'tensile_mpa'):"
   },
   {
    "name": "a range's upper end",
-   "file": "cradl_strength.py",
+   "file": "cradl_resins.py",
    "old": "    m = re.match(r'\\s*([0-9.]+)', str(v))",
    "new": "    m = re.match(r'.*?([0-9.]+)\\s*$', str(v))"
   },
   {
    "name": "a stop that does not hold (contact found, nothing fixed)",
    "file": "cradl_strength.py",
-   "old": "                xfix[over] = sign * gap\n",
-   "new": "                xfix[over] = 0.0 * gap\n"
+   "old": "                xfix[over] = sign * gap[hit]\n",
+   "new": ""
   },
   {
    "name": "contact never iterated",
@@ -51,7 +51,7 @@
   },
   {
    "name": "a snap's length from 1.5 t y / strain without the root",
-   "file": "cradl_strength.py",
+   "file": "cradl_resins.py",
    "old": "    return (1.5 * t * y / strain) ** 0.5",
    "new": "    return 1.5 * t * y / strain"
   }
