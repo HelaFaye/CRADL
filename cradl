@@ -286,6 +286,8 @@ def cmd_auto_pipeline(args):
             'assessment': os.path.join(out, 'assessment.json'),
             'build_report': os.path.join(out, 'report.json'),
             'verification': os.path.join(out, 'verify.json'),
+            'calibration': os.path.join(out, 'calibration'),
+            'print_export': os.path.join(out, 'print'),
         },
         'feature_decisions': synthesis['decisions'],
         'covered_features': synthesis.get('covered', []),
@@ -443,8 +445,10 @@ def cmd_auto_pipeline(args):
         export_env = dict(os.environ, CRADL_CASE=out, CRADL_CONFIG=resolved_path, CRADL_OUT=print_dir)
         export_code = run('export calibrated print files',
                           fc + [os.path.join(HERE, 'cradl_export.py')], env=export_env)
-        expected = [os.path.join(print_dir, name + '_print.stl') for name in
-                    json.load(open(os.path.join(out, 'report.json'), encoding='utf-8')).get('files', [])]
+        with open(os.path.join(out, 'report.json'), encoding='utf-8') as stream:
+            piece_names = json.load(stream).get('files', [])
+        expected = [os.path.join(print_dir, name + suffix)
+                    for name in piece_names for suffix in ('_print.stl', '_print.step')]
         present = [path for path in expected if os.path.isfile(path) and os.path.getsize(path) > 0]
         report['print_export'] = {
             'status': 'complete' if export_code == 0 and len(present) == len(expected) else 'failed',
