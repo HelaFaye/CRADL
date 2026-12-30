@@ -112,7 +112,13 @@ try:
     w.poll_selection()
     check('two selected: nothing to choose', not w.part_apply.isEnabled())
 
-    # connector access: separate from CRADL_ACCESS jumper/service holes
+    # connector access: separately test a real transition from unspecified to external.
+    # Earlier suggestions used the explicit external intent already present on the fixture.
+    k.calls.clear()
+    k.board_text = BOARD.replace(
+        '    (property "CRADL_ACCESS_INTENT" "external")\\n', '').replace(
+        '    (property "CRADL_CABLE_EXIT" "right")\\n', '')
+    w.reload()
     k.calls.clear()
     k.sel = ['J1']
     w.poll_selection()

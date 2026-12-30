@@ -692,16 +692,23 @@ class Window:
             self.mating_roll_box.setValue(float(fields.get('CRADL_MATING_ROLL', 0.0) or 0.0))
         except (TypeError, ValueError):
             self.mating_roll_box.setValue(0.0)
+        def connector_number(name, default=0.0):
+            try:
+                return float(fields.get(name, default) or default)
+            except (TypeError, ValueError):
+                return float(default)
+
         self._connector_access_snapshot = {
             'intent': fields.get('CRADL_ACCESS_INTENT', ''),
             'profile': fields.get('CRADL_CABLE_PROFILE', ''),
             'exit': fields.get('CRADL_CABLE_EXIT', 'right'),
-            'diameter': float(fields.get('CRADL_CABLE_DIAMETER', 0.0) or 0.0),
-            'bend': float(fields.get('CRADL_CABLE_BEND_RADIUS', 0.0) or 0.0),
-            'clearance': float(fields.get('CRADL_CABLE_CLEARANCE',
-                             cradl_rules.DESIGN_DEFAULTS['cable_access.v1']['radial_clearance_mm']) or 0.0),
+            'diameter': connector_number('CRADL_CABLE_DIAMETER'),
+            'bend': connector_number('CRADL_CABLE_BEND_RADIUS'),
+            'clearance': connector_number(
+                'CRADL_CABLE_CLEARANCE',
+                cradl_rules.DESIGN_DEFAULTS['cable_access.v1']['radial_clearance_mm']),
             'mating_model': fields.get('CRADL_MATING_MODEL', ''),
-            'mating_roll': float(fields.get('CRADL_MATING_ROLL', 0.0) or 0.0),
+            'mating_roll': connector_number('CRADL_MATING_ROLL'),
         }
         self.press.setChecked(bool(st['flaps']))
         self.flap_dir.clear()

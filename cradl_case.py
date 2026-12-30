@@ -373,9 +373,27 @@ def mating_envelope_shape(path, face_center, axis, roll_degrees=0.0):
         raise ValueError('plug STEP must import as a valid solid with positive volume')
     bb = shape.BoundBox
     if bb.XLength <= 0.1 or abs(bb.XMin) > 0.05:
-        raise ValueError('plug STEP datum must be at local X=0 with the body extending in +X')
-    if abs((bb.YMin + bb.YMax) / 2.0) > 0.1 or abs((bb.ZMin + bb.ZMax) / 2.0) > 0.1:
-        raise ValueError('plug STEP mating datum must be centred on local Y=Z=0')
+        raise ValueError('plug STEP body must start at its local X=0 mating plane and extend in +X')
+    datum_faces = []
+    for face in shape.Faces:
+        try:
+            fb = face.BoundBox
+            if abs(fb.XMin) > 0.05 or abs(fb.XMax) > 0.05 or float(face.Area) <= 0.01:
+                continue
+            u0, u1, v0, v1 = face.ParameterRange
+            normal = face.normalAt((u0 + u1) / 2.0, (v0 + v1) / 2.0)
+            if normal.dot(App.Vector(-1, 0, 0)) < 0.9:
+                continue
+            datum_faces.append((float(face.Area), face.CenterOfMass))
+        except Exception:
+            continue
+    datum_area = sum(area for area, _ in datum_faces)
+    if datum_area <= 0:
+        raise ValueError('plug STEP has no planar mating face at local X=0 facing -X')
+    datum_y = sum(area * point.y for area, point in datum_faces) / datum_area
+    datum_z = sum(area * point.z for area, point in datum_faces) / datum_area
+    if abs(datum_y) > 0.1 or abs(datum_z) > 0.1:
+        raise ValueError('plug STEP mating-face datum centre must be at local Y=Z=0')
     x_axis = App.Vector(axis.x, axis.y, axis.z)
     x_axis.normalize()
     z_axis = App.Vector(0, 0, 1)

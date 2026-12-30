@@ -34,7 +34,7 @@ class FakeKiCad:
         return self.path
 
     def text(self):
-        return BOARD
+        return getattr(self, 'board_text', BOARD)
 
     def selection(self):
         return list(self.sel)
