@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as d:
     check("the package's identifier is the plugin's", meta['identifier'] == plugin['identifier'] == package.IDENTIFIER)
     want = {'plugins/plugin.json', 'plugins/cradl_action.py', 'plugins/cradl_bridge.py', 'plugins/cradl_tabs.py',
             'plugins/requirements.txt', 'plugins/cradl', 'plugins/cradl_case.py', 'plugins/cradl_kicad.py',
-            'plugins/cradl_strength.py', 'plugins/cradl_resins.py', 'plugins/cradl_rules.py', 'plugins/materials/resins.json', 'plugins/LICENSE',
+            'plugins/cradl_strength.py', 'plugins/cradl_resins.py', 'plugins/cradl_rules.py', 'plugins/cradl_assess.py', 'plugins/materials/resins.json', 'plugins/LICENSE',
             'resources/icon.png', 'metadata.json'}
     check('the plugin and CRADL side by side, the icon, the metadata', want <= set(names), str(sorted(want - set(names))))
     for a in plugin['actions']:
@@ -66,7 +66,7 @@ with tempfile.TemporaryDirectory() as d:
     check('no tests, CI, docs or caches', not any(n.startswith(('plugins/test', 'plugins/.github', 'plugins/doc')) or '__pycache__' in n
                                                  or n.endswith('.pyc') for n in names), str([n for n in names if 'test' in n]))
     check('every CRADL module the window imports is packaged', all('plugins/%s.py' % m in names for m in
-          ('cradl_kicad', 'cradl_plan', 'cradl_rules', 'cradl_schema', 'cradl_suggest', 'cradl_verdict', 'cradl_render', 'cradl_resins')))
+          ('cradl_kicad', 'cradl_plan', 'cradl_rules', 'cradl_assess', 'cradl_schema', 'cradl_suggest', 'cradl_verdict', 'cradl_render', 'cradl_resins')))
     from PIL import Image
     import io
     check('the icon: 64 x 64', Image.open(io.BytesIO(z.read('resources/icon.png'))).size == (64, 64))
@@ -99,4 +99,17 @@ with tempfile.TemporaryDirectory() as d:
                            os.path.join(HERE, 'data', 'live.cradl.json')], capture_output=True, text=True, cwd=d)
     check('installed: cradl preview, its defaults read from the packaged cradl_case.py', plan.returncode == 0 and 'case outline' in plan.stdout,
           plan.stdout[-300:] + plan.stderr[-300:])
+    assessment = subprocess.run([sys.executable, os.path.join(inst, 'cradl'), 'assess',
+                                 os.path.join(HERE, 'data', 'live.kicad_pcb'),
+                                 os.path.join(HERE, 'data', 'live.cradl.json'), '--json'],
+                                capture_output=True, text=True, cwd=d)
+    try:
+        readiness = json.loads(assessment.stdout)
+        valid_assessment = (assessment.returncode == 0 and readiness.get('assessment_version') == 1
+                            and isinstance(readiness.get('checks'), list)
+                            and 'ready_to_print' in readiness)
+    except (ValueError, TypeError):
+        valid_assessment = False
+    check('installed: cradl assess returns the readiness gates from the packaged module',
+          valid_assessment, assessment.stdout[-500:] + assessment.stderr[-500:])
 sys.exit(1 if fails else 0)
