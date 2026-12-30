@@ -779,7 +779,7 @@ def main():
         # route is not enough: if the swept cable volume intersects real hardware, stop the build.
         assembly_collisions = []
         for name, solid, _ in solids:
-            if name in own_models:
+            if own_connector_solid(name, solid):
                 continue
             try:
                 overlap = tube.common(solid).Volume
