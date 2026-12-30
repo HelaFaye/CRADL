@@ -109,6 +109,36 @@ def cantilever(t):
 
 
 m, _, _, _, _ = cantilever(t)
+
+# A tall sidewall gives the same -X load two distinct Z bands. The selected FE facets
+# must follow the explicit z_mm coordinate rather than always using the piece midpoint.
+gmsh.initialize(['', '-noenv'])
+gmsh.option.setNumber('General.Terminal', 0)
+gmsh.model.occ.addBox(0, 0, 0, 20, 10, 12)
+gmsh.model.occ.synchronize()
+fd, sidewall_step = tempfile.mkstemp(suffix='.step')
+os.close(fd)
+gmsh.write(sidewall_step)
+gmsh.finalize()
+sidewall_mesh = cs.mesh_step(sidewall_step, 1.0)
+os.unlink(sidewall_step)
+sidewall_bf = sidewall_mesh.boundary_facets()
+sidewall_centres, _ = cs.facet_geometry(sidewall_mesh, sidewall_bf)
+low_z_facets = cs.patch(sidewall_mesh, [20.0, 5.0, cs.load_patch_z({'z_mm': 2.0}, 0.0, 12.0, 0)],
+                        '-x', 1.6)
+high_z_facets = cs.patch(sidewall_mesh, [20.0, 5.0, cs.load_patch_z({'z_mm': 10.0}, 0.0, 12.0, 0)],
+                         '-x', 1.6)
+low_z_centres = sidewall_centres[2][np.isin(sidewall_bf, low_z_facets)]
+high_z_centres = sidewall_centres[2][np.isin(sidewall_bf, high_z_facets)]
+check('sidewall FE patch at low explicit Z selects the lower port band',
+      low_z_facets is not None and len(low_z_facets) > 0
+      and len(low_z_centres) > 0 and np.abs(low_z_centres - 2.0).max() < 1.6,
+      str(low_z_centres))
+check('same sidewall load at high explicit Z selects a distinct upper port band',
+      high_z_facets is not None and len(high_z_facets) > 0
+      and len(high_z_centres) > 0 and np.abs(high_z_centres - 10.0).max() < 1.6
+      and not np.intersect1d(low_z_facets, high_z_facets).size,
+      str(high_z_centres))
 tip = cs.patch(m, [L, b / 2, t / 2], '-x', 20.0)     # the tip's end face (a -x push lands on +x faces)
 # load down (-z) on the tip face: patch picks faces by the push axis, so pick the end face directly
 bf = m.boundary_facets()
