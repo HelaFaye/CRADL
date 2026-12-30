@@ -39,9 +39,11 @@ up, build it, see it, check its strength, make the calibration print, export wha
                                           ▼
                                        `cradl` command line (subprocesses, JSON progress)
                                           ├─ board reader (no SWIG: parses .kicad_pcb)
-                                          ├─ assess      (read-only design readiness gates)
-                                          ├─ kicad-cli  (STEP export, renders)
+                                          ├─ assess      (stage-specific design readiness gates)
+                                          ├─ synthesize  (evidence-backed first-pass case config)
+                                          ├─ kicad-cli  (board STEP export, renders)
                                           ├─ freecadcmd (case build, STEP verification, calibration print)
+                                          └─ FEM loop    (configured loads → wall/rib sizing → bounded rebuild)
                                           └─ FEM Python (gmsh, scikit-fem, pyamg: strength)
 
 - **Heavy work stays out of KiCad.** A case build takes minutes and gigabytes; the plugin starts
@@ -50,8 +52,9 @@ up, build it, see it, check its strength, make the calibration print, export wha
 - **No SWIG anywhere.** `cradl_board.py` moves from `pcbnew` to reading the `.kicad_pcb` file
   (S-expressions: outline, holes, footprints with fields, positions, sides, 3D models, courtyards,
   rule areas). That works headless, in CI, and in KiCad 11.
-- **One command line** first, which the plugin then drives: `cradl assess`, `cradl build`,
-  `cradl verify`, `cradl strength`, `cradl calibrate make|measure`, `cradl render`,
+- **One command line** first, which the plugin then drives: `cradl assess`, automatic `cradl build`
+  (synthesis, optional configured-load FEM sizing, bounded rebuilds and verification), `cradl verify`,
+  `cradl strength`, `cradl calibrate make|measure`, `cradl render`,
   `cradl export` (scaled print files). The shell workflow and the plugin are then the same thing.
 
 ## The window
@@ -94,7 +97,9 @@ before.
    back 1.4 mm", "add a rib inside, 2.0 mm wide and 2.8 mm deep"), Apply (`cradl_verdict.py`, the
    same as `cradl strength --apply`). Still to come: the weak spot marked on the board.
 7. **Build** (done): the case, its log, a render. It builds from the saved board file and offers to
-   save first.
+   save first. The normal command now runs evidence-gated feature synthesis, preflight, CAD,
+   configured-load wall/rib sizing with bounded rebuilds, and STEP verification; `--manual` retains
+   the former one-pass geometry build.
 8. **Print** (done): make the calibration print, a form for its measurements (the comb as a choice
    of slot), work out the scale and use it; write the print files (STL and STEP, scaled).
 9. **Settings** (done): kicad-cli, FreeCAD and the strength check's Python chosen with a file picker

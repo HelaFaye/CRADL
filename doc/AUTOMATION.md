@@ -180,16 +180,25 @@ resulting geometry.
 - [ ] Identify every place where a bounding box/courtyard is currently used as a substitute for
   functional 3D geometry, and label it approximate or replace it with functional geometry.
 - [x] Add a read-only pre-build report that distinguishes blockers, review items and unverified
-  build/print gates, with evidence and a next step for each item. Build clearance requires valid
-  inputs and reviewed feature decisions; print readiness remains false until model resolution,
+  build/print gates, with evidence and a next step for each item. Build clearance requires valid mandatory inputs; optional features with insufficient geometry are
+  left for review and do not get guessed. Print readiness remains false until model resolution,
   FEM, calibration and post-build geometry gates are verified.
 - [x] Add `cradl verify`: re-import each STEP piece, validate solid geometry and builder metrics,
   verify connector-opening spans, and flag peg clashes, flexure strain failures, blocked access
   and box-recess approximations. Its report explicitly leaves local wall thickness, assembly
   interactions, FEM, process calibration and thermal/RF behaviour unverified.
 - [ ] Extend the geometry verifier with local wall-thickness and assembly/contact-path analysis.
-- [ ] Implement first-pass configuration synthesis and a bounded build/verify/repair loop against a
-  growing real-board and synthetic regression corpus.
+- [x] Add evidence-gated first-pass synthesis: model-backed connectors/buttons, keep-out-backed
+  antenna pockets, no courtyard-derived display openings, and an explicit snap/lip starting profile.
+- [x] Make `cradl build` run synthesis, stage-specific preflight, CAD generation, bounded FEM
+  wall/rib apply-rebuild passes when user load cases exist, and final STEP verification. Source
+  board/config files are retained untouched; `auto.json` records the decisions and iteration trail.
+- [ ] Add adaptive FEM mesh-convergence runs and stop/rib/contact-stop extraction from actual module
+  PCB geometry; current build-loop convergence means the applied wall/rib config stopped changing,
+  not that local stress peaks have converged with mesh refinement.
+- [ ] Extend the geometry verifier with local wall-thickness and assembly/contact-path analysis.
+- [ ] Expand the regression corpus with a copy of the GBAGate touch-carrier board/config and assert
+  feature decisions, wall/rib fixed-point results and model-resolution outcomes against it.
 
 ## Supporting CI
 

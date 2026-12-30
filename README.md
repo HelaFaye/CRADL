@@ -5,7 +5,9 @@ generated from a KiCad board, touches the board directly (solder mask against re
 conformally round everything that stands off it, and its walls are as thick as its resin needs for
 the loads it meets, with ribs where there is no room.
 
-    cradl build BOARD.kicad_pcb CRADL.json OUTDIR      # the case: OUTDIR/back.step, front.step
+    cradl build BOARD.kicad_pcb CRADL.json OUTDIR      # automatic design, strength sizing, rebuild and verification
+    cradl build --manual BOARD.kicad_pcb CRADL.json OUTDIR  # legacy one-pass geometry build
+    cradl auto BOARD.kicad_pcb CRADL.json OUTDIR       # explicit alias for automatic build
     cradl verify OUTDIR [CRADL.json]                    # inspect the exported STEP case: OUTDIR/verify.json
     cradl strength CRADL.json OUTDIR [--all] [--apply] [--fine 0.6]   # its walls, from its resin
     cradl calibrate make|measure ...                   # the shrinkage calibration print
@@ -28,7 +30,7 @@ for comparison). `cradl.sh` does the build's steps from a shell.
 
 Needs KiCad (10; its Python and kicad-cli), FreeCAD (its freecadcmd; OpenCASCADE), and for
 `cradl_strength.py` a Python with gmsh, scikit-fem, meshio, scipy, numpy and pyamg. Tests:
-`python3 test/test_cradl_strength.py`, `python3 test/test_cradl_calibrate.py`, `python3 test/test_cradl_kicad.py`, `python3 test/test_cradl_render.py`, `python3 test/test_cradl_plugin.py`, `python3 test/test_cradl_suggest.py`, `python3 test/test_cradl_window.py`, `python3 test/test_cradl_tabs.py`, `python3 test/test_cradl_assess.py`, `python3 test/test_cradl_package.py`, `python3 test/test_cradl_case_access.py` (a real build: kicad-cli and FreeCAD), `python3 test/test_cradl_verdict.py`; against a real KiCad, unattended (Xvfb, the plugin's Python): `python3 test/test_cradl_live.py BOARD.kicad_pcb [CRADL.json]` (its mesh checks skip without gmsh and scikit-fem);
+`python3 test/test_cradl_strength.py`, `python3 test/test_cradl_calibrate.py`, `python3 test/test_cradl_kicad.py`, `python3 test/test_cradl_render.py`, `python3 test/test_cradl_plugin.py`, `python3 test/test_cradl_suggest.py`, `python3 test/test_cradl_window.py`, `python3 test/test_cradl_tabs.py`, `python3 test/test_cradl_assess.py`, `python3 test/test_cradl_auto.py`, `python3 test/test_cradl_package.py`, `python3 test/test_cradl_case_access.py` (a real build: kicad-cli and FreeCAD), `python3 test/test_cradl_verdict.py`; against a real KiCad, unattended (Xvfb, the plugin's Python): `python3 test/test_cradl_live.py BOARD.kicad_pcb [CRADL.json]` (its mesh checks skip without gmsh and scikit-fem);
 mutation checks: `FEM_PYTHON=<a Python with gmsh> python3 tools/mutants.py test/mutants/cradl_strength.json`.
 
 First made for the touch carrier of [gbagate](https://github.com/HelaFaye/gbagate)
@@ -173,6 +175,47 @@ are hidden.
 `screw` ([3.4, 6.2, 2.2]: clearance, counterbore diameter and depth), `insert`
 ([4.0, 4.6]: hole, depth), `tolerance` (by reference, as above), `recess`
 (`shape` or `box`). Any left out take these defaults.
+
+### Automatic first-pass case design
+
+`cradl build BOARD.kicad_pcb CRADL.json OUTDIR` now runs the design workflow, not just the CAD
+export. It reads explicit board markers and model references, adds only evidence-backed first-pass
+features to a derived board manifest, and writes a derived config. Source PCB and source JSON are
+never edited.
+
+It automatically applies a connector opening only when the connector candidate has a model and
+enough geometry evidence for the builder to cut from the exported STEP. It adds a button flap only
+for a model-backed switch candidate; the case builder then checks the actual solids beneath the flap
+and derives the hinge from the selected resin. Antenna pockets use footprint antenna keep-outs or a
+named antenna rule area, never a radio module's courtyard. Existing explicit windows, pockets,
+openings, tolerance fields, access fields and contact stops are preserved. A display courtyard is
+not treated as the active screen area; add an explicit CRADL window marker for that.
+
+When the user selects `fasten: snap`, CRADL fills missing lip dimensions from the versioned
+GBAGate-derived starting profile (1.5 mm lip height, 0.1 mm lip clearance, 0.6 mm lip thickness and
+radius) and selects the inside-tab style when no style is specified. This is provisional design
+input, not a universal resin/strength guarantee; it remains visible in `OUTDIR/auto.json` for
+review. An explicit wall-slit style is retained but flagged because the carrier's load iterations
+showed the outer-wall weakness.
+
+When `loads` are present in the config, CRADL runs the existing FEM sizing tool, applies the wall
+and rib recommendations, rebuilds the case, and repeats for at most five iterations by default.
+A non-changing config is the fixed-point condition. If the solver is unavailable, fails or keeps
+changing at the iteration limit, the generated case and reports are retained, but the command
+returns a non-zero result and does not claim strength convergence. CRADL never invents application
+loads. Without configured loads, the geometry is still built and verified, with strength left
+unverified.
+
+The output workspace includes `board.source.json`, derived `board.json`, `CRADL.resolved.json`,
+`synthesis.json`, `assessment.json`, each FEM iteration report, the normal builder report,
+`verify.json`, and the top-level `auto.json` decision/handoff record. Use `--no-auto-features`
+to build explicit markers/config only, `--max-strength-iterations N` to change the iteration
+bound, `--size MM` and `--fine MM` to select FEM mesh sizes, and `--render` to create an exploded
+preview. `cradl build --manual` preserves the previous one-pass build path.
+
+This is a deterministic geometry/sizing loop, not a proof of first-print fit. Mesh convergence,
+minimum local wall thickness, full assembly/contact paths, fatigue, thermal/RF behaviour and
+measured printer/resin calibration remain independent validation gates.
 
 ### Assess before building
 

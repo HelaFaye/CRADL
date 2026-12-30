@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as d:
     check("the package's identifier is the plugin's", meta['identifier'] == plugin['identifier'] == package.IDENTIFIER)
     want = {'plugins/plugin.json', 'plugins/cradl_action.py', 'plugins/cradl_bridge.py', 'plugins/cradl_tabs.py',
             'plugins/requirements.txt', 'plugins/cradl', 'plugins/cradl_case.py', 'plugins/cradl_kicad.py',
-            'plugins/cradl_strength.py', 'plugins/cradl_resins.py', 'plugins/cradl_rules.py', 'plugins/cradl_assess.py', 'plugins/cradl_verify.py', 'plugins/materials/resins.json', 'plugins/LICENSE',
+            'plugins/cradl_strength.py', 'plugins/cradl_resins.py', 'plugins/cradl_rules.py', 'plugins/cradl_assess.py', 'plugins/cradl_auto.py', 'plugins/cradl_verify.py', 'plugins/materials/resins.json', 'plugins/LICENSE',
             'resources/icon.png', 'metadata.json'}
     check('the plugin and CRADL side by side, the icon, the metadata', want <= set(names), str(sorted(want - set(names))))
     for a in plugin['actions']:
@@ -66,7 +66,7 @@ with tempfile.TemporaryDirectory() as d:
     check('no tests, CI, docs or caches', not any(n.startswith(('plugins/test', 'plugins/.github', 'plugins/doc')) or '__pycache__' in n
                                                  or n.endswith('.pyc') for n in names), str([n for n in names if 'test' in n]))
     check('every CRADL module the window imports is packaged', all('plugins/%s.py' % m in names for m in
-          ('cradl_kicad', 'cradl_plan', 'cradl_rules', 'cradl_assess', 'cradl_schema', 'cradl_suggest', 'cradl_verdict', 'cradl_render', 'cradl_resins')))
+          ('cradl_kicad', 'cradl_plan', 'cradl_rules', 'cradl_assess', 'cradl_auto', 'cradl_schema', 'cradl_suggest', 'cradl_verdict', 'cradl_render', 'cradl_resins')))
     from PIL import Image
     import io
     check('the icon: 64 x 64', Image.open(io.BytesIO(z.read('resources/icon.png'))).size == (64, 64))
@@ -112,4 +112,10 @@ with tempfile.TemporaryDirectory() as d:
         valid_assessment = False
     check('installed: cradl assess returns the readiness gates from the packaged module',
           valid_assessment, assessment.stdout[-500:] + assessment.stderr[-500:])
+    auto_help = subprocess.run([sys.executable, os.path.join(inst, 'cradl'), 'auto', '--help'],
+                               capture_output=True, text=True, cwd=d)
+    check('installed: cradl auto exposes bounded strength sizing and evidence-gated options',
+          auto_help.returncode == 0 and '--max-strength-iterations' in auto_help.stdout
+          and '--no-auto-features' in auto_help.stdout and '--fine' in auto_help.stdout,
+          auto_help.stdout[-500:] + auto_help.stderr[-500:])
 sys.exit(1 if fails else 0)
