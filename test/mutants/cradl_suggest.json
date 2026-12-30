@@ -1,0 +1,83 @@
+{
+ "command": "python3 -I test/test_cradl_suggest.py",
+ "mutants": [
+  {
+   "name": "edge reach ignored: connectors anywhere get openings",
+   "file": "cradl_suggest.py",
+   "old": "            if gaps[wall] <= EDGE_REACH:",
+   "new": "            if True:"
+  },
+  {
+   "name": "shells not moulded",
+   "file": "cradl_suggest.py",
+   "old": "                    value = wall + (' shape+0.5' if shaped else '')",
+   "new": "                    value = wall"
+  },
+  {
+   "name": "side-pressed switches given flaps",
+   "file": "cradl_suggest.py",
+   "old": "and not SIDE_PRESSED.search(w):",
+   "new": ":"
+  },
+  {
+   "name": "pairs ignore the side",
+   "file": "cradl_suggest.py",
+   "old": "        mates = [o for o in switches if o is not fp and o['side'] == fp['side']",
+   "new": "        mates = [o for o in switches if o is not fp"
+  },
+  {
+   "name": "a lone flap points away from the middle",
+   "file": "cradl_suggest.py",
+   "old": "                toward = [p[0] + math.copysign(FLAP_DEFAULT_RUN, dx), p[1]]",
+   "new": "                toward = [p[0] - math.copysign(FLAP_DEFAULT_RUN, dx), p[1]]"
+  },
+  {
+   "name": "the module's own keep-out ignored",
+   "file": "cradl_suggest.py",
+   "old": "            if fp.get('keepouts'):",
+   "new": "            if False:"
+  },
+  {
+   "name": "existing windows not seen",
+   "file": "cradl_suggest.py",
+   "old": "            done = [p for p in board.get('windows', []) if overlaps(p['box'], box)]",
+   "new": "            done = []"
+  },
+  {
+   "name": "marked openings proposed again",
+   "file": "cradl_suggest.py",
+   "old": "                if ref in marked:",
+   "new": "                if False:"
+  },
+  {
+   "name": "case outline without the edge clearance",
+   "file": "cradl_plan.py",
+   "old": "    g = s['edge_clear'] + s['wall']",
+   "new": "    g = s['wall']"
+  },
+  {
+   "name": "pins at the full drill",
+   "file": "cradl_plan.py",
+   "old": "        r = (h['drill'] - 2 * s['peg']['clear']) / 2 if snap else s['screw'][0] / 2",
+   "new": "        r = h['drill'] / 2"
+  },
+  {
+   "name": "flap hinge on the wrong end",
+   "file": "cradl_plan.py",
+   "old": "        'polygon': trapezoid(bt['at'], bt['free_toward'], L, reach, wr, wf), 'side': bt.get('piece')})",
+   "new": "        'polygon': trapezoid(bt['at'], bt['free_toward'], reach, L, wr, wf), 'side': bt.get('piece')})"
+  },
+  {
+   "name": "flap length not from the resin",
+   "file": "cradl_plan.py",
+   "old": "        if resin:\n            return cs.snap_strain(",
+   "new": "        if False:\n            return cs.snap_strain("
+  },
+  {
+   "name": "plug margin ignored",
+   "file": "cradl_plan.py",
+   "old": "            a0, a1 = cx0 - m, cx1 + m",
+   "new": "            a0, a1 = cx0, cx1"
+  }
+ ]
+}

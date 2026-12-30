@@ -11,9 +11,11 @@ either:
   - holes: every mounting hole (a footprint from the MountingHole library, or any footprint whose
     only pads are holes of 2.5 mm or more): X, Y, drill;
   - footprints: reference, side, position, courtyard box (or the footprint's whole extent where it
-    has no courtyard), 3D model names, CRADL_TOLERANCE;
+    has no courtyard), 3D model names, CRADL_TOLERANCE; and, for cradl_suggest.py, its library
+    name, value, angle and any keep-out zones of its own (a radio module's antenna area);
   - openings: footprints with a CRADL_OPENING field (wall, size, part, shape);
-  - pockets and windows: rule areas named 'CRADL pocket...' / 'CRADL window...', their side and box.
+  - pockets and windows: rule areas named 'CRADL pocket...' / 'CRADL window...', their side and box;
+    the board's other rule areas, named, in rule_areas (an antenna's keep-out, for cradl_suggest.py).
 
 The file's S-expressions are KiCad 6 onwards (properties as `property`, footprints as
 `footprint`); KiCad 5's `module` and `fp_text reference` are read too. A footprint's items are
@@ -185,7 +187,7 @@ def read_board_text(text, path='(board)'):
         if isinstance(g, list) and g and g[0].startswith('gr_') and 'Edge.Cuts' in layers_of(g):
             edge_pts += shape_points(g)
             edge_w = max(edge_w, width_of(g))
-    out = {'board': {}, 'holes': [], 'pockets': [], 'windows': [], 'openings': [], 'footprints': []}
+    out = {'board': {}, 'holes': [], 'pockets': [], 'windows': [], 'openings': [], 'footprints': [], 'rule_areas': []}
     fps = kids(tree, 'footprint') + kids(tree, 'module')
     for fp in fps:
         place = Placement(kid(fp, 'at'))
@@ -217,9 +219,19 @@ def read_board_text(text, path='(board)'):
         models = [os.path.splitext(os.path.basename(m[1]))[0] for m in kids(fp, 'model') if len(m) > 1]
         tol_text = field(fp, 'CRADL_TOLERANCE')
         pos = place((0, 0))
+        at = nums(kid(fp, 'at')) if kid(fp, 'at') else [0, 0]
+        keepouts = []
+        for z in kids(fp, 'zone'):                          # stored in the board's frame already
+            zpts = [tuple(nums(p_, 2)) for poly in kids(z, 'polygon') for p_ in kids(kid(poly, 'pts'), 'xy')]
+            if zpts:
+                zn = kid(z, 'name')
+                keepouts.append({'name': zn[1] if zn and len(zn) > 1 else '', 'box': bbox(zpts)})
         out['footprints'].append({'ref': ref, 'side': 'back' if back else 'front',
                                   'pos': [round(pos[0], 3), round(pos[1], 3)], 'courtyard': box,
-                                  'models': models, 'tolerance': parse_tolerance(tol_text) if tol_text else None})
+                                  'models': models, 'tolerance': parse_tolerance(tol_text) if tol_text else None,
+                                  'lib': lib, 'value': field(fp, 'Value') or '',
+                                  'angle': at[2] if len(at) > 2 else 0.0, 'keepouts': keepouts,
+                                  'fields': {k: field(fp, k) for k in ('CRADL_OPENING', 'CRADL_TOLERANCE') if field(fp, k)}})
         drilled = []
         for pd in pads:
             d = kid(pd, 'drill')
@@ -248,7 +260,7 @@ def read_board_text(text, path='(board)'):
     for z in kids(tree, 'zone'):
         name_k = kid(z, 'name')
         name = name_k[1] if name_k and len(name_k) > 1 else ''
-        if not name.startswith('CRADL') or not kid(z, 'keepout'):
+        if not kid(z, 'keepout'):
             continue
         lys = layers_of(z)
         front = any(l in ('F.Cu', '*.Cu', 'F&B.Cu') for l in lys)
@@ -260,7 +272,9 @@ def read_board_text(text, path='(board)'):
         if not pts:
             continue
         item = {'name': name, 'side': side, 'box': bbox(pts)}
-        if name.startswith('CRADL pocket'):
+        if not name.startswith('CRADL'):
+            out['rule_areas'].append(item)                 # the board's other rule areas (cradl_suggest.py)
+        elif name.startswith('CRADL pocket'):
             out['pockets'].append(item)
         elif name.startswith('CRADL window'):
             out['windows'].append(item)

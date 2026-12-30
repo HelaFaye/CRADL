@@ -9,6 +9,8 @@
     cradl render BOARD.kicad_pcb OUTDIR OUT.png [--view front|back|exploded] [--explode MM]
                  [--opacity 0.55] [--size 1800x1200] [--keep]   the case on the board, by kicad-cli
     cradl export OUTDIR CRADL.json PRINTDIR            the files to print (STL, STEP), scaled if calibrated
+    cradl suggest BOARD.kicad_pcb [CRADL.json]         what CRADL proposes for each part, and what is covered
+    cradl preview BOARD.kicad_pcb CRADL.json           the case's shapes, flat, in the board's coordinates
     cradl tools                                        what it found: kicad-cli, FreeCAD, the FEM Python
 
     --json  (before the command) progress as JSON lines on stdout, for the KiCad plugin:
@@ -135,6 +137,18 @@ def cmd_board(args):
     return run('board', [sys.executable, '-I', os.path.join(HERE, 'cradl_kicad.py')] + args)
 
 
+def cmd_suggest(args):
+    if not 1 <= len(args) <= 2:
+        raise SystemExit('cradl suggest BOARD.kicad_pcb [CRADL.json]')
+    return subprocess.call([sys.executable, '-I', os.path.join(HERE, 'cradl_suggest.py')] + args + (['--json'] if JSON else []))
+
+
+def cmd_preview(args):
+    if len(args) != 2:
+        raise SystemExit('cradl preview BOARD.kicad_pcb CRADL.json')
+    return subprocess.call([sys.executable, '-I', os.path.join(HERE, 'cradl_plan.py')] + args + (['--json'] if JSON else []))
+
+
 def cmd_build(args):
     if len(args) != 3:
         raise SystemExit('cradl build BOARD.kicad_pcb CRADL.json OUTDIR')
@@ -235,7 +249,8 @@ def cmd_tools(args):
 
 
 COMMANDS = {'build': cmd_build, 'board': cmd_board, 'strength': cmd_strength, 'calibrate': cmd_calibrate,
-            'render': cmd_render, 'export': cmd_export, 'tools': cmd_tools}
+            'render': cmd_render, 'export': cmd_export, 'suggest': cmd_suggest, 'preview': cmd_preview,
+            'tools': cmd_tools}
 
 
 def main(argv):

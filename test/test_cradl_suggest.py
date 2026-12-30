@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""test_cradl_suggest.py -- cradl_suggest.py and cradl_plan.py on a hand-made board whose answers are
+worked out by hand: what is proposed, what is left alone as covered, and the preview's shapes.
+
+    python3 test/test_cradl_suggest.py
+"""
+import math
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..'))
+import cradl_kicad as ck     # noqa: E402
+import cradl_plan as cp      # noqa: E402
+import cradl_suggest as cs   # noqa: E402
+
+fails = 0
+
+
+def check(what, ok, detail=''):
+    global fails
+    print('%s %s %s' % ('ok  ' if ok else 'FAIL', what, detail))
+    fails += not ok
+
+
+def fp(lib, ref, value, x, y, crt, layer='F.Cu', extra=''):
+    """a footprint at (x, y), its courtyard the box crt round its origin"""
+    cl = 'B.CrtYd' if layer == 'B.Cu' else 'F.CrtYd'
+    return ('  (footprint "%s" (layer "%s") (at %g %g)\n    (property "Reference" "%s")\n    (property "Value" "%s")\n'
+            '    (fp_rect (start %g %g) (end %g %g) (layer "%s"))\n%s  )\n'
+            % (lib, layer, x, y, ref, value, crt[0], crt[1], crt[2], crt[3], cl, extra))
+
+
+BOARD = ('(kicad_pcb (version 20240108) (general (thickness 1.6))\n'
+         '  (gr_rect (start 0 0) (end 60 40) (stroke (width 0.1)) (layer "Edge.Cuts"))\n'
+         # a USB-C whose courtyard pokes 0.5 mm past the right edge
+         + fp('Connector_USB:USB_C_Receptacle_GCT_USB4105', 'J1', 'USB_C', 56, 20, (-4, -4.5, 4.5, 4.5))
+         # a vertical header well inside the board: no opening
+         + fp('Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical', 'J2', 'Conn_01x04', 20, 20, (-1.3, -1.3, 1.3, 9))
+         # a JST already marked through the bottom wall: covered
+         + fp('Connector_JST:JST_PH_B2B-PH-K_1x02', 'J3', 'BAT', 10, 37, (-2, -2, 4, 2.5),
+              extra='    (property "CRADL_OPENING" "bottom")\n')
+         # two tactile switches 8 mm apart on the back, and a lone one near the left edge on the front
+         + fp('Button_Switch_SMD:SW_Push_1P1T_NO_6x6mm', 'SW1', 'RESET', 30, 10, (-3, -3, 3, 3), 'B.Cu')
+         + fp('Button_Switch_SMD:SW_Push_1P1T_NO_6x6mm', 'SW2', 'BOOT', 38, 10, (-3, -3, 3, 3), 'B.Cu')
+         + fp('Button_Switch_SMD:SW_Push_1P1T_NO_6x6mm', 'SW3', 'USER', 6, 20, (-3, -3, 3, 3))
+         # a front switch 6 mm from SW2 (which is on the back): not its pair
+         + fp('Button_Switch_SMD:SW_Push_1P1T_NO_6x6mm', 'SW5', 'WAKE', 44, 10, (-3, -3, 3, 3))
+         # a side-pressed switch: not a flap
+         + fp('Button_Switch_SMD:SW_SPST_PTS645_SideActuated', 'SW4', 'MODE', 50, 35, (-3, -2, 3, 2))
+         # an ESP32 module with its own antenna keep-out (board frame), on the back
+         + fp('RF_Module:ESP32-S3-WROOM-1', 'U1', 'ESP32-S3-WROOM-1', 30, 28, (-9, -13, 9, 13), 'B.Cu',
+              extra='    (zone (name "antenna") (layers "F.Cu" "B.Cu") (keepout (tracks not_allowed))\n'
+                    '      (polygon (pts (xy 21 15) (xy 39 15) (xy 39 21) (xy 21 21))))\n')
+         # a display, already under a CRADL window: covered
+         + fp('Display:OLED_128x64', 'DS1', 'SSD1306', 45, 22, (-6, -4, 6, 4))
+         + fp('MountingHole:MountingHole_3.2mm_M3', 'H1', 'M3', 4, 4, (-2, -2, 2, 2),
+              extra='    (pad "" np_thru_hole circle (at 0 0) (size 3.2 3.2) (drill 3.2))\n')
+         + '  (zone (name "CRADL window (screen)") (layers "F.Cu") (keepout (tracks allowed))\n'
+           '    (polygon (pts (xy 40 19) (xy 50 19) (xy 50 25) (xy 40 25))))\n'
+         + ')\n')
+
+board = ck.read_board_text(BOARD)
+res = cs.suggest(board, {})
+by = {s['id']: s for s in res['suggestions']}
+check('suggested: the USB-C opening, two paired flaps and the lone one, the antenna pocket; nothing else',
+      sorted(by) == ['button:SW1', 'button:SW2', 'button:SW3', 'button:SW5', 'opening:J1', 'pocket:U1'], str(sorted(by)))
+j1 = by.get('opening:J1', {})
+check('J1: through the right wall, moulded to the USB-C shell',
+      j1.get('change') == {'field': {'ref': 'J1', 'name': 'CRADL_OPENING', 'value': 'right shape+0.5'}}, str(j1.get('change')))
+sw1, sw2, sw3 = (by.get('button:SW%d' % i, {}).get('change', {}).get('config', {}).get('buttons') for i in (1, 2, 3))
+check('SW1 and SW2: on the back, free ends toward each other (not SW5, nearer but on the front)',
+      sw1 == {'piece': 'back', 'at': [30, 10], 'free_toward': [38, 10], 'name': 'SW1'} and
+      sw2 == {'piece': 'back', 'at': [38, 10], 'free_toward': [30, 10], 'name': 'SW2'}, '%s %s' % (sw1, sw2))
+sw5 = by.get('button:SW5', {}).get('change', {}).get('config', {}).get('buttons')
+check('SW5: alone on its side, toward the middle (-x)', sw5 == {'piece': 'front', 'at': [44, 10], 'free_toward': [35, 10], 'name': 'SW5'}, str(sw5))
+check('SW3: alone on the front, its free end 9 mm toward the middle (+x)',
+      sw3 == {'piece': 'front', 'at': [6, 20], 'free_toward': [15, 20], 'name': 'SW3'}, str(sw3))
+u1 = by.get('pocket:U1', {}).get('change', {}).get('zone')
+check("U1's pocket: its own antenna keep-out, on the back", u1 == {'name': 'CRADL pocket (U1 antenna)', 'layer': 'B.Cu',
+                                                                  'box': [21, 15, 39, 21]}, str(u1))
+cov = {(c['kind'], c['ref']) for c in res['covered']}
+check('covered: J3 (marked), DS1 (under a window)', cov == {('opening', 'J3'), ('window', 'DS1')}, str(cov))
+
+# with SW1's flap in the config, it is covered and SW2 is now alone
+cfg = cs.apply_config({}, by['button:SW1'])
+res2 = cs.suggest(board, cfg)
+ids2 = sorted(s_['id'] for s_ in res2['suggestions'])
+check('after accepting SW1: it is covered, the rest still proposed', 'button:SW1' not in ids2 and 'button:SW2' in ids2
+      and ('button', 'SW1') in {(c['kind'], c['ref']) for c in res2['covered']}, str(ids2))
+check('apply_config appends to the buttons, the original untouched', cfg['buttons'] == [sw1] and 'buttons' not in {})
+
+# the antenna named by a board rule area when the module has no keep-out of its own
+board_b = ck.read_board_text(BOARD.replace('(zone (name "antenna")', '(zone_x (name "antenna")')
+                             .replace('(name "CRADL window (screen)")', '(name "keep clear")')
+                             .replace('  (zone (name "keep clear")',
+                                      '  (zone (name "no tracks under the antenna") (layers "B.Cu") (keepout (tracks not_allowed))\n'
+                                      '    (polygon (pts (xy 22 14) (xy 38 14) (xy 38 20) (xy 22 20))))\n'
+                                      '  (zone (name "keep clear")'))
+pb = {s['id']: s for s in cs.suggest(board_b, {})['suggestions']}
+check("U1 without its own keep-out: the board's antenna rule area",
+      pb.get('pocket:U1', {}).get('change', {}).get('zone', {}).get('box') == [22, 14, 38, 20],
+      str(pb.get('pocket:U1', {}).get('change')))
+board_c = ck.read_board_text(BOARD.replace('(zone (name "antenna")', '(zone_x (name "antenna")'))
+pc = {s['id']: s for s in cs.suggest(board_c, {})['suggestions']}
+check('neither: the module\'s courtyard, and it says to move it over the antenna end',
+      pc['pocket:U1']['change']['zone']['box'] == [21, 15, 39, 41] and 'antenna end' in pc['pocket:U1']['why'])
+check('DS1, its window gone: proposed, as its courtyard', pb.get('window:DS1', {}).get('change', {}).get('zone') ==
+      {'name': 'CRADL window (DS1)', 'layer': 'F.Cu', 'box': [39, 18, 51, 26]}, str(pb.get('window:DS1', {}).get('change')))
+
+# the preview: case outline, openings, flaps from the resin, pins
+cfg = {'edge_clear': 0.3, 'wall': 2.0, 'fasten': 'snap', 'peg': {'clear': 0.2},
+       'buttons': [sw1, sw2], 'material': {'catalog': 'materials/resins.json', 'name': 'Blu'}}
+shapes = cp.plan(board, cfg)
+kinds = [s['kind'] for s in shapes]
+case = shapes[0]['polygon']
+check('the case outline: the board grown 2.3 mm', shapes[0]['kind'] == 'case' and case[0] == [-2.35, -2.35] and case[2] == [62.35, 42.35], str(case))
+j3 = [s for s in shapes if s['kind'] == 'opening' and s['ref'] == 'J3'][0]['polygon']
+plug = cp.case_defaults()['plug_margin']
+check("J3's opening: its courtyard's x span grown by the plug margin, from the bottom edge out 2.3 mm",
+      [round(v, 3) for v in j3[0]] == [round(8 - plug, 3), 40.05] and j3[2] == [round(14 + plug, 3), 42.35], str(j3))
+pins = [s for s in shapes if s['kind'] == 'pin']
+check('a pin in H1: its drill less the pin clearance', [p['circle'] for p in pins] == [[4, 4, 1.4]], str([p['circle'] for p in pins]))
+flaps = [s for s in shapes if s['kind'] == 'flap']
+f1 = flaps[0]['polygon']
+L = math.dist([(f1[0][0] + f1[3][0]) / 2, (f1[0][1] + f1[3][1]) / 2], [30, 10])
+import cradl_strength as cst   # noqa: E402
+r = [x for x in cst.resins(os.path.join(HERE, '..', 'materials', 'resins.json')) if 'blu' in x['name'].lower()][0]
+want = cst.snap_length(0.8, 0.3, cst.snap_strain(r['strength'], r['modulus'], 0.4))
+check("SW1's flap: hinged behind the switch by the resin's flap length, as the build sizes it", abs(L - want) < 1e-3, '%.3f %.3f' % (L, want))
+check("its hinge is away from SW2, its 5 mm free end 2 mm toward it",
+      f1[0][0] < 30 and abs(f1[1][0] - 32) < 1e-9 and abs(abs(f1[1][1] - f1[2][1]) - 5.0) < 1e-9, str(f1))
+check('pockets and windows drawn', kinds.count('window') == 1, str(kinds))
+check("defaults read from cradl_case.py's DEFAULTS", cp.case_defaults()['wall'] == 1.6 and 'buttons' in cp.case_defaults())
+sys.exit(1 if fails else 0)
