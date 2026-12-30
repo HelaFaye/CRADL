@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""test_cradl_assess.py -- conservative, read-only design assessment before the CAD build.
+
+    python3 test/test_cradl_assess.py
+"""
+import copy
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, HERE)
+
+import cradl_assess as ca  # noqa: E402
+import cradl_kicad as ck  # noqa: E402
+from window_fixtures import BOARD  # noqa: E402
+
+fails = 0
+
+
+def check(what, ok, detail=''):
+    global fails
+    print('%s %s %s' % ('ok  ' if ok else 'FAIL', what, detail), flush=True)
+    fails += not ok
+
+
+catalog = os.path.join(ROOT, 'materials', 'resins.json')
+board = ck.read_board_text(BOARD)
+cfg = {
+    'fasten': 'snap',
+    'material': {'catalog': catalog, 'name': 'Blu'},
+}
+before_board = copy.deepcopy(board)
+before_cfg = copy.deepcopy(cfg)
+report = ca.assess(board, cfg, ROOT)
+by_id = {c['id']: c for c in report['checks']}
+
+check('assessment is versioned and returns a structured status',
+      report['assessment_version'] == 1 and report['status'] in ('blocked', 'review', 'unverified', 'ready'))
+check('known resin and mounting-hole fastening pass their input checks',
+      by_id['material']['status'] == 'pass' and by_id['fastening']['status'] == 'pass',
+      str((by_id['material']['status'], by_id['fastening']['status'])))
+check('missing component models and heuristic features require review',
+      by_id['component_models']['status'] == 'review'
+      and by_id['feature_review']['status'] == 'review')
+check('unresolved model references prevent build readiness',
+      by_id['model_resolution']['status'] == 'unverified'
+      and by_id['model_resolution']['gate'] == 'build'
+      and report['ready_to_build'] is False)
+check('FEM, print calibration and final STEP validation remain print gates',
+      by_id['fem_results']['gate'] == 'print'
+      and by_id['print_calibration']['gate'] == 'print'
+      and by_id['postbuild_geometry']['gate'] == 'postbuild'
+      and report['ready_to_print'] is False)
+check('assessment does not mutate board or configuration',
+      board == before_board and cfg == before_cfg)
+
+no_holes = dict(board)
+no_holes['holes'] = []
+without_holes = ca.assess(no_holes, cfg, ROOT)
+fastening = next(c for c in without_holes['checks'] if c['id'] == 'fastening')
+check('screw/snap fastening without mounting holes is a hard blocker',
+      fastening['status'] == 'blocker' and without_holes['status'] == 'blocked',
+      str(fastening))
+
+bad_dimensions = ca.assess(board, dict(cfg, wall=-1), ROOT)
+dimension_check = next(c for c in bad_dimensions['checks'] if c['id'] == 'case_dimensions')
+check('negative wall thickness is a hard blocker',
+      dimension_check['status'] == 'blocker' and any('wall must be positive' in e for e in dimension_check['evidence']),
+      str(dimension_check['evidence']))
+
+bad_material = ca.assess(board, {
+    'fasten': 'snap',
+    'material': {'catalog': catalog, 'name': 'No Such Resin'},
+}, ROOT)
+material_check = next(c for c in bad_material['checks'] if c['id'] == 'material')
+check('unknown material is a hard blocker, not a guessed substitution',
+      material_check['status'] == 'blocker' and bad_material['status'] == 'blocked',
+      str(material_check['evidence']))
+
+bad_catalog = ca.assess(board, {
+    'fasten': 'snap',
+    'material': {'catalog': 42, 'name': 'Blu'},
+}, ROOT)
+catalog_check = next(c for c in bad_catalog['checks'] if c['id'] == 'material_catalog')
+check('malformed material catalog path is reported as a blocker',
+      catalog_check['status'] == 'blocker' and 'string' in catalog_check['evidence'][0],
+      str(catalog_check['evidence']))
+
+invalid_role_text = BOARD.replace(
+    '(property "Reference" "U1")',
+    '(property "Reference" "U1")\n    (property "CRADL_ROLE" "radIo_module")',
+    1,
+)
+invalid_role_board = ck.read_board_text(invalid_role_text)
+invalid_role = ca.assess(invalid_role_board, cfg, ROOT)
+role_check = next(c for c in invalid_role['checks'] if c['id'] == 'component_roles')
+check('unknown CRADL_ROLE fails closed as a hard blocker',
+      role_check['status'] == 'blocker' and invalid_role['status'] == 'blocked'
+      and any('U1:' in e for e in role_check['evidence']),
+      str(role_check['evidence']))
+
+calibrated = dict(cfg, print_scale=[1.0183, 1.0163, 1.0101],
+                  calibration={'shrink_pct': {'x': 1.8, 'y': 1.6, 'z': 1.0}})
+calibrated_report = ca.assess(board, calibrated, ROOT)
+calibrated_by_id = {c['id']: c for c in calibrated_report['checks']}
+check('calibration metadata written by calibrate --apply is accepted by the config schema',
+      calibrated_by_id['config_schema']['status'] == 'pass'
+      and calibrated_by_id['print_calibration']['status'] == 'pass',
+      str(calibrated_by_id['config_schema']['evidence']))
+
+invalid_scale = ca.assess(board, dict(cfg, print_scale=[1.0, 0.0, 1.0]), ROOT)
+scale_check = next(c for c in invalid_scale['checks'] if c['id'] == 'print_calibration')
+check('non-positive print scale is a hard blocker',
+      scale_check['status'] == 'blocker' and invalid_scale['status'] == 'blocked')
+
+with tempfile.TemporaryDirectory(prefix='cradl-assess-') as tmp:
+    board_path = os.path.join(tmp, 'assess.kicad_pcb')
+    with open(board_path, 'w', encoding='utf-8') as stream:
+        stream.write(BOARD)
+    script = os.path.join(ROOT, 'cradl_assess.py')
+    plain = subprocess.run([sys.executable, script, board_path, '--json'],
+                           capture_output=True, text=True, cwd=tmp)
+    try:
+        cli_report = json.loads(plain.stdout)
+        cli_ok = plain.returncode == 0 and cli_report['status'] in ('blocked', 'review', 'unverified')
+    except (ValueError, TypeError):
+        cli_report, cli_ok = {}, False
+    check('CLI --json emits a machine-readable assessment without FreeCAD or KiCad GUI',
+          cli_ok, plain.stderr[-500:])
+    strict = subprocess.run([sys.executable, script, board_path, '--strict'],
+                            capture_output=True, text=True, cwd=tmp)
+    check('--strict exits non-zero while hard print-readiness gates remain unverified',
+          strict.returncode == 1 and 'Ready to print: no' in strict.stdout,
+          'return code %d' % strict.returncode)
+
+sys.exit(1 if fails else 0)
