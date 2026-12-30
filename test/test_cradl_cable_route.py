@@ -255,6 +255,10 @@ results['fem_source_point_mismatch'] = cradl_verify.validate_strength_port_prove
 bad_strength = copy.deepcopy(strength_good)
 bad_strength['loads'][0]['port_outward_axis_frame'] = 'assembly_step_axes'
 results['fem_axis_frame_mismatch'] = cradl_verify.validate_strength_port_provenance(bad_strength, base)
+bad_strength = copy.deepcopy(strength_good)
+bad_strength['loads'][0].pop('port_outward_axis_step', None)
+bad_strength['loads'][0]['port_outward_axis_frame'] = 'assembly_step_axes'
+results['fem_axis_frame_without_vector'] = cradl_verify.validate_strength_port_provenance(bad_strength, base)
 results['fem_no_strength'] = cradl_verify.validate_strength_port_provenance(None, base)
 legacy_strength_report = {key: value for key, value in base.items() if key != 'connector_ports'}
 results['fem_legacy_report'] = cradl_verify.validate_strength_port_provenance(
@@ -319,6 +323,9 @@ json.dump(results, open(%r, 'w', encoding='utf-8'), indent=2)
     check('FEM port provenance blocks mislabeled outward-axis frame',
           frame_probe_result.get('fem_axis_frame_mismatch', {}).get('status') == 'blocker',
           str(frame_probe_result.get('fem_axis_frame_mismatch')))
+    check('FEM port provenance blocks an incorrect outward-axis frame even without a vector',
+          frame_probe_result.get('fem_axis_frame_without_vector', {}).get('status') == 'blocker',
+          str(frame_probe_result.get('fem_axis_frame_without_vector')))
     check('FEM port provenance remains unverified when strength.json is absent',
           frame_probe_result.get('fem_no_strength', {}).get('status') == 'unverified',
           str(frame_probe_result.get('fem_no_strength')))

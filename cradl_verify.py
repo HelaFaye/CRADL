@@ -347,6 +347,10 @@ def validate_strength_port_provenance(strength, report, read_error=None):
 
         expected_axis = port.get('actual_outward_axis_step')
         result_axis = load.get('port_outward_axis_step')
+        if load.get('port_outward_axis_frame') not in ('case_step_axes', None):
+            errors.append('strength load for %s declares an unexpected outward-axis frame.' % ref)
+        elif load.get('port_outward_axis_frame') is None and result_axis is not None:
+            reviews.append('strength load for %s does not explicitly label its outward-axis frame.' % ref)
         if expected_axis is not None:
             if (not isinstance(expected_axis, (list, tuple)) or len(expected_axis) != 3
                     or not all(finite(value) for value in expected_axis)):
@@ -358,10 +362,6 @@ def validate_strength_port_provenance(strength, report, read_error=None):
                 errors.append('strength load for %s has invalid port_outward_axis_step.' % ref)
             elif max(abs(float(result_axis[axis]) - float(expected_axis[axis])) for axis in range(3)) > 1e-5:
                 errors.append('strength load for %s outward normal disagrees with report.json.' % ref)
-            if load.get('port_outward_axis_frame') not in ('case_step_axes', None):
-                errors.append('strength load for %s declares an unexpected outward-axis frame.' % ref)
-            elif load.get('port_outward_axis_frame') is None and result_axis is not None:
-                reviews.append('strength load for %s does not explicitly label its outward-axis frame.' % ref)
         elif result_axis is not None:
             reviews.append('strength load for %s has an outward normal, but report.json has none to compare.' % ref)
 
