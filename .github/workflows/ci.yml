@@ -139,3 +139,5 @@ jobs:
           kicad-cli version
       - name: Build the case and probe the STEP geometry
         run: python3 test/test_cradl_case_access.py
+      - name: Route a real connector cable through the conformal case
+        run: python3 test/test_cradl_cable_route.py
