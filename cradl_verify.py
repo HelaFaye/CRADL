@@ -223,6 +223,99 @@ def verify(out_dir, config=None):
             'Cable passage verification completed for %d requested connector route(s).' % len(cable_route_results),
             ['%s: %s.' % (r['ref'], r['status']) for r in cable_route_results])
 
+    # A direct connector aperture is not proof that a physical plug can be inserted.
+    # Verify each explicitly supplied STEP plug envelope against every completed case piece.
+    mating_envelopes = report.get('mating_envelopes', [])
+    mating_results = []
+    verified_mating_refs = set()
+    if not isinstance(mating_envelopes, list):
+        add('connector_mating_gauges', 'blocker',
+            'The builder plug-insertion gauge report is malformed.',
+            ['report.json mating_envelopes=%r.' % mating_envelopes])
+    else:
+        for mating in mating_envelopes:
+            if not isinstance(mating, dict) or not mating.get('ref'):
+                add('connector_mating:unknown', 'blocker',
+                    'A plug-insertion gauge is missing its connector reference.',
+                    ['Malformed mating envelope: %r.' % mating])
+                continue
+            ref = str(mating['ref'])
+            verified_mating_refs.add(ref)
+            errors = []
+            if mating.get('status') != 'built':
+                errors.append('Builder status is %r, not built.' % mating.get('status'))
+            if mating.get('case_clearance_check') != 'passed':
+                errors.append('Builder did not complete the exact case-solid clearance check.')
+            if mating.get('gauge_exported') is not True:
+                errors.append('Plug-insertion gauge STEP was not exported successfully.')
+            gauge_name = mating.get('gauge_file')
+            gauge = None
+            if not isinstance(gauge_name, str) or os.path.basename(gauge_name) != gauge_name:
+                errors.append('Plug-insertion gauge file name is missing or unsafe.')
+            else:
+                gauge_path = os.path.join(out_dir, gauge_name)
+                if not os.path.isfile(gauge_path) or os.path.getsize(gauge_path) == 0:
+                    errors.append('Plug-insertion gauge STEP is missing or empty: %s.' % gauge_path)
+                else:
+                    try:
+                        gauge = Part.read(gauge_path)
+                        if gauge.isNull() or not gauge.Solids or not gauge.isValid() or gauge.Volume <= 0:
+                            errors.append('Plug-insertion gauge STEP did not import as a valid solid.')
+                    except Exception as ex:
+                        errors.append('Plug-insertion gauge STEP import failed: %s: %s.' % (type(ex).__name__, ex))
+            if gauge is not None:
+                if set(part_shapes) != set(names):
+                    errors.append('Not every case STEP piece imported; plug clearance cannot be proven.')
+                else:
+                    for piece_name in names:
+                        try:
+                            overlap = gauge.common(part_shapes[piece_name]).Volume
+                        except Exception as ex:
+                            errors.append('Plug gauge intersection with %s failed: %s: %s.'
+                                          % (piece_name, type(ex).__name__, ex))
+                            continue
+                        if overlap > 0.05:
+                            errors.append('Plug insertion envelope intersects %s by %.4f mm3.'
+                                          % (piece_name, overlap))
+            if errors:
+                add('connector_mating:' + ref, 'blocker',
+                    'The supplied physical plug envelope is not proven clear through the mating aperture.',
+                    errors,
+                    'Inspect the plug STEP datum, selected connector face and opening geometry; correct the interference before printing.')
+                mating_results.append({'ref': ref, 'status': 'blocked', 'errors': errors})
+            else:
+                add('connector_mating:' + ref, 'pass',
+                    'The supplied physical plug envelope clears every exported case STEP piece.',
+                    ['Datum: %s.' % mating.get('datum_convention'),
+                     'Selected side: %s; face model: %s.' % (mating.get('direction'), mating.get('actual_model')),
+                     'Gauge: %s.' % gauge_name])
+                mating_results.append({'ref': ref, 'status': 'pass', 'gauge_file': gauge_name})
+
+        openings = board.get('openings', [])
+        footprints = {fp.get('ref'): fp for fp in board.get('footprints', [])
+                      if isinstance(fp, dict) and fp.get('ref')}
+        direct_refs = set()
+        for opening in openings if isinstance(openings, list) else []:
+            if not isinstance(opening, dict) or not opening.get('ref'):
+                continue
+            fp = footprints.get(opening.get('ref'), {})
+            fields = fp.get('fields', {}) if isinstance(fp, dict) else {}
+            if (fields.get('CRADL_ACCESS_INTENT') == 'external'
+                    and fields.get('CRADL_CABLE_EXIT') == opening.get('wall')):
+                direct_refs.add(str(opening['ref']))
+        for ref in sorted(direct_refs - verified_mating_refs):
+            add('connector_mating:' + ref, 'unverified',
+                'The direct connector aperture has no physical plug-insertion STEP envelope.',
+                ['The opening span and connector shell geometry were built, but plug-body clearance was not measured.'],
+                'Set CRADL_MATING_MODEL to a real plug STEP model whose local X=0 plane is the mating datum, whose body extends in +X, and whose Y/Z origin is the datum centre.')
+        if mating_results:
+            add('connector_mating_gauges',
+                'pass' if all(item['status'] == 'pass' for item in mating_results) else 'blocker',
+                'Plug-insertion verification completed for %d connector(s).' % len(mating_results),
+                ['%s: %s.' % (item['ref'], item['status']) for item in mating_results])
+        elif not direct_refs:
+            add('connector_mating_gauges', 'pass', 'No direct external connector mating apertures require a plug-insertion gauge.')
+
     # A print-scaled STEP is required only when a measured scale is present in the case config.
     scale = config.get('print_scale') if isinstance(config, dict) else None
     if scale is None:

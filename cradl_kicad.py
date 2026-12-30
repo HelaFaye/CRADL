@@ -204,7 +204,8 @@ def read_board_text(text, path='(board)'):
         if isinstance(g, list) and g and g[0].startswith('gr_') and 'Edge.Cuts' in layers_of(g):
             edge_pts += shape_points(g)
             edge_w = max(edge_w, width_of(g))
-    out = {'board': {}, 'holes': [], 'pockets': [], 'windows': [], 'openings': [], 'cable_routes': [], 'footprints': [], 'rule_areas': []}
+    source_path = os.path.abspath(path) if path and not str(path).startswith('(') else None
+    out = {'board': {}, 'source_path': source_path, 'holes': [], 'pockets': [], 'windows': [], 'openings': [], 'cable_routes': [], 'footprints': [], 'rule_areas': []}
     fps = kids(tree, 'footprint') + kids(tree, 'module')
     for fp in fps:
         place = Placement(kid(fp, 'at'))
@@ -248,7 +249,7 @@ def read_board_text(text, path='(board)'):
                                   'models': models, 'tolerance': parse_tolerance(tol_text) if tol_text else None,
                                   'lib': lib, 'value': field(fp, 'Value') or '',
                                   'angle': at[2] if len(at) > 2 else 0.0, 'keepouts': keepouts,
-                                  'fields': {k: field(fp, k) for k in ('CRADL_OPENING', 'CRADL_TOLERANCE', 'CRADL_ACCESS', 'CRADL_ROLE', 'CRADL_ACCESS_INTENT', 'CRADL_CABLE_PROFILE', 'CRADL_CABLE_EXIT', 'CRADL_CABLE_DIAMETER', 'CRADL_CABLE_BEND_RADIUS', 'CRADL_CABLE_CLEARANCE')
+                                  'fields': {k: field(fp, k) for k in ('CRADL_OPENING', 'CRADL_TOLERANCE', 'CRADL_ACCESS', 'CRADL_ROLE', 'CRADL_ACCESS_INTENT', 'CRADL_CABLE_PROFILE', 'CRADL_CABLE_EXIT', 'CRADL_CABLE_DIAMETER', 'CRADL_CABLE_BEND_RADIUS', 'CRADL_CABLE_CLEARANCE', 'CRADL_MATING_MODEL', 'CRADL_MATING_ROLL')
                                              if field(fp, k)},
                                   'role': field(fp, 'CRADL_ROLE') or '',
                                   'jumper': bool(JUMPER_REF.match(ref) or JUMPER_WORDS.search(lib + ' ' + (field(fp, 'Value') or ''))),
