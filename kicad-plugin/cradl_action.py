@@ -435,12 +435,14 @@ class Window:
         for s in items:
             w = QtWidgets.QWidget()
             h = QtWidgets.QHBoxLayout(w)
-            confidence = s.get('confidence', 'unrated')
+            classification_confidence = s.get('classification_confidence', s.get('confidence', 'unrated'))
+            geometry_confidence = s.get('geometry_confidence', 'unrated')
             review = s.get('review_required', True)
             decision = 'REVIEW REQUIRED' if review else 'verified for bulk acceptance'
             rule_id = s.get('rule', 'unregistered rule')
             evidence = '; '.join(s.get('evidence', []))
-            detail = '<br><small>%s confidence · %s · rule %s</small>' % (confidence, decision, rule_id)
+            detail = '<br><small>Classification: %s · geometry: %s · %s · rule %s</small>' % (
+                classification_confidence, geometry_confidence, decision, rule_id)
             if evidence:
                 detail += '<br><small>Evidence: %s</small>' % evidence
             if review and s.get('review_reason'):
