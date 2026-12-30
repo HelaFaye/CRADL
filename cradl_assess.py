@@ -138,8 +138,7 @@ def assess(board, cfg=None, base_dir=None, catalog_path=None):
         available = cradl_resins.resins(source)
         chosen_key = str(chosen_name or '').strip().casefold()
         matches = [r for r in available
-                   if r['name'].strip().casefold() == chosen_key
-                   or (chosen_key and r['name'].strip().casefold().endswith(' ' + chosen_key))]
+                   if chosen_key and chosen_key in r['name'].strip().casefold()]
         if len(matches) == 1:
             resin = matches[0]
         elif len(matches) > 1:
@@ -149,11 +148,11 @@ def assess(board, cfg=None, base_dir=None, catalog_path=None):
         catalog_error = '%s: %s' % (source, ex)
     if catalog_error:
         add('material_catalog', 'blocker', 'The resin catalog could not be read or the selected name is ambiguous.',
-            [catalog_error], 'Select one exact resin name from the catalog; do not rely on a partial-name guess.')
+            [catalog_error], 'Use a distinctive material name; a partial name is accepted only when it matches exactly one catalog entry.')
     elif resin is None:
         add('material', 'blocker', 'The selected resin has no unambiguous strength and stiffness entry in the catalog.',
             ['Selected resin: %r.' % chosen_name, 'Catalog: %s.' % source],
-            'Choose an exact catalogued resin name with mechanical properties before sizing walls or flexures.')
+            'Choose a catalogued resin name with mechanical properties before sizing walls or flexures.')
     else:
         add('material', 'pass', 'The selected resin has mechanical properties available for calculation.',
             ['Matched: %s.' % resin['name'],
