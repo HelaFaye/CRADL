@@ -88,8 +88,8 @@ try:
         '    (property "CRADL_CABLE_EXIT" "right" (at 0 0) (layer "F.Fab") (hide yes))\n'
     )
     edge_plug_fields = (
-        edge_access_fields.rstrip() + '\\n'
-        '    (property "CRADL_MATING_MODEL" "%s" (at 0 0) (layer "F.Fab") (hide yes))\\n'
+        edge_access_fields.rstrip() + '\n'
+        '    (property "CRADL_MATING_MODEL" "%s" (at 0 0) (layer "F.Fab") (hide yes))\n'
         '    (property "CRADL_MATING_ROLL" "0" (at 0 0) (layer "F.Fab") (hide yes))\\n'
     ) % plug_model_path
     access_fields = (
