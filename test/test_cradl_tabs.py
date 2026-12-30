@@ -122,7 +122,9 @@ try:
     check('three loads saved, including a grip located on the resolved cable exit port',
           [x['at'] for x in loads] == [{'ref': 'U1'}, {'edge': '+y'}, {'port': 'J10'}]
           and loads[0]['governs'] == 'back_wall' and loads[1]['push'] == '-y'
-          and loads[2].get('z_mm') is None,
+          and loads[2].get('z_mm') is None
+          and 'cable exit J10' in loads[2]['name']
+          and 'across the case' not in loads[2]['name'],
           str(loads))
 
     # Strength

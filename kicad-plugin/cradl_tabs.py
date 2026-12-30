@@ -357,7 +357,11 @@ class LoadsTab:
         self.page = QtWidgets.QWidget()
         lay = QtWidgets.QVBoxLayout(self.page)
         intro = QtWidgets.QLabel('What the case must take. Pick what it meets and where, then adjust the numbers '
-                                 'if you like; the strength check sizes the walls from these.')
+                                 'if you like; the strength check sizes the walls from these. For connector '
+                                 'insertion, withdrawal or cable pull, choose a resolved port and explicitly '
+                                 'set the force, push direction, patch radius and (if needed) Z height. '
+                                 'A generic thumb/grip preset is only a starting template, not a validated '
+                                 'connector load case; CRADL does not invent connector forces.')
         intro.setWordWrap(True)
         lay.addWidget(intro)
         row = QtWidgets.QHBoxLayout()
@@ -449,7 +453,10 @@ class LoadsTab:
         # port is more specific and must remain the selected physical load location.
         if isinstance(at, dict) and 'port' in at:
             ld['at'] = dict(at)
-        ld['name'] = '%s, %s' % (self.preset.currentText(), self.place.currentText() if not self.preset.currentText().startswith('grip') else 'across the case')
+        place_label = self.place.currentText()
+        if self.preset.currentText().startswith('grip') and not (isinstance(at, dict) and 'port' in at):
+            place_label = 'across the case'
+        ld['name'] = '%s, %s' % (self.preset.currentText(), place_label)
         self.table.append(ld)
 
     def load(self):
