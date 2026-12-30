@@ -52,6 +52,16 @@ check('detour is orthogonal and has enough run between successive bends',
               for a, b in zip(detour['points'][:-1], detour['points'][1:-1]))
       and math.dist(detour['points'][-2], detour['points'][-1]) >= 3.0 - 1e-6,
       str(detour.get('points')))
+check('detour enters the selected exterior wall normal to that wall',
+      (detour['wall'] == 'right'
+       and detour['points'][-1][0] == 60.0 and detour['points'][-1][0] > detour['points'][-2][0])
+      or (detour['wall'] == 'left'
+          and detour['points'][-1][0] == 0.0 and detour['points'][-1][0] < detour['points'][-2][0])
+      or (detour['wall'] == 'top'
+          and detour['points'][-1][1] == 0.0 and detour['points'][-1][1] < detour['points'][-2][1])
+      or (detour['wall'] == 'bottom'
+          and detour['points'][-1][1] == 40.0 and detour['points'][-1][1] > detour['points'][-2][1]),
+      str((detour['wall'], detour['points'][-2:], detour['wall'])))
 
 blocked = access.plan_cable_route(
     [0, 0, 60, 40], [10, 20], 'right', [[8, 18, 12, 22]],
