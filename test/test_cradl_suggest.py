@@ -119,7 +119,7 @@ check('display geometry confidence remains low even when its role is known',
 generic_connector = (BOARD
     .replace('Connector_USB:USB_C_Receptacle_GCT_USB4105', 'Generic:Part', 1)
     .replace('(property "Reference" "J1")', '(property "Reference" "U9")', 1)
-    .replace('(property "Value" "USB_C")', '(property "Value" "generic")\\n    (property "CRADL_ROLE" "connector")', 1))
+    .replace('(property "Value" "USB_C")', '(property "Value" "generic")\n    (property "CRADL_ROLE" "connector")', 1))
 generic_board = ck.read_board_text(generic_connector)
 generic = {s['id']: s for s in cs.suggest(generic_board, {})['suggestions']}
 gcon = generic.get('opening:U9', {})
