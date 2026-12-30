@@ -315,13 +315,13 @@ and physical plug gauges against every final case piece, reports peg/component i
 the recorded snap/button strain limits, and identifies blocked service access or bounding-box recess
 approximations. A bounded tessellated normal-ray screen records the minimum sampled wall thickness
 and its location for each case piece; this is a sample, not a guaranteed global minimum. The complete
-result is saved as `OUTDIR/verify.json`.
+Route-adjacent wall thickness is also sampled at finer tessellation inside each imported cable-gauge corridor and reported per connector and case piece. These are local samples, not guaranteed minima or automatic strength verdicts. The complete result is saved as `OUTDIR/verify.json`.
 
 A missing, invalid or inconsistent STEP piece, a requested connector opening that was not built,
 a peg clash, or a flexure over its recorded strain limit is a hard verification failure. Known
 approximations and blocked service access remain explicit review items. The verifier does not claim
 print readiness: minimum local wall thickness, assembly/contact paths, FEM strength, measured
-printer/resin calibration, and thermal/RF behaviour remain separate checks.
+printer/resin calibration, and thermal/RF behaviour remain separate checks. The route-local thickness report helps locate material thinned by a cable cut but does not certify a minimum ligament.
 
 ### Running it
 

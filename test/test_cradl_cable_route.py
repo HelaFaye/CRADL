@@ -205,6 +205,17 @@ try:
                   and item.get('guaranteed_global_minimum') is False
                   for item in wall_screen.values()),
           str(wall_screen))
+    route_wall_screen = verify.get('cable_path_wall_thickness', {}).get('J10', {})
+    route_wall_pieces = route_wall_screen.get('pieces', {})
+    check('cable egress gets a separate finer local wall-thickness screen on both case pieces',
+          route_wall_screen.get('status') == 'sampled'
+          and set(route_wall_pieces) == {'back', 'front'}
+          and all(item.get('resolved_samples', 0) > 0
+                  and item.get('minimum_sampled_mm', 0) > 0
+                  and item.get('guaranteed_global_minimum') is False
+                  and item.get('deflection_mm') == 0.3
+                  for item in route_wall_pieces.values()),
+          str(route_wall_screen))
 
     probe = os.path.join(T, 'probe_cable.py')
     with open(probe, 'w', encoding='utf-8') as stream:
