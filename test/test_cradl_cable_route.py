@@ -90,7 +90,7 @@ try:
     edge_plug_fields = (
         edge_access_fields.rstrip() + '\n'
         '    (property "CRADL_MATING_MODEL" "%s" (at 0 0) (layer "F.Fab") (hide yes))\n'
-        '    (property "CRADL_MATING_ROLL" "0" (at 0 0) (layer "F.Fab") (hide yes))\\n'
+        '    (property "CRADL_MATING_ROLL" "0" (at 0 0) (layer "F.Fab") (hide yes))\n'
     ) % plug_model_path
     access_fields = (
         '    (property "CRADL_ROLE" "connector" (at 0 0) (layer "F.Fab") (hide yes))\n'
