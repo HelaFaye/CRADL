@@ -193,6 +193,9 @@ resulting geometry.
 - [x] Make `cradl build` run synthesis, stage-specific preflight, CAD generation, bounded FEM
   wall/rib apply-rebuild passes when user load cases exist, and final STEP verification. Source
   board/config files are retained untouched; `auto.json` records the decisions and iteration trail.
+- [x] Generate the calibration coupon and measurement template as part of every uncalibrated
+  automatic build; after a complete measured X/Y/Z scale is applied, automatically export scaled
+  STL and STEP print files.
 - [ ] Add adaptive FEM mesh-convergence runs and stop/rib/contact-stop extraction from actual module
   PCB geometry; current build-loop convergence means the applied wall/rib config stopped changing,
   not that local stress peaks have converged with mesh refinement.
