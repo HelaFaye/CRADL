@@ -318,18 +318,24 @@ limits, and identifies blocked service access or bounding-box recess approximati
 port metadata is a blocker; incomplete legacy provenance stays unverified. If `strength.json` exists,
 each port-targeted FEM result is cross-checked against the builder's source assembly-STEP point, final
 case-STEP point, and outward normal including their explicit frame labels; stale or contradictory FEM
-port provenance blocks that check. The verifier report schema is
-versioned and records connector-frame and FEM-port provenance separately from STEP solid integrity. A bounded tessellated
+port provenance blocks that check. The version 5 verifier also compares cable-port FEM corridor gauge bounds,
+analysis-region coordinates, exit-wall clipping, local tetrahedral stress/edge metrics, sampled ligament and
+automatic local-stress convergence. Missing corridor evidence is unverified; contradictory geometry blocks;
+coarse local mesh resolution is a review signal. The edge-to-sampled-ligament ratio is a resolution heuristic,
+not a material strength limit or print-ready verdict. A bounded tessellated normal-ray screen
 normal-ray screen records the minimum sampled wall thickness and its location for each case piece;
 this is a sample, not a guaranteed global minimum.
 
 Route-adjacent wall thickness is sampled at finer tessellation inside each imported cable-gauge corridor.
 The verifier reports both all-surface tunnel-edge samples and a separate normal-aligned sample on the
 selected exit wall, per connector and case piece. A case piece with no surface inside the corridor is
-marked as such rather than treated as a failed measurement. In the synthetic cable regression, the
-tunnel-edge sample is about 0.301 mm while the selected 1.6 mm sidewall sample recovers 1.600 mm;
-both remain visible because the edge transition still needs structural review. These are local samples,
-not guaranteed minima or automatic strength verdicts. The complete result is saved as `OUTDIR/verify.json`.
+marked as such rather than treated as a failed measurement. The synthetic cable regression records an
+approximately 0.301 mm tunnel-edge sample separately from the 1.600 mm selected-wall-normal sample.
+Cable-port FEM refines a narrow region derived from the exact exported gauge STEP, records corridor peak
+stress, tetra count and maximum tetra edge, and compares local stress across successively finer meshes.
+Two local refinements after the sizing baseline are required before automatic convergence can be accepted.
+These are local samples, not guaranteed minima or automatic strength verdicts. The complete result is
+saved as `OUTDIR/verify.json`.
 
 A missing, invalid or inconsistent STEP piece, a requested connector opening that was not built,
 a peg clash, or a flexure over its recorded strain limit is a hard verification failure. Known
@@ -404,7 +410,9 @@ there is no room for that, a rib in its place.
   `port REF`, its source assembly-STEP point, transformed final case STEP point, measured outward
   unit normal, applied patch height and force direction, separately from the peak-stress location.
   The Loads tab displays the outward normal as reference (for example, `outward +X`); it does not
-  select the applied force direction. Connector forces are not inferred: enter and validate insertion,
+  select the applied force direction. An optional `force_direction` supplies a finite unit XYZ vector in
+  case STEP axes; it overrides the cardinal vector implied by `push`, while `push` continues to select the
+  loaded face. Connector forces are not inferred: enter and validate insertion,
   withdrawal or cable-pull magnitudes from the actual application. The touch carrier's: a thumb (20 N)
   on the back over the antenna's air pocket and over the Supermini, a finger (20 N) on the front's
   frame either side of the screen, a grip (30 N) squeezing the front's long side.

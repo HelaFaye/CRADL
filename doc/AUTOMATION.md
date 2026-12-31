@@ -1,6 +1,6 @@
 # CRADL design automation
 
-Updated: 30 December 2026
+Updated: 31 December 2026
 
 ## Objective
 
@@ -28,15 +28,24 @@ and iterate or ask for the missing information rather than silently invent it.
 - The stale suggestion-mutation definitions were repaired without weakening the mutation gate.
   Connector source/STEP frames, outward normals, direct no-gauge mating faces and plug-gauged faces
   are covered by the FreeCAD/KiCad cable-route fixture.
-- The independent `cradl verify` port-frame gate now checks unique refs, source-to-final STEP point
-  agreement, explicit coordinate labels and measured unit outward normals. Contradictory data blocks
-  verification; incomplete legacy provenance is explicitly unverified. The cable-route fixture also
-  exercises malformed translations, mismatched coordinates/frames, duplicate refs, missing normals,
-  legacy reports and a no-connector build through FreeCAD.
-- Latest known complete engineering matrix before this verifier-test commit: run #254 passed the
-  real FreeCAD 26.3 build and live KiCad 9/10 jobs; its hosted tests were still active at the last poll.
-  Exact-head run #256 is the acceptance run for the independent verifier regression and was active
-  across all four jobs at this handoff update. Do not call the branch green until #256 completes.
+- The version 5 `cradl verify` gate validates connector frames, port-targeted FEM provenance,
+  cable-gauge bounds, and local cable-exit FEM corridor evidence. It checks the re-imported gauge,
+  selected exit-wall boundary, affected-piece bounds, sampled local ligament, local tetra-edge size
+  and three-level tunnel-stress convergence. Missing evidence is unverified; contradictory geometry
+  blocks; coarse local mesh resolution is a review signal, not a material-strength limit.
+- The solver refines a narrow exit-wall region derived from the exact exported gauge STEP and records
+  local peak stress, element count and maximum tetra edge per cable-port load. Automatic mesh
+  convergence compares local tunnel stress alongside global stress/deflection; cable-port cases
+  require a sizing baseline plus two local refinements.
+- The real FreeCAD/KiCad cable-route fixture now adds a test-only 1 N cable-pull FEM probe over three
+  mesh levels. That magnitude is a numerical regression input, not a presumed product load. The same
+  FreeCAD probe also checks a known 0.3 mm curved annular-wall sample against the normal-ray sampler.
+- CI provisions `CRADL_FEM_PYTHON` for the real-geometry job. Exact-head runs #280/#281 were the first
+  FEM-enabled acceptance attempts; #280's unit tests exposed the stale duplicate mesh assertion, and
+  #281's tests were checked while the real FreeCAD FEM job was still running. Those are fixed on the
+  current branch; exact-head run #282 (`da1ffec`) is in progress for the curved-wall check, and #283
+  (`8a70a9b`) removes the duplicate assertion. The current exact head is `da1ffec`; do not claim
+  acceptance until its four jobs complete and the real three-level FEM output is inspected.
 - CI changes already on this branch are supporting infrastructure, not the definition of this work.
 
 ## What CRADL already does
@@ -221,7 +230,8 @@ high-confidence classification remains separate from confidence in resulting geo
 - [x] Add bounded deterministic normal-ray sampling of final STEP surfaces and report local sampled wall thickness and the thinnest sampled location per case piece; keep it explicitly unverified and sample-limited.
 - [x] Add finer route-local wall-thickness sampling within the imported cable-gauge corridor, reported per connector and case piece, without inventing a minimum-thickness pass/fail threshold; distinguish pieces with no surface in the corridor.
 - [x] Separate all-surface tunnel-edge ligament samples from a normal-aligned thickness sample on the selected cable-exit wall.
-- [ ] Validate thickness sampling against thin-wall coupons, finer local meshes and analytic curved-wall fixtures; define resin/process-specific limits before turning any measurement into a pass/fail gate.
+- [ ] Validate thickness sampling against printed thin-wall coupons and resin/process anisotropy, shrinkage and surface finish; define calibrated limits before turning any measurement into a pass/fail gate.
+- [ ] Pass the new controlled 0.3 mm curved annular-wall FreeCAD fixture in the FEM-enabled CI run, then add calibrated coupon comparisons before assigning material/process thresholds.
 - [x] Compare the selected-wall-normal sample with the tunnel-edge sample near J10: the synthetic regression records a 0.301 mm tunnel-edge sample and a separate 1.600 mm normal-aligned sidewall sample matching its configured 1.6 mm wall. Keep both results; do not treat the tunnel-edge value as the wall thickness or discard it as harmless.
 - [x] Add optional `loads[].z_mm` for sidewall FE patches so insertion/cable loads can act at the measured connector port height; the user still supplies force, direction, patch radius, deflection limit and governing wall parameter. Unset Z uses the resolved port height for `at: port REF`, otherwise the piece mid-height.
 - [x] Add `at: port REF` as a sidewall load location, transforming source assembly-STEP coordinates by the recorded case STEP translation before exposing them to the Loads tab/FEM solver. `load_port_step()` is the frame-explicit API; `load_port_cad()` remains a compatibility alias. Unset `z_mm` uses transformed port Z; `strength.json` retains source and STEP-frame provenance.
@@ -229,7 +239,7 @@ high-confidence classification remains separate from confidence in resulting geo
 - [x] Add an independent `cradl verify` gate for canonical connector port metadata: source-to-STEP point agreement, unique refs, explicit coordinate-frame labels, and measured outward-axis unit/frame consistency. Legacy or incomplete provenance stays unverified; contradictory metadata blocks verification.
 - [x] Cross-check port-targeted `strength.json` records against the builder's canonical connector point and outward normal. Missing legacy provenance remains unverified; mismatched refs, source/final STEP coordinates, coordinate-frame labels or normals block the FEM port-provenance check. The version 4 `verify.json` schema exposes both checks.
 - [x] Fail closed on older port reports that do not record the source-to-case-STEP translation; transform legacy per-feature points only when that metadata is present.
-- [ ] Define and validate explicit connector insertion/withdrawal and cable-pull load cases with user/manufacturer-supplied force magnitudes, using the resolved connector face and cable exit Z; assess the sub-mm tunnel-edge transition with local mesh convergence before selecting any fillet or reinforcement.
+- [ ] Supply and validate real connector insertion/withdrawal and cable-pull forces from manufacturer/user evidence, using the resolved connector face, measured outward normal and cable-exit height. Do not use the test-only 1 N regression load as a product design force.
 - [x] Record each translated cable-gauge STEP bounding box and frame; `cradl verify` independently compares all six bounds with the re-imported solid before using them as FEM refinement inputs.
 - [ ] Extend the geometry verifier with assembly/contact-path analysis around cable passages.
 - [x] Add evidence-gated first-pass synthesis: model-backed connectors/buttons, keep-out-backed
@@ -254,20 +264,23 @@ high-confidence classification remains separate from confidence in resulting geo
 - [x] Require explicit `CRADL_ACCESS_INTENT=external` and a selected `CRADL_CABLE_EXIT` side before proposing any automatic connector exterior access; select a direct wall-aperture candidate only when that side is within the versioned edge-reach threshold, otherwise propose a cable route. Unspecified/internal connectors receive no automatic cut.
 - [x] Accept an optional, user-supplied plug STEP envelope for direct mating apertures, align its documented datum to the resolved directional connector face, export a gauge, and verify its clearance against every final case STEP piece; missing plug geometry remains unverified.
 - [ ] Extend plug-gauge validation with keyed-interface datum/roll checks and a representative connector library regression; do not treat courtyard proximity or cable OD as proof of mating clearance. Add a representative bent cable-route FreeCAD integration case as a separate regression.
-- [ ] Extend passage verification with local wall-thickness, edge-distance and stress-concentration checks, then include cable/plug insertion and strain-relief load cases in FEM.
+- [x] Refine the selected cable-exit wall corridor from exact verified gauge bounds; record local peak stress, tetra count and maximum tetra edge per port load. Include tunnel stress in automatic mesh convergence and halve the local target at each level; cable-port cases require two refinements after the sizing baseline.
+- [x] Independently verify tunnel gauge identity, case-STEP analysis frame, exit-wall clipping, piece bounds, sampled ligament, tetra-edge size and three-level tunnel-stress convergence. Coarse edge/sample ratios are review-only; they are not material-strength thresholds.
+- [ ] Add calibrated passage stress-concentration criteria and resin/process-specific ligament limits before promoting tunnel measurements into structural pass/fail gates.
 - [ ] Validate curved 3D routes and cable bend transitions on a representative obstructed-assembly regression; the current physical integration case verifies a straight route.
 - [ ] Extract contact stops/ribs and contact pads from actual module-PCB geometry, with geometric checks against component keep-outs and service openings.
-- [ ] Extend the geometry verifier with local wall-thickness and assembly/contact-path analysis.
+- [ ] Extend the geometry verifier with full assembly/contact-path and insertion/removal kinematics around cable passages and direct mating apertures.
 - [ ] Expand the regression corpus with a copy of the GBAGate touch-carrier board/config and assert
   feature decisions, wall/rib fixed-point results and model-resolution outcomes against it.
 
 ## Supporting CI
 
-The existing workflow still runs the unit tests, all mutation suites, the reproducible KiCad PCM
-package test, and live plugin checks against KiCad 9 and 10. A separate FreeCAD 26.3 / KiCad 10 job
-now builds a real synthetic case and probes its STEP geometry via
-`test/test_cradl_case_access.py`. Keep this infrastructure because the design automation must be
-tested against real geometry; do not let pipeline work displace the design-rule objective.
+The workflow runs unit and mutation tests, the reproducible KiCad PCM package test, and live plugin
+checks against KiCad 9 and 10. The FreeCAD 26.3 / KiCad 10 real-geometry job now provisions a
+`CRADL_FEM_PYTHON` runtime (Gmsh, scikit-fem, meshio, SciPy, PyAMG), builds the synthetic case,
+probes its STEP geometry, and runs the test-only three-level cable-port FEM regression. Keep this
+infrastructure because the design automation must be tested against real geometry; do not let
+pipeline work displace the design-rule objective.
 
 ## Working rules
 
