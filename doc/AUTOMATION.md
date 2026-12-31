@@ -38,8 +38,10 @@ and iterate or ask for the missing information rather than silently invent it.
   local peak stress, element count and maximum tetra edge per cable-port load. Automatic mesh
   convergence compares local tunnel stress alongside global stress/deflection; cable-port cases
   require a sizing baseline plus two local refinements. Before solving, the FEM kernel checks that
-  the assembled displacement constraints eliminate all six 3D rigid-body modes; a free or
-  under-supported model is rejected rather than emitting singular-solve displacements.
+  the assembled displacement constraints eliminate all six 3D rigid-body modes on every
+  disconnected tetrahedral mesh component; a free or under-supported solid is rejected rather
+  than emitting singular-solve displacements. A separately supported solid cannot mask a floating
+  STEP component.
 - The real FreeCAD/KiCad cable-route fixture adds a test-only 1 N cable-pull FEM probe over three
   mesh levels. That magnitude is a numerical regression input, not a presumed product load. The same
   FreeCAD probe checks a known 0.3 mm curved annular-wall sample against the normal-ray sampler.
@@ -55,10 +57,10 @@ and iterate or ask for the missing information rather than silently invent it.
   contained a brittle route lookup (`item['ref']`) and a redundant import after dynamically loading
   `cradl_verify`; both are corrected here. The same run's prior FEM evidence showed enormous
   displacement, zero stress in the selected exit corridor, and nonconverged mesh comparisons for the
-  test-only 1 N probe. That result is not accepted as mechanically meaningful. The solver now rejects
-  support sets that fail to constrain all six rigid-body modes, and regression tests cover both a free
-  body and parting-plane-normal-only support. Acceptance remains pending until a fresh exact-head run
-  passes the fixture probes and produces finite, supported FEM results across all three mesh levels.
+  test-only 1 N probe. That result is not accepted as mechanically meaningful. The solver now checks all six rigid-body modes separately on every connected mesh component, and
+  regression tests cover a free body, parting-plane-normal-only support, and a disconnected floating
+  STEP solid. Acceptance remains pending until a fresh exact-head run passes the fixture probes and
+  produces finite, supported FEM results across all three mesh levels.
 - CI changes already on this branch are supporting infrastructure, not the definition of this work.
 
 ## What CRADL already does

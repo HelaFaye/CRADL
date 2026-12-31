@@ -52,8 +52,8 @@
   {
    "name": "under-supported rigid-body modes reach the static solver",
    "file": "cradl_strength.py",
-   "old": "    if support_rank < 6:",
-   "new": "    if support_rank < 0:"
+   "old": "    unsupported = [item for item in component_supports if item['rigid_body_rank'] < 6]",
+   "new": "    unsupported = [item for item in component_supports if item['rigid_body_rank'] < 0]"
   },
   {
    "name": "a snap's length from 1.5 t y / strain without the root",

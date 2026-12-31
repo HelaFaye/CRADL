@@ -320,6 +320,31 @@ try:
 except ValueError as ex:
     partial_support_rejected = 'rigid-body modes' in str(ex)
 check('parting-plane normal contact alone cannot hide free in-plane rigid-body modes', partial_support_rejected)
+
+# A supported solid must not conceal a second, disconnected, floating STEP solid.
+gmsh.initialize(['', '-noenv'])
+gmsh.option.setNumber('General.Terminal', 0)
+gmsh.model.occ.addBox(0, 0, 0, 5, 5, 1)
+gmsh.model.occ.addBox(10, 0, 0, 5, 5, 1)
+gmsh.model.occ.synchronize()
+fd, disconnected_step = tempfile.mkstemp(suffix='.step')
+os.close(fd)
+gmsh.write(disconnected_step)
+gmsh.finalize()
+disconnected_mesh = cs.mesh_step(disconnected_step, 1.5)
+os.unlink(disconnected_step)
+disconnected_bf = disconnected_mesh.boundary_facets()
+disconnected_centres, _ = cs.facet_geometry(disconnected_mesh, disconnected_bf)
+first_body_load = disconnected_bf[np.abs(disconnected_centres[0] - 5.0) < 1e-6]
+try:
+    cs.solve_piece(disconnected_mesh,
+                   lambda c, n: np.abs(c[0]) < 1e-6, [],
+                   [(first_body_load, [1, 0, 0], 1.0)], 0.38)
+    disconnected_body_rejected = False
+except ValueError as ex:
+    disconnected_body_rejected = 'mesh component(s) under-supported' in str(ex)
+check('a supported STEP body cannot conceal a disconnected unsupported body', disconnected_body_rejected)
+
 oblique_vector, oblique_source = cs.load_force_direction(
     {'push': '+x', 'force_direction': [0.6, 0.0, -0.8]})
 oblique_solution = cs.solve_piece(

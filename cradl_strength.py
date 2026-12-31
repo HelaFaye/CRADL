@@ -599,6 +599,45 @@ def rigid_body_support_rank(ib, dofs):
     return int(np.linalg.matrix_rank(normalized, tol=1e-10))
 
 
+def rigid_body_component_supports(m, ib, dofs):
+    """Check six rigid-body modes independently for every disconnected tetrahedral component."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    tets = np.asarray(m.t, dtype=int)
+    if tets.ndim != 2 or tets.shape[0] != 4 or tets.shape[1] == 0:
+        raise ValueError('FEM mesh has no valid tetrahedral elements')
+    edges = ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3))
+    rows = np.concatenate([np.concatenate((tets[a], tets[b])) for a, b in edges])
+    cols = np.concatenate([np.concatenate((tets[b], tets[a])) for a, b in edges])
+    graph = coo_matrix((np.ones(rows.size, dtype=np.uint8),
+                        (rows, cols)), shape=(m.p.shape[1], m.p.shape[1])).tocsr()
+    count, labels = connected_components(graph, directed=False, return_labels=True)
+    element_component = labels[tets[0]]
+    if not np.all(labels[tets] == element_component[np.newaxis, :]):
+        raise ValueError('FEM mesh tetrahedra do not map cleanly to connected components')
+
+    element_dofs = np.asarray(ib.element_dofs, dtype=int)
+    if element_dofs.ndim != 2 or element_dofs.shape[1] != tets.shape[1]:
+        raise ValueError('FEM vector element DOFs do not match the tetrahedral mesh')
+    constrained_all = np.asarray(dofs, dtype=int)
+    supports = []
+    for component in range(count):
+        elements = np.flatnonzero(element_component == component)
+        if not elements.size:
+            continue
+        component_dofs = np.unique(element_dofs[:, elements])
+        constrained = np.intersect1d(constrained_all, component_dofs)
+        supports.append({
+            'component': int(component),
+            'tetrahedra': int(elements.size),
+            'dofs': int(component_dofs.size),
+            'constrained_dofs': int(constrained.size),
+            'rigid_body_rank': rigid_body_support_rank(ib, constrained),
+        })
+    return supports
+
+
 def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
     """loads: [(facets, direction vector, force)]; returns per load (u, basis, vm per element).
     stops: [(node mask over the mesh's vertices, axis, inward sign, gap)]: those nodes may move
@@ -619,12 +658,20 @@ def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
         if on.any():
             dofs.append(ib.get_dofs(bf[on]).all('u^3'))
     D = np.unique(np.concatenate(dofs)) if dofs else np.array([], dtype=int)
-    support_rank = rigid_body_support_rank(ib, D)
-    say('  supports: %d fixed boundary facets, %d constrained DOFs, %d/6 rigid-body modes' %
-        (int(fixed.sum()), len(D), support_rank))
-    if support_rank < 6:
-        raise ValueError('FEM boundary conditions constrain only %d of 6 rigid-body modes; '
-                         'the static load case is under-supported' % support_rank)
+    component_supports = rigid_body_component_supports(m, ib, D)
+    support_summary = ', '.join('component %d: %d/6 (%d/%d constrained DOFs)' %
+                                (item['component'], item['rigid_body_rank'],
+                                 item['constrained_dofs'], item['dofs'])
+                                for item in component_supports)
+    say('  supports: %d fixed boundary facets, %d constrained DOFs; %d mesh component(s): %s' %
+        (int(fixed.sum()), len(D), len(component_supports), support_summary))
+    unsupported = [item for item in component_supports if item['rigid_body_rank'] < 6]
+    if unsupported:
+        raise ValueError('FEM boundary conditions leave %d mesh component(s) under-supported (%s); '
+                         'each component must constrain all six rigid-body modes' %
+                         (len(unsupported), '; '.join(
+                             'component %d has rank %d/6' %
+                             (item['component'], item['rigid_body_rank']) for item in unsupported)))
     cache = {}
     out = []
     for facets, direction, force in loads:
