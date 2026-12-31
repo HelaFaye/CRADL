@@ -655,9 +655,9 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
         fem_config = json.load(open(config_path, encoding='utf-8'))
         j10_route = next(item for item in report['cable_routes'] if item.get('ref') == 'J10')
         fem_piece = report['files'][j10_route['affected_case_layers'][0]]
-        # Keep this synthetic regression inexpensive while retaining a narrow, three-level wall-exit corridor.
-        # Production defaults remain unchanged; the corridor target still halves at every FEM level.
-        fem_config['tunnel_refine_margin_mm'] = 0.75
+        # Use the production 2.5 mm corridor context; the solver's meshing halo is separate from
+        # the narrower physical stress/ligament measurement region.
+        fem_config['tunnel_refine_margin_mm'] = 2.5
         fem_config['loads'] = [{
             'name': 'test-only 1 N cable-pull solver probe',
             'piece': fem_piece, 'governs': 'wall',
@@ -673,9 +673,9 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
         fem_level_details = []
         fem_failed = None
         for level in range(3):
-            global_size = 2.4 * (0.8 ** level)
-            patch_size = 0.9 * (0.75 ** level)
-            tunnel_size = 0.8 * (0.5 ** level)
+            global_size = 1.6 * (0.8 ** level)
+            patch_size = 0.6 * (0.75 ** level)
+            tunnel_size = 0.4 * (0.5 ** level)
             strength_path = os.path.join(fem_out, 'strength.json')
             try:
                 os.remove(strength_path)
@@ -736,6 +736,9 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                   len(max_edges) == 3 and max_edges[0] > max_edges[1] > max_edges[2]
                   and local_counts[0] < local_counts[1] < local_counts[2],
                   str({'max_edge_mm': max_edges, 'element_count': local_counts}))
+            check('global and tunnel-corridor FEM metrics converge within the 10 percent mesh tolerance',
+                  mesh_converged,
+                  json.dumps(comparisons, sort_keys=True)[-2400:])
             auto_test_report = {
                 'status': 'built_needs_strength_review',
                 'strength': {
@@ -767,6 +770,16 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                   and skin_sample.get('minimum_sampled_mm') > 0
                   and skin_sample.get('resolved_samples', 0) > 0,
                   json.dumps({'route_sample': cable_samples, 'skin_sample': skin_sample}, sort_keys=True)[-1800:])
+            final_edge = max_edges[-1] if len(max_edges) == 3 else None
+            sampled_ligament = skin_sample.get('minimum_sampled_mm')
+            check('finest tunnel tetrahedra are no larger than half the measured ligament',
+                  isinstance(final_edge, (int, float))
+                  and isinstance(sampled_ligament, (int, float))
+                  and final_edge <= 0.5 * sampled_ligament,
+                  str({'finest_max_edge_mm': final_edge,
+                       'sampled_ligament_mm': sampled_ligament,
+                       'half_ligament_mm': (0.5 * sampled_ligament
+                                            if isinstance(sampled_ligament, (int, float)) else None)}))
             check('real FEM verifier emits the matching J10 tunnel corridor load region',
                   tunnel_provenance.get('loads_checked') == 1
                   and len(tunnel_provenance.get('load_regions', [])) == 1
@@ -774,10 +787,10 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                   and tunnel_provenance.get('load_regions', [{}])[0].get('piece') == fem_piece,
                   json.dumps(tunnel_provenance, sort_keys=True)[-2200:])
             expected_tunnel_status = tunnel_provenance.get('status')
-            check('cradl verify cross-checks the actual test-only tunnel FEM result and convergence report',
+            check('cradl verify passes the exact-gauge tunnel provenance and convergence gate',
                   fem_verify_run.returncode == 0
-                  and tunnel_provenance.get('status') in ('pass', 'review', 'unverified')
-                  and tunnel_provenance.get('status') != 'blocker',
+                  and mesh_converged
+                  and tunnel_provenance.get('status') == 'pass',
                   json.dumps({
                       'returncode': fem_verify_run.returncode,
                       'mesh_converged': mesh_converged,

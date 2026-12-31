@@ -480,8 +480,43 @@ def tunnel_region_mesh_metrics(mesh, von_mises, region_bounds, target_element_mm
     }
 
 
-def tunnel_mesh_box_region(region_bounds, target_element_mm):
-    """Convert standard STEP [xmin,ymin,zmin,xmax,ymax,zmax] bounds to Gmsh box-field order."""
+def expand_tunnel_mesh_region(region_bounds, piece_bounds, halo_mm):
+    """Expand a measurement corridor for meshing, clipped to the STEP piece bounds.
+
+    Keep the physical analysis window separate: the extra halo gives Gmsh room to transition
+    into the target element size before elements intersect the measured corridor.
+    """
+    def checked_bounds(values, label):
+        if (not isinstance(values, (list, tuple)) or len(values) != 6
+                or not all(isinstance(value, (int, float)) and not isinstance(value, bool)
+                           and np.isfinite(float(value)) for value in values)):
+            raise ValueError('%s must contain six finite case STEP coordinates' % label)
+        bounds = [float(value) for value in values]
+        if any(bounds[axis] >= bounds[axis + 3] for axis in range(3)):
+            raise ValueError('%s must have positive dimensions' % label)
+        return bounds
+
+    region = checked_bounds(region_bounds, 'tunnel analysis bounds')
+    piece = checked_bounds(piece_bounds, 'piece mesh bounds')
+    if (not isinstance(halo_mm, (int, float)) or isinstance(halo_mm, bool)
+            or not np.isfinite(float(halo_mm)) or float(halo_mm) <= 0):
+        raise ValueError('tunnel mesh halo must be positive and finite')
+    halo = float(halo_mm)
+    expanded = [
+        max(piece[0], region[0] - halo),
+        max(piece[1], region[1] - halo),
+        max(piece[2], region[2] - halo),
+        min(piece[3], region[3] + halo),
+        min(piece[4], region[4] + halo),
+        min(piece[5], region[5] + halo),
+    ]
+    if any(expanded[axis] >= expanded[axis + 3] for axis in range(3)):
+        raise ValueError('expanded tunnel mesh region does not intersect the piece bounds')
+    return [round(value, 6) for value in expanded]
+
+
+def tunnel_mesh_box_region(region_bounds, target_element_mm, transition_mm=None):
+    """Convert case STEP bounds to Gmsh order, optionally grading the transition outside the box."""
     if (not isinstance(region_bounds, (list, tuple)) or len(region_bounds) != 6
             or not all(isinstance(value, (int, float)) and not isinstance(value, bool)
                        and np.isfinite(float(value)) for value in region_bounds)):
@@ -493,7 +528,13 @@ def tunnel_mesh_box_region(region_bounds, target_element_mm):
             or not np.isfinite(float(target_element_mm)) or float(target_element_mm) <= 0):
         raise ValueError('tunnel target element size must be positive and finite')
     x0, y0, z0, x1, y1, z1 = bounds
-    return ('box', x0, x1, y0, y1, z0, z1, float(target_element_mm))
+    region = ('box', x0, x1, y0, y1, z0, z1, float(target_element_mm))
+    if transition_mm is None:
+        return region
+    if (not isinstance(transition_mm, (int, float)) or isinstance(transition_mm, bool)
+            or not np.isfinite(float(transition_mm)) or float(transition_mm) <= 0):
+        raise ValueError('tunnel mesh transition thickness must be positive and finite')
+    return region + (float(transition_mm),)
 
 
 def mesh_step(path, size, regions_fn=None, fine=None):
@@ -527,6 +568,13 @@ def mesh_step(path, size, regions_fn=None, fine=None):
                     gmsh.model.mesh.field.setNumber(f, k_, v_)
             gmsh.model.mesh.field.setNumber(f, 'VIn', region_size)
             gmsh.model.mesh.field.setNumber(f, 'VOut', size)
+            if r[0] == 'box' and len(r) > 8:
+                transition_mm = float(r[8])
+                if not np.isfinite(transition_mm) or transition_mm <= 0:
+                    raise ValueError('local box-field transition thickness must be positive and finite')
+                # A zero-thickness Box field makes a discontinuous size jump at its boundary.
+                # Explicitly grade out of the refinement region instead.
+                gmsh.model.mesh.field.setNumber(f, 'Thickness', transition_mm)
             ids.append(f)
         mn = gmsh.model.mesh.field.add('Min')
         gmsh.model.mesh.field.setNumbers(mn, 'FieldsList', ids)
@@ -889,7 +937,11 @@ def main(argv):
                     region = cable_tunnel_exit_region(route, bb, float(tunnel_margin))
                     tunnel_analysis_regions[ref] = region
                     if region is not None:
-                        out.append(tunnel_mesh_box_region(region, float(tunnel_fine)))
+                        # Keep the physical stress/ligament measurement box narrow, but refine a
+                        # surrounding halo so large transition tetrahedra cannot straddle it.
+                        mesh_halo = max(0.5, 2.0 * float(tunnel_fine))
+                        mesh_region = expand_tunnel_mesh_region(region, bb, mesh_halo)
+                        out.append(tunnel_mesh_box_region(mesh_region, float(tunnel_fine), mesh_halo))
                         tunnel_refined_regions.add(ref)
             return out
         say('%s: meshing (%.1f mm%s%s)' % (

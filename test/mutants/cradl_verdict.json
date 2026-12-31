@@ -16,7 +16,7 @@
   {"name": "put None does not remove", "file": "cradl_schema.py",
    "old": "        if value is None:\n            cur.pop(last, None)", "new": "        if False:\n            cur.pop(last, None)"},
   {"name": "an empty optional parsed as a number", "file": "cradl_schema.py",
-   "old": "    if kind in ('optional_mm',) and text == '':", "new": "    if False:"},
+   "old": "    if kind in ('optional_mm', 'direction3') and text == '':", "new": "    if kind == 'direction3' and text == '':"},
   {"name": "unknown keys not reported", "file": "cradl_schema.py",
    "old": "        if not k.startswith('_') and k not in known:", "new": "        if False:"}
  ]

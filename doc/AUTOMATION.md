@@ -48,11 +48,11 @@ and iterate or ask for the missing information rather than silently invent it.
 - The Loads model keeps the selected face (`push`) separate from the applied force vector. An optional
   finite unit XYZ `force_direction` is expressed in final case STEP axes; blank retains the legacy
   cardinal Push direction. `strength.json` records the resolved vector, `case_step_axes` frame and
-  `explicit`/`push` source. Version 6 `cradl verify` now independently checks vector shape, finiteness,
-  unit length, frame, source semantics and agreement with the exact configured load. It reports missing
-  legacy evidence as unverified and contradictory provenance as a blocker. Verifier schema version 7
-  adds per-solid case-STEP bounds, centres and volumes to each part record and the disconnected-solid
-  review evidence; version 6 consumers should treat this as a newer additive report contract.
+  `explicit`/`push` source. Verifier version 7 independently checks vector shape, finiteness, unit
+  length, frame, source semantics and agreement with the exact configured load. It reports missing
+  legacy evidence as unverified and contradictory provenance as a blocker. Version 7 adds per-solid
+  case-STEP bounds, centres and volumes to each part record and the disconnected-solid review evidence;
+  version 6 consumers should treat this as a newer additive report contract.
 - CI provisions `CRADL_FEM_PYTHON` for the real-geometry job. Run #292 on `13443c2` confirmed both
   KiCad 9 and KiCad 10 jobs pass, while its unit-test job exposed a Loads-tab fixture calling
   `.item()` on CRADL's `Table` wrapper instead of its `.t` Qt widget. The real cable-route fixture also
@@ -80,10 +80,18 @@ and iterate or ask for the missing information rather than silently invent it.
   The verifier's multi-solid review now includes an indexed case-STEP bounds, centre and volume
   record for every imported solid, so disconnected islands can be correlated with FEM mesh-component
   diagnostics without guessing which island is which. The pure helper has non-finite-bound coverage
-  and a dedicated mutation check. Run #296 at `8534799` has KiCad 9 and 10 passing; its real cable/FEM
-  integration and the test mutation gate are still running. Acceptance remains pending until a fresh
-  exact-head run passes the cable probe and produces finite,
-  supported FEM results across all three mesh levels.
+  and a dedicated mutation check. Run #298 on `e28251a` passed the KiCad 9, KiCad 10 and real
+  FreeCAD/KiCad cable-route jobs, including the test-only web joining the J10 shell island and finite
+  three-level FEM solves. The FEM result was not accepted as converged: the global/tunnel metric
+  comparisons exceeded the 10 percent tolerance, and the finest measured tunnel edge was 1.5617 mm
+  against a 0.3010 mm sampled ligament. The reason was a narrow Box size field with a zero-thickness
+  transition; the measurement corridor and meshing field are now separated, with a clipped refinement
+  halo and an explicit Gmsh Box transition layer. The integration fixture now uses a finer global and
+  tunnel schedule, and requires mesh convergence plus a final element edge no larger than half the
+  measured ligament. Run #298's only other failure was a stale mutation anchor: the optional-number
+  parser now shares its blank branch with the unit-vector parser, so the mutation definition has been
+  updated to preserve the direction3 branch while disabling optional_mm. Acceptance remains pending
+  until a fresh exact-head run passes the updated mutation gate and the stricter converged FEM probe.
 - CI changes already on this branch are supporting infrastructure, not the definition of this work.
 
 ## What CRADL already does
