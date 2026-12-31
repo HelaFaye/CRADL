@@ -180,6 +180,14 @@ try:
           and fem_port_check.get('status') == 'unverified'
           and fem_port_summary.get('status') == 'unverified',
           str((fem_port_check, fem_port_summary)))
+    fem_tunnel_check = next((item for item in verify.get('checks', [])
+                              if item.get('id') == 'fem_tunnel_provenance'), {})
+    fem_tunnel_summary = verify.get('fem_tunnel_provenance', {})
+    check('build with no application FEM load keeps tunnel provenance unverified',
+          not os.path.isfile(os.path.join(out, 'strength.json'))
+          and fem_tunnel_check.get('status') == 'unverified'
+          and fem_tunnel_summary.get('status') == 'unverified',
+          str((fem_tunnel_check, fem_tunnel_summary)))
 
     # The verifier must validate its own builder input, not just trust the builder's return code.
     frame_probe = os.path.join(T, 'port-frame-verifier-probe.py')
@@ -348,6 +356,29 @@ json.dump(results, open(%r, 'w', encoding='utf-8'), indent=2)
     check('independent port verifier passes complete builder frame data',
           frame_probe_run.returncode == 0 and frame_probe_result.get('valid', {}).get('status') == 'pass',
           (frame_probe_run.stdout + frame_probe_run.stderr)[-600:] + str(frame_probe_result.get('valid')))
+    check('tunnel FEM verifier accepts a corridor tied to the exact imported gauge and sampled ligament',
+          frame_probe_run.returncode == 0
+          and frame_probe_result.get('tunnel_valid', {}).get('status') == 'pass'
+          and frame_probe_result.get('tunnel_valid', {}).get('loads_checked') == 1,
+          str(frame_probe_result.get('tunnel_valid')))
+    check('tunnel FEM verifier blocks a mismatched gauge identity',
+          frame_probe_result.get('tunnel_wrong_gauge', {}).get('status') == 'blocker',
+          str(frame_probe_result.get('tunnel_wrong_gauge')))
+    check('tunnel FEM verifier blocks an analysis region in the wrong coordinate frame',
+          frame_probe_result.get('tunnel_wrong_analysis_frame', {}).get('status') == 'blocker',
+          str(frame_probe_result.get('tunnel_wrong_analysis_frame')))
+    check('tunnel FEM verifier flags a mesh too coarse relative to the sampled ligament',
+          frame_probe_result.get('tunnel_coarse_mesh', {}).get('status') == 'review',
+          str(frame_probe_result.get('tunnel_coarse_mesh')))
+    check('tunnel FEM verifier does not accept an unrefined corridor mesh',
+          frame_probe_result.get('tunnel_unrefined', {}).get('status') == 'unverified',
+          str(frame_probe_result.get('tunnel_unrefined')))
+    check('tunnel FEM verifier requires a baseline plus two local refinement levels',
+          frame_probe_result.get('tunnel_two_levels', {}).get('status') == 'unverified',
+          str(frame_probe_result.get('tunnel_two_levels')))
+    check('tunnel FEM verifier leaves manual/non-auto FEM without mesh convergence explicitly unverified',
+          frame_probe_result.get('tunnel_missing_auto', {}).get('status') == 'unverified',
+          str(frame_probe_result.get('tunnel_missing_auto')))
     check('independent port verifier blocks contradictory source/STEP coordinates',
           frame_probe_result.get('point_mismatch', {}).get('status') == 'blocker',
           str(frame_probe_result.get('point_mismatch')))
