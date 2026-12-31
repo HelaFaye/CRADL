@@ -82,8 +82,8 @@
   {
    "name": "a jumper shown as not reached",
    "file": "kicad-plugin/cradl_action.py",
-   "old": "                'reach': (fp.get('access') != 'none') if fp.get('jumper') else bool(fp.get('access'))}",
-   "new": "                'reach': bool(fp.get('access'))}"
+   "old": "                'role': fp.get('role', ''), 'reach': (fp.get('access') != 'none') if fp.get('jumper') else bool(fp.get('access'))}",
+   "new": "                'role': fp.get('role', ''), 'reach': bool(fp.get('access'))}"
   }
  ]
 }
