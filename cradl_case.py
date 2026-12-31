@@ -1619,6 +1619,13 @@ def main():
         if not os.path.isfile(gauge_path) or os.path.getsize(gauge_path) == 0:
             raise SystemExit('cradl_case.py: %s cable gauge STEP export failed' % cable['ref'])
         cable['record']['gauge_file'] = os.path.basename(gauge_path)
+        gauge_bounds = gauge.BoundBox
+        cable['record']['gauge_bounds_case_step_mm'] = [
+            round(float(gauge_bounds.XMin), 4), round(float(gauge_bounds.YMin), 4),
+            round(float(gauge_bounds.ZMin), 4), round(float(gauge_bounds.XMax), 4),
+            round(float(gauge_bounds.YMax), 4), round(float(gauge_bounds.ZMax), 4)]
+        cable['record']['gauge_coordinate_frame'] = 'case_step_mm'
+        cable['record']['gauge_bounds_source'] = 'translated solid cable gauge used for exported STEP'
         cable['record']['gauge_exported'] = True
     for mating in mating_tools:
         gauge = mating['shape'].copy()

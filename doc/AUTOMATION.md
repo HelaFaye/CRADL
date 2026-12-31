@@ -230,6 +230,7 @@ high-confidence classification remains separate from confidence in resulting geo
 - [x] Cross-check port-targeted `strength.json` records against the builder's canonical connector point and outward normal. Missing legacy provenance remains unverified; mismatched refs, source/final STEP coordinates, coordinate-frame labels or normals block the FEM port-provenance check. The version 4 `verify.json` schema exposes both checks.
 - [x] Fail closed on older port reports that do not record the source-to-case-STEP translation; transform legacy per-feature points only when that metadata is present.
 - [ ] Define and validate explicit connector insertion/withdrawal and cable-pull load cases with user/manufacturer-supplied force magnitudes, using the resolved connector face and cable exit Z; assess the sub-mm tunnel-edge transition with local mesh convergence before selecting any fillet or reinforcement.
+- [x] Record each translated cable-gauge STEP bounding box and frame; `cradl verify` independently compares all six bounds with the re-imported solid before using them as FEM refinement inputs.
 - [ ] Extend the geometry verifier with assembly/contact-path analysis around cable passages.
 - [x] Add evidence-gated first-pass synthesis: model-backed connectors/buttons, keep-out-backed
   antenna pockets, no courtyard-derived display openings, and an explicit snap/lip starting profile.

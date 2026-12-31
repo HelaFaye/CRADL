@@ -389,6 +389,13 @@ json.dump(results, open(%r, 'w', encoding='utf-8'), indent=2)
           and route.get('actual_exit_cad_mm') is not None
           and abs(route.get('actual_exit_cad_mm', [0, 0, 0])[0] - 23.15) < 0.1,
           str(route))
+    check('builder records the exported gauge bounds in the final case STEP frame',
+          route.get('gauge_coordinate_frame') == 'case_step_mm'
+          and route.get('gauge_bounds_source') == 'translated solid cable gauge used for exported STEP'
+          and isinstance(route.get('gauge_bounds_case_step_mm'), list)
+          and len(route['gauge_bounds_case_step_mm']) == 6
+          and all(isinstance(value, (int, float)) for value in route['gauge_bounds_case_step_mm']),
+          str({key: route.get(key) for key in ('gauge_coordinate_frame', 'gauge_bounds_case_step_mm', 'gauge_bounds_source')}))
     check('cable envelope is collision-free against assembly and protected case features',
           route.get('assembly_collision_free') is True
           and route.get('assembly_collisions') == []
@@ -453,10 +460,13 @@ out = %r
 front = Part.read(out + "/front.step")
 gauge = Part.read(out + "/cable-route-J10.step")
 mating = Part.read(out + "/mating-gauge-J12.step")
+gb = gauge.BoundBox
+gauge_bounds = [gb.XMin, gb.YMin, gb.ZMin, gb.XMax, gb.YMax, gb.ZMax]
 # Model frame is x=X, y=-Y, z=0 at the front board face. The tunnel should be
 # air in the right wall and material immediately beside the cable envelope.
 result = {
     "gauge_valid": gauge.isValid() and bool(gauge.Solids),
+    "gauge_bounds_case_step_mm": [round(float(v), 4) for v in gauge_bounds],
     "mating_gauge_valid": mating.isValid() and bool(mating.Solids),
     "wall_center_is_open": not front.isInside(App.Vector(front.BoundBox.XMax - 0.75, gauge.BoundBox.Center.y, gauge.BoundBox.Center.z), 0.01, True),
     "wall_beside_is_solid": front.isInside(App.Vector(front.BoundBox.XMax - 0.75, gauge.BoundBox.Center.y - 4.0, gauge.BoundBox.Center.z), 0.01, True),
@@ -470,6 +480,10 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
     probe_result = json.load(open(probe_result_path, encoding='utf-8')) if os.path.isfile(probe_result_path) else {}
     check('STEP probe finds the cable hole through the side wall without removing adjacent wall material',
           probed.returncode == 0 and probe_result.get('gauge_valid') is True
+          and isinstance(route.get('gauge_bounds_case_step_mm'), list)
+          and len(route.get('gauge_bounds_case_step_mm')) == 6
+          and max(abs(probe_result.get('gauge_bounds_case_step_mm', [0] * 6)[i] -
+                      route['gauge_bounds_case_step_mm'][i]) for i in range(6)) <= 0.03
           and probe_result.get('wall_center_is_open') is True
           and probe_result.get('wall_beside_is_solid') is True,
           (probed.stdout + probed.stderr)[-800:] + str(probe_result))

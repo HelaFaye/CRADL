@@ -664,6 +664,7 @@ def verify(out_dir, config=None):
     cable_routes = report.get('cable_routes', [])
     cable_route_results = []
     cable_gauges = {}
+    cable_gauge_bounds = {}
     if not isinstance(cable_routes, list):
         add('cable_routes', 'blocker', 'The builder cable-route report is malformed.',
             ['report.json cable_routes=%r.' % cable_routes],
@@ -701,6 +702,44 @@ def verify(out_dir, config=None):
                             route_errors.append('Cable gauge STEP did not import as a valid solid.')
                         else:
                             cable_gauges[ref] = gauge
+                            gb = gauge.BoundBox
+                            actual_gauge_bounds = [float(gb.XMin), float(gb.YMin), float(gb.ZMin),
+                                                   float(gb.XMax), float(gb.YMax), float(gb.ZMax)]
+                            cable_gauge_bounds[ref] = [round(value, 4) for value in actual_gauge_bounds]
+                            declared_bounds = route.get('gauge_bounds_case_step_mm')
+                            declared_frame = route.get('gauge_coordinate_frame')
+                            if declared_bounds is None:
+                                add('cable_gauge_frame:' + ref, 'unverified',
+                                    'The exported cable gauge is valid, but its builder report has no final STEP-frame bounds.',
+                                    ['The exact gauge geometry was imported from %s.' % gauge_name],
+                                    'Rebuild with canonical gauge_bounds_case_step_mm metadata before using this route as a local FEM refinement region.')
+                            elif (declared_frame != 'case_step_mm'
+                                  or not isinstance(declared_bounds, (list, tuple))
+                                  or len(declared_bounds) != 6
+                                  or not all(finite(value) for value in declared_bounds)
+                                  or float(declared_bounds[0]) >= float(declared_bounds[3])
+                                  or float(declared_bounds[1]) >= float(declared_bounds[4])
+                                  or float(declared_bounds[2]) >= float(declared_bounds[5])):
+                                add('cable_gauge_frame:' + ref, 'blocker',
+                                    'The builder cable gauge bounds are malformed or use the wrong coordinate frame.',
+                                    ['frame=%r bounds=%r' % (declared_frame, declared_bounds)],
+                                    'Regenerate report.json from the exact exported gauge in case_step_mm.')
+                            else:
+                                deltas = [abs(actual_gauge_bounds[index] - float(declared_bounds[index]) )
+                                          for index in range(6)]
+                                if max(deltas) > 0.03:
+                                    add('cable_gauge_frame:' + ref, 'blocker',
+                                        'The gauge bounds in report.json disagree with the re-imported exported STEP gauge.',
+                                        ['Declared bounds: %s.' % declared_bounds,
+                                         'Imported bounds: %s.' % [round(value, 4) for value in actual_gauge_bounds],
+                                         'Maximum absolute delta mm: %.4f.' % max(deltas)],
+                                        'Check the builder transform and regenerate the exported gauge report.')
+                                else:
+                                    add('cable_gauge_frame:' + ref, 'pass',
+                                        'The gauge bounds match the re-imported exported cable STEP in the final case frame.',
+                                        ['Coordinate frame: case_step_mm.',
+                                         'Bounds mm: %s.' % [round(value, 4) for value in actual_gauge_bounds],
+                                         'Maximum absolute delta mm: %.4f.' % max(deltas)])
                     except Exception as ex:
                         route_errors.append('Cable gauge STEP import failed: %s: %s.' % (type(ex).__name__, ex))
             if gauge is not None:
@@ -1135,6 +1174,7 @@ def verify(out_dir, config=None):
         'cable_path_wall_thickness': cable_path_wall_thickness,
         'cable_exit_wall_thickness': cable_exit_wall_thickness,
         'cable_routes': cable_route_results if isinstance(cable_routes, list) else [],
+        'cable_gauge_bounds_case_step_mm': cable_gauge_bounds,
         'checks': checks,
     }
 
