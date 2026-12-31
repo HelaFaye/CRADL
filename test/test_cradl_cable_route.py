@@ -284,6 +284,7 @@ if not isinstance(layers, list) or not layers:
     raise RuntimeError('J10 cable route has no affected_case_layers entry')
 piece_name = base['files'][layers[0]]
 piece_shape = Part.read(os.path.join(os.path.dirname(%r), piece_name + '.step'))
+results['front_piece_solid_count'] = len(piece_shape.Solids)
 pb = piece_shape.BoundBox
 piece_bounds = [float(pb.XMin), float(pb.YMin), float(pb.ZMin),
                 float(pb.XMax), float(pb.YMax), float(pb.ZMax)]
@@ -362,10 +363,16 @@ json.dump(results, open(%r, 'w', encoding='utf-8'), indent=2)
     check('independent port verifier passes complete builder frame data',
           frame_probe_run.returncode == 0 and frame_probe_result.get('valid', {}).get('status') == 'pass',
           (frame_probe_run.stdout + frame_probe_run.stderr)[-600:] + str(frame_probe_result.get('valid')))
+    check('frame probe records the exported front piece solid count',
+          frame_probe_run.returncode == 0
+          and isinstance(frame_probe_result.get('front_piece_solid_count'), int)
+          and frame_probe_result.get('front_piece_solid_count', 0) > 0,
+          str(frame_probe_result.get('front_piece_solid_count')))
     check('tunnel FEM verifier accepts a corridor tied to the exact imported gauge and sampled ligament',
           frame_probe_run.returncode == 0
           and frame_probe_result.get('tunnel_valid', {}).get('status') == 'pass'
-          and frame_probe_result.get('tunnel_valid', {}).get('loads_checked') == 1,
+          and frame_probe_result.get('tunnel_valid', {}).get('loads_checked') == 1
+          and any(str(item).startswith('J10/') for item in frame_probe_result.get('tunnel_valid', {}).get('evidence', [])),
           str(frame_probe_result.get('tunnel_valid')))
     check('tunnel FEM verifier blocks a mismatched gauge identity',
           frame_probe_result.get('tunnel_wrong_gauge', {}).get('status') == 'blocker',

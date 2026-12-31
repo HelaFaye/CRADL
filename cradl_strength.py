@@ -628,12 +628,17 @@ def rigid_body_component_supports(m, ib, dofs):
             continue
         component_dofs = np.unique(element_dofs[:, elements])
         constrained = np.intersect1d(constrained_all, component_dofs)
+        vertices = np.flatnonzero(labels == component)
+        points = m.p[:, vertices]
+        bounds = [float(points[axis].min()) for axis in range(3)] + [
+            float(points[axis].max()) for axis in range(3)]
         supports.append({
             'component': int(component),
             'tetrahedra': int(elements.size),
             'dofs': int(component_dofs.size),
             'constrained_dofs': int(constrained.size),
             'rigid_body_rank': rigid_body_support_rank(ib, constrained),
+            'bounds_case_step_mm': [round(value, 4) for value in bounds],
         })
     return supports
 
@@ -659,9 +664,10 @@ def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
             dofs.append(ib.get_dofs(bf[on]).all('u^3'))
     D = np.unique(np.concatenate(dofs)) if dofs else np.array([], dtype=int)
     component_supports = rigid_body_component_supports(m, ib, D)
-    support_summary = ', '.join('component %d: %d/6 (%d/%d constrained DOFs)' %
+    support_summary = ', '.join('component %d: %d/6 (%d/%d constrained DOFs), bounds %s' %
                                 (item['component'], item['rigid_body_rank'],
-                                 item['constrained_dofs'], item['dofs'])
+                                 item['constrained_dofs'], item['dofs'],
+                                 item['bounds_case_step_mm'])
                                 for item in component_supports)
     say('  supports: %d fixed boundary facets, %d constrained DOFs; %d mesh component(s): %s' %
         (int(fixed.sum()), len(D), len(component_supports), support_summary))

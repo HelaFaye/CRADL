@@ -57,10 +57,16 @@ and iterate or ask for the missing information rather than silently invent it.
   contained a brittle route lookup (`item['ref']`) and a redundant import after dynamically loading
   `cradl_verify`; both are corrected here. The same run's prior FEM evidence showed enormous
   displacement, zero stress in the selected exit corridor, and nonconverged mesh comparisons for the
-  test-only 1 N probe. That result is not accepted as mechanically meaningful. The solver now checks all six rigid-body modes separately on every connected mesh component, and
-  regression tests cover a free body, parting-plane-normal-only support, and a disconnected floating
-  STEP solid. Acceptance remains pending until a fresh exact-head run passes the fixture probes and
-  produces finite, supported FEM results across all three mesh levels.
+  test-only 1 N probe. That result is not accepted as mechanically meaningful. The solver checks all six rigid-body modes
+  separately on every connected mesh component. Run #294 reported three front-piece mesh components,
+  one with rank 3/6, and correctly rejected the FEM solve. The next probe records each component's
+  case-STEP bounds and imported STEP solid count to distinguish disconnected CAD solids from a
+  meshing/topology split. Regression tests cover a free body, parting-plane-normal-only support, and a
+  disconnected floating STEP solid. Run #294 also isolated the remaining frame-probe KeyError to the
+  tunnel verifier's evidence formatter: route-load evidence records omitted the `ref` field that the
+  formatter indexed. The result record now carries that reference, and the probe asserts that returned
+  evidence is route-labelled. Acceptance remains pending until a fresh exact-head run passes all
+  probes and produces finite, supported FEM results across three mesh levels.
 - CI changes already on this branch are supporting infrastructure, not the definition of this work.
 
 ## What CRADL already does

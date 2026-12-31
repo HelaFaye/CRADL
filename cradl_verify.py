@@ -807,7 +807,7 @@ def validate_strength_tunnel_provenance(strength, report, cable_gauge_bounds,
             edge = float(max_edge)
             ratio = edge / thickness
             route_load_keys.append({
-                'load': load_name, 'piece': piece,
+                'ref': ref, 'load': load_name, 'piece': piece,
                 'tunnel_stress_mpa': float(local_stress),
                 'element_count': element_count,
                 'max_element_edge_mm': edge,
