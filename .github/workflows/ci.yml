@@ -132,11 +132,21 @@ jobs:
           echo "CRADL_FREECADCMD=$FREECADCMD" >> "$GITHUB_ENV"
           mkdir -p "$FREECAD_USER_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME"
           "$FREECADCMD" "import FreeCAD, Part; print('FreeCAD ' + str(FreeCAD.Version()))"
+      - name: Prepare finite-element Python
+        run: |
+          python3 -m venv "$RUNNER_TEMP/cradl-fem-venv"
+          "$RUNNER_TEMP/cradl-fem-venv/bin/python" -m pip install --disable-pip-version-check --upgrade pip
+          "$RUNNER_TEMP/cradl-fem-venv/bin/python" -m pip install --disable-pip-version-check \
+            numpy scipy gmsh scikit-fem meshio pyamg
+          "$RUNNER_TEMP/cradl-fem-venv/bin/python" -c "import numpy, scipy, gmsh, skfem, meshio, pyamg; print('CRADL FEM runtime ready')"
+          echo "CRADL_FEM_PYTHON=$RUNNER_TEMP/cradl-fem-venv/bin/python" >> "$GITHUB_ENV"
       - name: Require both real-build tools
         run: |
           test -x "$CRADL_FREECADCMD"
           command -v kicad-cli
           kicad-cli version
+          test -x "$CRADL_FEM_PYTHON"
+          "$CRADL_FEM_PYTHON" -c "import gmsh, skfem; print('FEM dependencies available')"
       - name: Build the case and probe the STEP geometry
         run: python3 test/test_cradl_case_access.py
       - name: Route a real connector cable through the conformal case
