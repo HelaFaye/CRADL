@@ -277,7 +277,7 @@ results['fem_no_port_loads'] = cradl_verify.validate_strength_port_provenance({'
 # Validate tunnel-region FEM provenance against the real J10 gauge and front piece exported by this build.
 route = next(item for item in base['cable_routes'] if item['ref'] == 'J10')
 piece_name = base['files'][route['affected_case_layers'][0]]
-piece_shape = Part.read(os.path.join(os.path.dirname(%r), piece_name + '.step'))
+piece_shape = Part.read(os.path.join(%r, piece_name + '.step'))
 pb = piece_shape.BoundBox
 piece_bounds = [float(pb.XMin), float(pb.YMin), float(pb.ZMin),
                 float(pb.XMax), float(pb.YMax), float(pb.ZMax)]
@@ -581,6 +581,16 @@ result = {
     "mating_aperture_is_open": not front.isInside(App.Vector(front.BoundBox.XMax - 0.75, -10.0, 5.0), 0.01, True),
     "mating_aperture_wall_is_retained": front.isInside(App.Vector(front.BoundBox.XMax - 0.75, -14.0, 5.0), 0.01, True),
 }
+# A curved annular wall is a controlled reference for the normal-ray thickness sampler.
+import cradl_verify
+outer = Part.makeCylinder(10.0, 6.0, App.Vector(0, 0, 0), App.Vector(0, 0, 1))
+inner = Part.makeCylinder(9.7, 6.0, App.Vector(0, 0, 0), App.Vector(0, 0, 1))
+curved_wall = outer.cut(inner)
+curved_sample = cradl_verify.sampled_wall_thickness(
+    curved_wall, max_samples=256, deflection_mm=0.1,
+    region_box=[8.5, -1.5, 0.2, 10.2, 1.5, 5.8],
+    normal_axis=[1.0, 0.0, 0.0], normal_alignment_threshold=0.70)
+result['curved_wall_sample'] = curved_sample
 json.dump(result, open(out + "/probe-cable.json", "w"))
 ''' % out)
     probed = subprocess.run(fc + [probe], capture_output=True, text=True, timeout=300)
@@ -602,6 +612,14 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
     check('exported physical plug gauge is a valid STEP solid',
           probed.returncode == 0 and probe_result.get('mating_gauge_valid') is True,
           str(probe_result))
+    curved_sample = probe_result.get('curved_wall_sample', {})
+    check('normal-ray sampler resolves a curved 0.3 mm annular wall',
+          probed.returncode == 0 and curved_sample.get('status') == 'sampled'
+          and curved_sample.get('resolved_samples', 0) > 0
+          and curved_sample.get('minimum_sampled_mm') is not None
+          and abs(curved_sample.get('minimum_sampled_mm', 0.0) - 0.3) < 0.12
+          and curved_sample.get('guaranteed_global_minimum') is False,
+          str(curved_sample))
     # Test-only FEM cable-pull loads verify the numerical pipeline; 1 N is not an application/design force.
     fem_python = cli.find_fem_python()
     if not fem_python:

@@ -221,9 +221,11 @@ try:
     malformed_metrics_failed = False
 except ValueError:
     malformed_metrics_failed = True
+matching_mesh_check = ca.compare_mesh_metrics(coarse_metrics, fine_metrics, 10.0)
 check('mesh convergence includes tunnel-corridor stress for cable-port loads',
       'tunnel_stress_mpa' in coarse_metrics['grip wall [wall]']
-      and 'tunnel_stress_mpa' in mesh_check['by_load']['grip wall [wall]'], str(mesh_check))
+      and matching_mesh_check['converged']
+      and 'tunnel_stress_mpa' in matching_mesh_check['by_load']['grip wall [wall]'], str(matching_mesh_check))
 missing_tunnel_metric = copy.deepcopy(coarse)
 missing_tunnel_metric['resins'][0]['rows'][1]['tunnel_stress_mpa'] = None
 try:
