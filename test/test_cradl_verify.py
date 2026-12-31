@@ -105,5 +105,10 @@ missing_row = cv.validate_strength_force_directions({'loads': []}, explicit_conf
 check('configured load with no corresponding result remains unverified',
       missing_row['status'] == 'unverified', str(missing_row))
 
+ambiguous_config = {'loads': [config()['loads'][0], config()['loads'][0]]}
+ambiguous_check = cv.validate_strength_force_directions(explicit_strength, ambiguous_config)
+check('ambiguous same-name load identities remain unverified rather than contradicting FEM data',
+      ambiguous_check['status'] == 'unverified', str(ambiguous_check))
+
 print('%d failure(s)' % fails)
 sys.exit(1 if fails else 0)

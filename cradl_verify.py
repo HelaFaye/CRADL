@@ -138,7 +138,7 @@ def validate_strength_force_directions(strength, config=None, read_error=None):
                 if len(matches) == 0:
                     errors.append('FEM result %s/%s does not match a configured load.' % (name, piece))
                 elif len(matches) > 1:
-                    errors.append('Configured load identity %s/%s is ambiguous.' % (name, piece))
+                    reviews.append('Configured load identity %s/%s is ambiguous; this FEM row cannot be attributed to one configured load.' % (name, piece))
                 else:
                     config_item = matches[0]
                     records_by_key.setdefault(key, []).append(index)
