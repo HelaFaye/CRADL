@@ -185,10 +185,11 @@ try:
     frame_probe = os.path.join(T, 'port-frame-verifier-probe.py')
     frame_probe_json = os.path.join(T, 'port-frame-verifier-probe.json')
     with open(frame_probe, 'w', encoding='utf-8') as stream:
-        stream.write('''import copy, json, sys
+        stream.write('''import copy, json, os, sys, Part
 sys.path.insert(0, %r)
 import cradl_verify
 base = json.load(open(%r, encoding='utf-8'))
+verify = json.load(open(%r, encoding='utf-8'))
 results = {}
 results['valid'] = cradl_verify.validate_connector_port_frames(base)
 bad = copy.deepcopy(base)
@@ -264,8 +265,84 @@ legacy_strength_report = {key: value for key, value in base.items() if key != 'c
 results['fem_legacy_report'] = cradl_verify.validate_strength_port_provenance(
     strength_good, legacy_strength_report)
 results['fem_no_port_loads'] = cradl_verify.validate_strength_port_provenance({'loads': []}, base)
+
+# Validate tunnel-region FEM provenance against the real J10 gauge and front piece exported by this build.
+route = next(item for item in base['cable_routes'] if item['ref'] == 'J10')
+piece_name = base['files'][route['affected_case_layers'][0]]
+piece_shape = Part.read(os.path.join(os.path.dirname(%r), piece_name + '.step'))
+pb = piece_shape.BoundBox
+piece_bounds = [float(pb.XMin), float(pb.YMin), float(pb.ZMin),
+                float(pb.XMax), float(pb.YMax), float(pb.ZMax)]
+gauge_bounds = verify['cable_gauge_bounds_case_step_mm']['J10']
+margin = 2.5
+gx0, gy0, gz0, gx1, gy1, gz1 = [float(v) for v in gauge_bounds]
+px0, py0, pz0, px1, py1, pz1 = piece_bounds
+analysis = [max(px0, gx0-margin), max(py0, gy0-margin), max(pz0, gz0-margin),
+            min(px1, gx1+margin), min(py1, gy1+margin), min(pz1, gz1+margin)]
+if route['wall'] == 'right':
+    analysis[0], analysis[3] = max(analysis[0], px1-margin), px1
+elif route['wall'] == 'left':
+    analysis[0], analysis[3] = px0, min(analysis[3], px0+margin)
+elif route['wall'] == 'top':
+    analysis[1], analysis[4] = max(analysis[1], py1-margin), py1
+else:
+    analysis[1], analysis[4] = py0, min(analysis[4], py0+margin)
+sample = verify['cable_path_wall_thickness']['J10']['pieces'][piece_name]
+sampled_ligament = float(sample['minimum_sampled_mm'])
+good_edge = min(0.14, sampled_ligament * 0.4)
+strength_good['loads'][0].update({
+    'piece': piece_name, 'governs': 'wall',
+    'tunnel_region': {
+        'status': 'sampled_refined', 'ref': 'J10', 'wall': route['wall'],
+        'gauge_file': route['gauge_file'], 'gauge_coordinate_frame': 'case_step_mm',
+        'gauge_bounds_case_step_mm': list(gauge_bounds),
+        'analysis_coordinate_frame': 'case_step_mm',
+        'analysis_bounds_case_step_mm': [round(float(v), 6) for v in analysis],
+        'piece_mesh_bounds_case_step_mm': [round(float(v), 6) for v in piece_bounds],
+        'margin_mm': margin, 'element_count': 240, 'max_von_mises_mpa': 12.0,
+        'max_element_edge_mm': good_edge, 'target_element_mm': 0.15,
+    },
+})
+auto_good = {
+    'strength': {
+        'mesh_convergence': {
+            'converged': True, 'tolerance_percent': 10.0,
+            'levels': [
+                {'loads': {'cable pull [wall]': {'tunnel_stress_mpa': 12.0}}},
+                {'loads': {'cable pull [wall]': {'tunnel_stress_mpa': 12.4}}},
+                {'loads': {'cable pull [wall]': {'tunnel_stress_mpa': 12.5}}},
+            ],
+        },
+    },
+}
+samples = verify['cable_path_wall_thickness']
+imported_gauges = verify['cable_gauge_bounds_case_step_mm']
+results['tunnel_valid'] = cradl_verify.validate_strength_tunnel_provenance(
+    strength_good, base, imported_gauges, samples, auto_good)
+bad_tunnel = copy.deepcopy(strength_good)
+bad_tunnel['loads'][0]['tunnel_region']['gauge_file'] = 'wrong.step'
+results['tunnel_wrong_gauge'] = cradl_verify.validate_strength_tunnel_provenance(
+    bad_tunnel, base, imported_gauges, samples, auto_good)
+bad_tunnel = copy.deepcopy(strength_good)
+bad_tunnel['loads'][0]['tunnel_region']['analysis_coordinate_frame'] = 'assembly_step_mm'
+results['tunnel_wrong_analysis_frame'] = cradl_verify.validate_strength_tunnel_provenance(
+    bad_tunnel, base, imported_gauges, samples, auto_good)
+bad_tunnel = copy.deepcopy(strength_good)
+bad_tunnel['loads'][0]['tunnel_region']['max_element_edge_mm'] = sampled_ligament * 0.7
+results['tunnel_coarse_mesh'] = cradl_verify.validate_strength_tunnel_provenance(
+    bad_tunnel, base, imported_gauges, samples, auto_good)
+bad_tunnel = copy.deepcopy(strength_good)
+bad_tunnel['loads'][0]['tunnel_region']['status'] = 'sampled_unrefined'
+results['tunnel_unrefined'] = cradl_verify.validate_strength_tunnel_provenance(
+    bad_tunnel, base, imported_gauges, samples, auto_good)
+bad_auto = copy.deepcopy(auto_good)
+bad_auto['strength']['mesh_convergence']['levels'] = bad_auto['strength']['mesh_convergence']['levels'][:2]
+results['tunnel_two_levels'] = cradl_verify.validate_strength_tunnel_provenance(
+    strength_good, base, imported_gauges, samples, bad_auto)
+results['tunnel_missing_auto'] = cradl_verify.validate_strength_tunnel_provenance(
+    strength_good, base, imported_gauges, samples, None)
 json.dump(results, open(%r, 'w', encoding='utf-8'), indent=2)
-''' % (ROOT, report_path, frame_probe_json))
+''' % (ROOT, report_path, verify_path, out, frame_probe_json))
     frame_probe_run = subprocess.run(fc + [frame_probe], capture_output=True, text=True, timeout=300)
     frame_probe_result = json.load(open(frame_probe_json, encoding='utf-8')) if os.path.isfile(frame_probe_json) else {}
     check('independent port verifier passes complete builder frame data',
