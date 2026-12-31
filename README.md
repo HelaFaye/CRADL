@@ -413,7 +413,12 @@ there is no room for that, a rib in its place.
   select the applied force direction. An optional `force_direction` supplies a finite unit XYZ vector in
   case STEP axes; it overrides the cardinal vector implied by `push`, while `push` continues to select the
   loaded face. Connector forces are not inferred: enter and validate insertion,
-  withdrawal or cable-pull magnitudes from the actual application. The touch carrier's: a thumb (20 N)
+  withdrawal or cable-pull magnitudes from the actual application. `cradl verify` independently
+  cross-checks every recorded FEM force vector against the originating load: unit length, finite
+  components, the `case_step_axes` frame, explicit-versus-Push provenance, and agreement with the
+  configured vector or cardinal Push direction. Missing legacy evidence remains unverified;
+  contradictory vector provenance blocks verification. This is a traceability check, not a claim
+  that the chosen force magnitude or mechanical model represents the real application. The touch carrier's: a thumb (20 N)
   on the back over the antenna's air pocket and over the Supermini, a finger (20 N) on the front's
   frame either side of the screen, a grip (30 N) squeezing the front's long side.
 - **Solved** by finite elements (gmsh's mesh of each piece's STEP, quadratic tetrahedra in

@@ -28,8 +28,9 @@ and iterate or ask for the missing information rather than silently invent it.
 - The stale suggestion-mutation definitions were repaired without weakening the mutation gate.
   Connector source/STEP frames, outward normals, direct no-gauge mating faces and plug-gauged faces
   are covered by the FreeCAD/KiCad cable-route fixture.
-- The version 5 `cradl verify` gate validates connector frames, port-targeted FEM provenance,
-  cable-gauge bounds, and local cable-exit FEM corridor evidence. It checks the re-imported gauge,
+- The version 6 `cradl verify` gate validates connector frames, port-targeted FEM provenance,
+  independently cross-checks each applied FEM force vector against its configured load or cardinal
+  Push default, and validates cable-gauge bounds and local cable-exit FEM corridor evidence. It checks the re-imported gauge,
   selected exit-wall boundary, affected-piece bounds, sampled local ligament, local tetra-edge size
   and three-level tunnel-stress convergence. Missing evidence is unverified; contradictory geometry
   blocks; coarse local mesh resolution is a review signal, not a material-strength limit.
@@ -37,15 +38,19 @@ and iterate or ask for the missing information rather than silently invent it.
   local peak stress, element count and maximum tetra edge per cable-port load. Automatic mesh
   convergence compares local tunnel stress alongside global stress/deflection; cable-port cases
   require a sizing baseline plus two local refinements.
-- The real FreeCAD/KiCad cable-route fixture now adds a test-only 1 N cable-pull FEM probe over three
+- The real FreeCAD/KiCad cable-route fixture adds a test-only 1 N cable-pull FEM probe over three
   mesh levels. That magnitude is a numerical regression input, not a presumed product load. The same
-  FreeCAD probe also checks a known 0.3 mm curved annular-wall sample against the normal-ray sampler.
-- CI provisions `CRADL_FEM_PYTHON` for the real-geometry job. Exact-head runs #280/#281 were the first
-  FEM-enabled acceptance attempts; #280's unit tests exposed the stale duplicate mesh assertion, and
-  #281's tests were checked while the real FreeCAD FEM job was still running. Those are fixed on the
-  current branch; exact-head run #282 (`da1ffec`) is in progress for the curved-wall check, and #283
-  (`8a70a9b`) removes the duplicate assertion. The current exact head is `da1ffec`; do not claim
-  acceptance until its four jobs complete and the real three-level FEM output is inspected.
+  FreeCAD probe checks a known 0.3 mm curved annular-wall sample against the normal-ray sampler.
+- The Loads model keeps the selected face (`push`) separate from the applied force vector. An optional
+  finite unit XYZ `force_direction` is expressed in final case STEP axes; blank retains the legacy
+  cardinal Push direction. `strength.json` records the resolved vector, `case_step_axes` frame and
+  `explicit`/`push` source. Version 6 `cradl verify` now independently checks vector shape, finiteness,
+  unit length, frame, source semantics and agreement with the exact configured load. It reports missing
+  legacy evidence as unverified and contradictory provenance as a blocker.
+- CI provisions `CRADL_FEM_PYTHON` for the real-geometry job. The last observed pre-verifier exact-head
+  run was #286 on `f4c9e46`: unit tests and KiCad 9/10 passed while mutation and real cable-route/FEM
+  integration were still running. The force-vector verifier and its new tests require a fresh exact-head
+  run; do not claim acceptance until its full matrix and the real three-level FEM output pass.
 - CI changes already on this branch are supporting infrastructure, not the definition of this work.
 
 ## What CRADL already does
@@ -235,7 +240,10 @@ high-confidence classification remains separate from confidence in resulting geo
 - [x] Compare the selected-wall-normal sample with the tunnel-edge sample near J10: the synthetic regression records a 0.301 mm tunnel-edge sample and a separate 1.600 mm normal-aligned sidewall sample matching its configured 1.6 mm wall. Keep both results; do not treat the tunnel-edge value as the wall thickness or discard it as harmless.
 - [x] Add optional `loads[].z_mm` for sidewall FE patches so insertion/cable loads can act at the measured connector port height; the user still supplies force, direction, patch radius, deflection limit and governing wall parameter. Unset Z uses the resolved port height for `at: port REF`, otherwise the piece mid-height.
 - [x] Add `at: port REF` as a sidewall load location, transforming source assembly-STEP coordinates by the recorded case STEP translation before exposing them to the Loads tab/FEM solver. `load_port_step()` is the frame-explicit API; `load_port_cad()` remains a compatibility alias. Unset `z_mm` uses transformed port Z; `strength.json` retains source and STEP-frame provenance.
-- [x] Record each connector face's outward unit normal in final case STEP axes, show it beside the Loads-tab port, and include it in FEM provenance as reference only; it does not set a force direction or invent a force magnitude.
+- [x] Record each connector face's outward unit normal in final case STEP axes, show it beside the Loads-tab port, and include it in FEM provenance as geometry reference only; it does not silently set a force direction or invent a force magnitude.
+- [x] Separate the load face (`push`) from the applied force vector with optional finite unit `loads[].force_direction` in final case STEP XYZ; preserve cardinal Push behavior when the field is blank and record resolved vector/frame/source in `strength.json`.
+- [x] Independently verify FEM force-vector length, finiteness, case-STEP frame, explicit-versus-Push provenance, and agreement with the configured load; missing legacy records remain unverified and contradictions block verification.
+- [x] Add focused verifier regressions for explicit oblique vectors, Push-derived cardinal vectors, malformed/non-unit vectors, frame/source mismatch, stale or missing records, and configured-load mismatches; add Loads-tab save/reload coverage for custom directions and mutation definitions for both gates.
 - [x] Add an independent `cradl verify` gate for canonical connector port metadata: source-to-STEP point agreement, unique refs, explicit coordinate-frame labels, and measured outward-axis unit/frame consistency. Legacy or incomplete provenance stays unverified; contradictory metadata blocks verification.
 - [x] Cross-check port-targeted `strength.json` records against the builder's canonical connector point and outward normal. Missing legacy provenance remains unverified; mismatched refs, source/final STEP coordinates, coordinate-frame labels or normals block the FEM port-provenance check. The version 4 `verify.json` schema exposes both checks.
 - [x] Fail closed on older port reports that do not record the source-to-case-STEP translation; transform legacy per-feature points only when that metadata is present.

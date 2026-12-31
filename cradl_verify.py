@@ -18,13 +18,235 @@ import sys
 import Part
 import FreeCAD as App
 
-VERSION = 5
+VERSION = 6
 
 
 def finite(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
+
+
+PUSH_FORCE_DIRECTIONS = {
+    '+x': (1.0, 0.0, 0.0), '-x': (-1.0, 0.0, 0.0),
+    '+y': (0.0, 1.0, 0.0), '-y': (0.0, -1.0, 0.0),
+    '+z': (0.0, 0.0, 1.0), '-z': (0.0, 0.0, -1.0),
+}
+
+
+def validate_strength_force_directions(strength, config=None, read_error=None):
+    """Independently compare recorded FEM vectors with configured loads and Push semantics.
+
+    This validates vector provenance and internal consistency, not the physical correctness of
+    user-supplied forces, boundary conditions, materials, or mechanical adequacy.
+    """
+    if read_error:
+        return {
+            'status': 'blocker', 'load_rows_checked': 0,
+            'evidence': ['strength.json exists but could not be read: %s' % read_error],
+            'summary': 'FEM force-direction provenance cannot be read.',
+            'next_step': 'Regenerate strength.json and inspect the FEM output.',
+        }
+
+    errors = []
+    reviews = []
+    configured_by_key = {}
+    configured_rows = []
+    config_available = config is not None
+    if config_available and not isinstance(config, dict):
+        errors.append('The supplied CRADL config is not an object.')
+        config_available = False
+    if config_available:
+        configured = config.get('loads', [])
+        if configured is None:
+            configured = []
+        if not isinstance(configured, list):
+            errors.append('CRADL config loads is not a list.')
+            configured = []
+        for config_index, item in enumerate(configured):
+            if not isinstance(item, dict):
+                errors.append('CRADL config loads[%d] is not an object.' % config_index)
+                continue
+            name = item.get('name')
+            piece = item.get('piece')
+            if not isinstance(name, str) or not name.strip() or not isinstance(piece, str) or not piece.strip():
+                errors.append('CRADL config loads[%d] needs non-empty name and piece fields.' % config_index)
+                continue
+            key = (name, piece)
+            configured_rows.append((key, item))
+            configured_by_key.setdefault(key, []).append(item)
+            push = item.get('push')
+            if not isinstance(push, str) or push not in PUSH_FORCE_DIRECTIONS:
+                errors.append('Configured load %s/%s has invalid Push direction %r.' % (name, piece, push))
+            explicit = item.get('force_direction')
+            if explicit is not None:
+                if (not isinstance(explicit, (list, tuple)) or len(explicit) != 3
+                        or not all(finite(value) for value in explicit)):
+                    errors.append('Configured load %s/%s force_direction is not three finite numbers.' % key)
+                else:
+                    explicit_length = math.sqrt(sum(float(value) ** 2 for value in explicit))
+                    if abs(explicit_length - 1.0) > 1e-4:
+                        errors.append('Configured load %s/%s force_direction is not unit length.' % key)
+
+    if strength is None:
+        if errors:
+            return {
+                'status': 'blocker', 'load_rows_checked': 0, 'evidence': errors,
+                'summary': 'Configured FEM force-direction inputs are malformed.',
+                'next_step': 'Correct the load configuration before running FEM.',
+            }
+        if config_available and not configured_rows:
+            return {
+                'status': 'pass', 'load_rows_checked': 0,
+                'evidence': ['No FEM load cases are configured.'],
+                'summary': 'No applied force directions require verification.',
+                'next_step': None,
+            }
+        return {
+            'status': 'unverified', 'load_rows_checked': 0,
+            'evidence': ['No strength.json is available to verify applied force directions.'],
+            'summary': 'Configured FEM force directions have not been solved and recorded.',
+            'next_step': 'Run cradl strength with the current configuration and retain strength.json.',
+        }
+    if not isinstance(strength, dict) or not isinstance(strength.get('loads'), list):
+        return {
+            'status': 'blocker', 'load_rows_checked': 0,
+            'evidence': errors + ['strength.json must be an object containing a loads list.'],
+            'summary': 'FEM force-direction output is malformed.',
+            'next_step': 'Regenerate strength.json and inspect the FEM output.',
+        }
+
+    if not config_available:
+        reviews.append('The CRADL config was not supplied; explicit vectors cannot be compared with their configured inputs.')
+    records_by_key = {}
+    checked = 0
+    explicit_checked = 0
+    push_checked = 0
+    for index, result in enumerate(strength['loads']):
+        if not isinstance(result, dict):
+            errors.append('strength.loads[%d] is not an object.' % index)
+            continue
+        name = result.get('load')
+        piece = result.get('piece')
+        config_item = None
+        key = (name, piece)
+        if config_available:
+            if not isinstance(name, str) or not isinstance(piece, str):
+                errors.append('strength.loads[%d] is missing its load name or piece.' % index)
+            else:
+                matches = configured_by_key.get(key, [])
+                if len(matches) == 0:
+                    errors.append('FEM result %s/%s does not match a configured load.' % (name, piece))
+                elif len(matches) > 1:
+                    errors.append('Configured load identity %s/%s is ambiguous.' % (name, piece))
+                else:
+                    config_item = matches[0]
+                    records_by_key.setdefault(key, []).append(index)
+        push = result.get('push')
+        if push is None:
+            reviews.append('FEM result %d omits its cardinal Push direction.' % index)
+        elif not isinstance(push, str) or push not in PUSH_FORCE_DIRECTIONS:
+            errors.append('FEM result %d has invalid Push direction %r.' % (index, push))
+        if config_item is not None and push is not None and push != config_item.get('push'):
+            errors.append('FEM result %s/%s Push direction disagrees with the configured load.' % (name, piece))
+
+        source = result.get('force_direction_source')
+        expected_direction = None
+        expected_source = None
+        if config_item is not None:
+            explicit = config_item.get('force_direction')
+            if explicit is not None:
+                expected_source = 'explicit'
+                if (isinstance(explicit, (list, tuple)) and len(explicit) == 3
+                        and all(finite(value) for value in explicit)):
+                    expected_direction = [float(value) for value in explicit]
+            else:
+                expected_source = 'push'
+                configured_push = config_item.get('push')
+                expected_direction = PUSH_FORCE_DIRECTIONS.get(configured_push) if isinstance(configured_push, str) else None
+            if source is None:
+                reviews.append('FEM result %s/%s omits force_direction_source provenance.' % (name, piece))
+            elif source != expected_source:
+                errors.append('FEM result %s/%s direction source %r disagrees with configured source %r.' %
+                              (name, piece, source, expected_source))
+        elif source == 'push':
+            expected_direction = PUSH_FORCE_DIRECTIONS.get(push) if isinstance(push, str) else None
+        elif source == 'explicit':
+            reviews.append('FEM result %s/%s is explicit but no matching configured vector is available.' %
+                           (name, piece))
+        elif source is None:
+            reviews.append('FEM result %d omits force_direction_source provenance.' % index)
+        else:
+            errors.append('FEM result %d has unknown force_direction_source %r.' % (index, source))
+
+        frame = result.get('force_direction_frame')
+        if frame is None:
+            reviews.append('FEM result %d omits the force-direction coordinate frame.' % index)
+        elif frame != 'case_step_axes':
+            errors.append('FEM result %d force direction is not expressed in case_step_axes.' % index)
+
+        direction = result.get('force_direction_step')
+        if direction is None:
+            reviews.append('FEM result %d omits its applied force_direction_step vector.' % index)
+            continue
+        if (not isinstance(direction, (list, tuple)) or len(direction) != 3
+                or not all(finite(value) for value in direction)):
+            errors.append('FEM result %d force_direction_step is not three finite numbers.' % index)
+            continue
+        vector = [float(value) for value in direction]
+        length = math.sqrt(sum(value * value for value in vector))
+        if abs(length - 1.0) > 1e-4:
+            errors.append('FEM result %d applied force direction is not unit length (%.6f).' % (index, length))
+            continue
+        checked += 1
+        if source == 'explicit':
+            explicit_checked += 1
+        elif source == 'push':
+            push_checked += 1
+        if expected_direction is not None:
+            if max(abs(vector[axis] - expected_direction[axis]) for axis in range(3)) > 1e-5:
+                errors.append('FEM result %s/%s applied vector disagrees with its configured or Push-derived direction.' %
+                              (name, piece))
+
+    if config_available:
+        for key, _item in configured_rows:
+            matches = records_by_key.get(key, [])
+            if not matches:
+                reviews.append('Configured load %s/%s has no matching strength.json result row.' % key)
+            elif len(matches) > 1:
+                errors.append('Configured load %s/%s has %d duplicate strength.json result rows.' %
+                              (key[0], key[1], len(matches)))
+
+    evidence = [
+        'FEM result rows with a valid unit vector: %d.' % checked,
+        'Explicit-vector rows checked: %d.' % explicit_checked,
+        'Push-derived rows checked: %d.' % push_checked,
+    ]
+    if not strength['loads']:
+        evidence.append('strength.json contains no FEM load result rows.')
+    evidence.extend(errors)
+    evidence.extend(reviews)
+    if errors:
+        status = 'blocker'
+        summary = 'FEM force-direction metadata is malformed or contradicts its configured load.'
+        next_step = 'Regenerate strength.json from the current config and inspect each load vector, source and frame.'
+    elif reviews:
+        status = 'unverified'
+        summary = 'FEM force-direction records are incomplete or cannot be compared with their configured inputs.'
+        next_step = 'Regenerate missing provenance or rerun verification with the exact CRADL config used for FEM.'
+    else:
+        status = 'pass'
+        summary = 'Every FEM force vector is finite, unit length, in case STEP axes and consistent with its configured or Push-derived direction.'
+        next_step = None
+    return {
+        'status': status,
+        'load_rows_checked': checked,
+        'explicit_rows_checked': explicit_checked,
+        'push_rows_checked': push_checked,
+        'evidence': evidence,
+        'summary': summary,
+        'next_step': next_step,
+    }
 
 
 def validate_connector_port_frames(report):
@@ -866,6 +1088,11 @@ def verify(out_dir, config=None):
     add('fem_port_provenance', fem_port_provenance['status'],
         fem_port_provenance['summary'], fem_port_provenance['evidence'],
         fem_port_provenance['next_step'])
+    fem_force_direction_provenance = validate_strength_force_directions(
+        strength_report, config, strength_read_error)
+    add('fem_force_direction_provenance', fem_force_direction_provenance['status'],
+        fem_force_direction_provenance['summary'], fem_force_direction_provenance['evidence'],
+        fem_force_direction_provenance['next_step'])
 
     names = report.get('files')
     if not isinstance(names, list) or not names or not all(isinstance(n, str) and n for n in names):
@@ -1471,6 +1698,7 @@ def verify(out_dir, config=None):
         'parts': part_results,
         'connector_port_frames': connector_port_frames,
         'fem_port_provenance': fem_port_provenance,
+        'fem_force_direction_provenance': fem_force_direction_provenance,
         'fem_tunnel_provenance': fem_tunnel_provenance if 'fem_tunnel_provenance' in locals() else {
             'status': 'pass' if not cable_routes else 'unverified',
             'routes_checked': 0, 'loads_checked': 0, 'load_regions': [],

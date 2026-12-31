@@ -84,6 +84,12 @@
    "file": "kicad-plugin/cradl_action.py",
    "old": "                'role': fp.get('role', ''), 'reach': (fp.get('access') != 'none') if fp.get('jumper') else bool(fp.get('access'))}",
    "new": "                'role': fp.get('role', ''), 'reach': bool(fp.get('access'))}"
+  },
+  {
+   "name": "custom force direction bypasses vector parsing",
+   "file": "kicad-plugin/cradl_tabs.py",
+   "old": "                elif kind == 'text':\n                    v = text or None",
+   "new": "                elif kind in ('text', 'direction3'):\n                    v = text or None"
   }
  ]
 }

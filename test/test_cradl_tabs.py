@@ -124,15 +124,21 @@ try:
     L.do_add()
     L.place.setCurrentIndex(L.place.findText('cable exit J10 (outward +X) (resolved STEP port)'))
     L.do_add()
+    force_direction_column = next(i for i, column in enumerate(L.table.cols) if column[0] == 'force_direction')
+    L.table.item(2, force_direction_column).setText('0.8, 0.6, 0')
     L.do_save()
     loads = json.load(open(cfg_path))['loads']
     check('three loads saved, including a grip located on the resolved cable exit port',
           [x['at'] for x in loads] == [{'ref': 'U1'}, {'edge': '+y'}, {'port': 'J10'}]
           and loads[0]['governs'] == 'back_wall' and loads[1]['push'] == '-y'
           and loads[2].get('z_mm') is None
+          and loads[2].get('force_direction') == [0.8, 0.6, 0.0]
           and 'cable exit J10' in loads[2]['name']
           and 'across the case' not in loads[2]['name'],
           str(loads))
+    L.load()
+    check('Loads tab reload round-trips the custom unit force direction',
+          L.table.rows()[2].get('force_direction') == [0.8, 0.6, 0.0], str(L.table.rows()[2]))
     w.out_dir = normal_out_dir
 
     # Strength

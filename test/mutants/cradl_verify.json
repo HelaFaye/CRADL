@@ -1,0 +1,23 @@
+{
+ "command": "python3 test/test_cradl_verify.py",
+ "mutants": [
+  {
+   "name": "force direction frame is not checked",
+   "file": "cradl_verify.py",
+   "old": "        elif frame != 'case_step_axes':",
+   "new": "        elif False:"
+  },
+  {
+   "name": "force direction unit length is not checked",
+   "file": "cradl_verify.py",
+   "old": "        if abs(length - 1.0) > 1e-4:\n            errors.append('FEM result %d applied force direction is not unit length (%.6f).' % (index, length))",
+   "new": "        if False:\n            errors.append('FEM result %d applied force direction is not unit length (%.6f).' % (index, length))"
+  },
+  {
+   "name": "configured explicit vector is not compared",
+   "file": "cradl_verify.py",
+   "old": "            if max(abs(vector[axis] - expected_direction[axis]) for axis in range(3)) > 1e-5:",
+   "new": "            if False:"
+  }
+ ]
+}
