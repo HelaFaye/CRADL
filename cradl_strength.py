@@ -382,6 +382,102 @@ def say(*words):
     print(*words, file=sys.stderr, flush=True)
 
 
+def cable_tunnel_exit_region(route, piece_bbox, margin_mm=2.5):
+    """Clip the verified cable-gauge corridor to a narrow band at its selected case exit wall.
+
+    Coordinates are final case STEP XYZ. The region is a refinement/measurement window,
+    not the exact tunnel solid and not a claim about the minimum remaining ligament.
+    """
+    if not isinstance(route, dict) or route.get('gauge_coordinate_frame') != 'case_step_mm':
+        return None
+    gauge = route.get('gauge_bounds_case_step_mm')
+    if (not isinstance(gauge, (list, tuple)) or len(gauge) != 6
+            or not all(isinstance(value, (int, float)) and not isinstance(value, bool)
+                       and np.isfinite(float(value)) for value in gauge)):
+        return None
+    if (not isinstance(piece_bbox, (list, tuple)) or len(piece_bbox) != 6
+            or not all(isinstance(value, (int, float)) and np.isfinite(float(value)) for value in piece_bbox)):
+        raise ValueError('piece_bbox must contain six finite case STEP coordinates')
+    if not isinstance(margin_mm, (int, float)) or not np.isfinite(float(margin_mm)) or margin_mm <= 0:
+        raise ValueError('tunnel refinement margin must be a positive finite distance')
+    gx0, gy0, gz0, gx1, gy1, gz1 = [float(value) for value in gauge]
+    px0, py0, pz0, px1, py1, pz1 = [float(value) for value in piece_bbox]
+    if gx0 >= gx1 or gy0 >= gy1 or gz0 >= gz1 or px0 >= px1 or py0 >= py1 or pz0 >= pz1:
+        raise ValueError('gauge and piece bounds must have positive dimensions')
+    margin = float(margin_mm)
+    bounds = [
+        max(px0, gx0 - margin), max(py0, gy0 - margin), max(pz0, gz0 - margin),
+        min(px1, gx1 + margin), min(py1, gy1 + margin), min(pz1, gz1 + margin),
+    ]
+    wall = route.get('wall')
+    if wall == 'right':
+        bounds[0] = max(bounds[0], px1 - margin)
+        bounds[3] = px1
+    elif wall == 'left':
+        bounds[0] = px0
+        bounds[3] = min(bounds[3], px0 + margin)
+    elif wall == 'top':
+        bounds[1] = max(bounds[1], py1 - margin)
+        bounds[4] = py1
+    elif wall == 'bottom':
+        bounds[1] = py0
+        bounds[4] = min(bounds[4], py0 + margin)
+    else:
+        raise ValueError('cable route has an unknown exit wall %r' % wall)
+    if any(bounds[index] >= bounds[index + 3] for index in range(3)):
+        return None
+    return [round(value, 6) for value in bounds]
+
+
+def tunnel_region_mesh_metrics(mesh, von_mises, region_bounds, target_element_mm=None):
+    """Measure stress and the largest tetra edge in the local cable-exit corridor."""
+    if not isinstance(region_bounds, (list, tuple)) or len(region_bounds) != 6:
+        raise ValueError('tunnel region bounds must contain six case STEP coordinates')
+    bounds = [float(value) for value in region_bounds]
+    if not np.all(np.isfinite(bounds)) or any(bounds[i] >= bounds[i + 3] for i in range(3)):
+        raise ValueError('tunnel region bounds are invalid')
+    centroids = mesh.p[:, mesh.t].mean(axis=1)
+    mask = np.ones(mesh.t.shape[1], dtype=bool)
+    for axis in range(3):
+        mask &= (centroids[axis] >= bounds[axis]) & (centroids[axis] <= bounds[axis + 3])
+    selected = np.flatnonzero(mask)
+    if selected.size == 0:
+        return {
+            'status': 'no_elements',
+            'element_count': 0,
+            'target_element_mm': float(target_element_mm) if target_element_mm is not None else None,
+            'analysis_bounds_case_step_mm': [round(value, 6) for value in bounds],
+            'max_von_mises_mpa': None,
+            'max_element_edge_mm': None,
+            'at_case_step_mm': None,
+        }
+    values = np.asarray(von_mises, dtype=float)
+    if values.ndim != 1 or values.size != mesh.t.shape[1] or not np.all(np.isfinite(values[selected])):
+        raise ValueError('tunnel region von Mises values do not match the mesh elements')
+    peak_local = int(np.argmax(values[selected]))
+    peak_index = int(selected[peak_local])
+    cells = mesh.t[:, selected]
+    points = mesh.p[:, cells]
+    max_edge = 0.0
+    for left, right in ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)):
+        edge_lengths = np.linalg.norm(points[:, left, :] - points[:, right, :], axis=0)
+        if edge_lengths.size:
+            max_edge = max(max_edge, float(edge_lengths.max()))
+    if target_element_mm is not None and (
+            not isinstance(target_element_mm, (int, float)) or not np.isfinite(float(target_element_mm))
+            or float(target_element_mm) <= 0):
+        raise ValueError('tunnel target element size must be positive and finite')
+    return {
+        'status': 'sampled_refined' if target_element_mm is not None else 'sampled_unrefined',
+        'element_count': int(selected.size),
+        'target_element_mm': float(target_element_mm) if target_element_mm is not None else None,
+        'analysis_bounds_case_step_mm': [round(value, 6) for value in bounds],
+        'max_von_mises_mpa': float(values[peak_index]),
+        'max_element_edge_mm': round(max_edge, 6),
+        'at_case_step_mm': [round(float(value), 6) for value in centroids[:, peak_index]],
+    }
+
+
 def mesh_step(path, size, regions_fn=None, fine=None):
     """a piece's tetrahedra: size mm, or fine mm inside the regions regions_fn(bbox) returns
     (('box', x0, x1, y0, y1, z0, z1) or ('ball', x, y, z, r)): small details resolved where the
@@ -397,16 +493,21 @@ def mesh_step(path, size, regions_fn=None, fine=None):
     regions = regions_fn(gmsh.model.getBoundingBox(-1, -1)) if (regions_fn and fine) else []
     if regions:
         ids = []
+        minimum_local_size = float(fine)
         for r in regions:
+            region_size = float(r[7]) if r[0] == 'box' and len(r) > 7 else float(fine)
+            if not np.isfinite(region_size) or region_size <= 0:
+                raise ValueError('local mesh region size must be positive and finite')
+            minimum_local_size = min(minimum_local_size, region_size)
             if r[0] == 'box':
                 f = gmsh.model.mesh.field.add('Box')
-                for k_, v_ in zip(('XMin', 'XMax', 'YMin', 'YMax', 'ZMin', 'ZMax'), r[1:]):
+                for k_, v_ in zip(('XMin', 'XMax', 'YMin', 'YMax', 'ZMin', 'ZMax'), r[1:7]):
                     gmsh.model.mesh.field.setNumber(f, k_, v_)
             else:
                 f = gmsh.model.mesh.field.add('Ball')
-                for k_, v_ in zip(('XCenter', 'YCenter', 'ZCenter', 'Radius'), r[1:]):
+                for k_, v_ in zip(('XCenter', 'YCenter', 'ZCenter', 'Radius'), r[1:5]):
                     gmsh.model.mesh.field.setNumber(f, k_, v_)
-            gmsh.model.mesh.field.setNumber(f, 'VIn', fine)
+            gmsh.model.mesh.field.setNumber(f, 'VIn', region_size)
             gmsh.model.mesh.field.setNumber(f, 'VOut', size)
             ids.append(f)
         mn = gmsh.model.mesh.field.add('Min')
@@ -415,7 +516,7 @@ def mesh_step(path, size, regions_fn=None, fine=None):
         gmsh.option.setNumber('Mesh.MeshSizeExtendFromBoundary', 0)
         gmsh.option.setNumber('Mesh.MeshSizeFromPoints', 0)
         gmsh.option.setNumber('Mesh.MeshSizeFromCurvature', 0)
-        gmsh.option.setNumber('Mesh.MeshSizeMin', fine / 2)
+        gmsh.option.setNumber('Mesh.MeshSizeMin', minimum_local_size / 2)
     else:
         gmsh.option.setNumber('Mesh.MeshSizeMin', size / 5)
         gmsh.option.setNumber('Mesh.MeshSizeFromCurvature', 8)
