@@ -271,7 +271,19 @@ def cantilever(t):
     return m, end, sols, np.abs(u[ib.nodal_dofs][2, np.unique(m.facets[:, end])]).mean() / E, vm[root].max()
 
 
-m, _, _, _, _ = cantilever(t)
+m, end_face, _, _, _ = cantilever(t)
+oblique_vector, oblique_source = cs.load_force_direction(
+    {'push': '+x', 'force_direction': [0.6, 0.0, -0.8]})
+oblique_solution = cs.solve_piece(
+    m, lambda p, n: np.abs(p[0]) < 1e-6, [], [(end_face, oblique_vector, 1.0)], 0.38)[0][0]
+oblique_u, oblique_ib, _, _ = oblique_solution
+oblique_nodes = np.unique(m.facets[:, end_face])
+oblique_displacement = oblique_u[oblique_ib.nodal_dofs]
+check('FE solve applies oblique X and Z force components independently of the +x patch face',
+      oblique_source == 'explicit'
+      and np.max(np.abs(oblique_displacement[0, oblique_nodes])) > 0
+      and np.max(np.abs(oblique_displacement[2, oblique_nodes])) > 0,
+      str([float(np.max(np.abs(oblique_displacement[i, oblique_nodes]))) for i in range(3)]))
 
 # A tall sidewall gives the same -X load two distinct Z bands. The selected FE facets
 # must follow the explicit z_mm coordinate rather than always using the piece midpoint.
