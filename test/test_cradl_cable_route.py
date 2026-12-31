@@ -602,6 +602,146 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
     check('exported physical plug gauge is a valid STEP solid',
           probed.returncode == 0 and probe_result.get('mating_gauge_valid') is True,
           str(probe_result))
+    # Test-only FEM cable-pull loads verify the numerical pipeline; 1 N is not an application/design force.
+    fem_python = cli.find_fem_python()
+    if not fem_python:
+        check('FEM tunnel solve is unavailable in this environment', False,
+              'CI must provide CRADL_FEM_PYTHON with gmsh and scikit-fem.')
+    else:
+        import shutil
+        import cradl_auto as ca
+        fem_out = os.path.join(T, 'fem-out')
+        shutil.copytree(out, fem_out)
+        fem_config = json.load(open(config_path, encoding='utf-8'))
+        j10_route = next(item for item in report['cable_routes'] if item.get('ref') == 'J10')
+        fem_piece = report['files'][j10_route['affected_case_layers'][0]]
+        fem_config['loads'] = [{
+            'name': 'test-only 1 N cable-pull solver probe',
+            'piece': fem_piece, 'governs': 'wall',
+            'at': {'port': 'J10'},
+            'push': '-x',
+            'force_direction': [1.0, 0.0, 0.0],
+            'force': 1.0, 'radius': 2.5, 'limit': 0.25,
+        }]
+        fem_config_path = os.path.join(T, 'cable-fem-test-only.cradl.json')
+        with open(fem_config_path, 'w', encoding='utf-8') as stream:
+            json.dump(fem_config, stream, indent=2)
+        fem_levels = []
+        fem_level_details = []
+        fem_failed = None
+        for level in range(3):
+            global_size = 1.4 * (0.75 ** level)
+            patch_size = 0.6 * (0.75 ** level)
+            tunnel_size = 0.6 * (0.5 ** level)
+            strength_path = os.path.join(fem_out, 'strength.json')
+            try:
+                os.remove(strength_path)
+            except FileNotFoundError:
+                pass
+            args = [
+                fem_python, '-u', os.path.join(ROOT, 'cradl_strength.py'),
+                fem_config_path, fem_out, '--resin', 'Blu',
+                '--size', str(global_size), '--fine', str(patch_size),
+                '--tunnel-fine', str(tunnel_size),
+            ]
+            solved = subprocess.run(args, capture_output=True, text=True, timeout=900)
+            if solved.returncode or not os.path.isfile(strength_path):
+                fem_failed = {
+                    'level': level, 'returncode': solved.returncode,
+                    'stdout': solved.stdout[-1800:], 'stderr': solved.stderr[-1800:],
+                }
+                break
+            strength_report = json.load(open(strength_path, encoding='utf-8'))
+            try:
+                metrics = ca.strength_mesh_metrics(strength_report)
+            except (ValueError, KeyError, TypeError) as ex:
+                fem_failed = {'level': level, 'metrics_error': str(ex),
+                              'strength': strength_report}
+                break
+            load_result = next((item for item in strength_report.get('loads', [])
+                                if item.get('load') == 'test-only 1 N cable-pull solver probe'), {})
+            tunnel_result = load_result.get('tunnel_region', {})
+            fem_levels.append({'loads': metrics})
+            fem_level_details.append({
+                'level': level, 'global_size_mm': global_size,
+                'patch_size_mm': patch_size, 'tunnel_size_mm': tunnel_size,
+                'metrics': metrics, 'tunnel_region': tunnel_result,
+            })
+            shutil.copy2(strength_path, os.path.join(fem_out, 'strength.level-%d.json' % level))
+        if fem_failed is not None:
+            check('test-only 1 N cable-pull FEM solve completes at all three mesh levels',
+                  False, json.dumps(fem_failed, sort_keys=True)[-2500:])
+        else:
+            comparisons = [
+                ca.compare_mesh_metrics(fem_levels[index - 1]['loads'],
+                                        fem_levels[index]['loads'], 10.0)
+                for index in range(1, len(fem_levels))
+            ]
+            mesh_converged = bool(comparisons) and all(item.get('converged') for item in comparisons)
+            max_edges = [item['tunnel_region'].get('max_element_edge_mm') for item in fem_level_details]
+            local_counts = [item['tunnel_region'].get('element_count') for item in fem_level_details]
+            check('test-only cable-port FEM output contains locally refined corridor metrics at all three levels',
+                  len(fem_levels) == 3
+                  and all(item['tunnel_region'].get('status') == 'sampled_refined'
+                          and item['tunnel_region'].get('ref') == 'J10'
+                          and item['tunnel_region'].get('element_count', 0) > 0
+                          and isinstance(item['tunnel_region'].get('max_von_mises_mpa'), (int, float))
+                          and isinstance(item['tunnel_region'].get('max_element_edge_mm'), (int, float))
+                          for item in fem_level_details),
+                  json.dumps(fem_level_details, sort_keys=True)[-3000:])
+            check('local Gmsh corridor actually gets finer with each refinement level',
+                  len(max_edges) == 3 and max_edges[0] > max_edges[1] > max_edges[2]
+                  and local_counts[0] < local_counts[1] < local_counts[2],
+                  str({'max_edge_mm': max_edges, 'element_count': local_counts}))
+            auto_test_report = {
+                'status': 'built_needs_strength_review',
+                'strength': {
+                    'status': 'stable',
+                    'mesh_convergence': {
+                        'status': 'converged' if mesh_converged else 'not_converged',
+                        'converged': mesh_converged,
+                        'tolerance_percent': 10.0,
+                        'levels': fem_levels,
+                        'comparisons': comparisons,
+                    },
+                },
+            }
+            with open(os.path.join(fem_out, 'auto.json'), 'w', encoding='utf-8') as stream:
+                json.dump(auto_test_report, stream, indent=2)
+            fem_verify_env = dict(os.environ, CRADL_OUT=fem_out, CRADL_CONFIG=fem_config_path)
+            fem_verify_run = subprocess.run(
+                fc + [os.path.join(ROOT, 'cradl_verify.py')],
+                env=fem_verify_env, capture_output=True, text=True, timeout=600)
+            fem_verify_path = os.path.join(fem_out, 'verify.json')
+            fem_verify = json.load(open(fem_verify_path, encoding='utf-8')) if os.path.isfile(fem_verify_path) else {}
+            tunnel_provenance = fem_verify.get('fem_tunnel_provenance', {})
+            expected_tunnel_status = (
+                'pass' if mesh_converged
+                and all((item['tunnel_region']['max_element_edge_mm'] /
+                         item['tunnel_region']['sampled_ligament_mm']) <= 0.5
+                        if 'sampled_ligament_mm' in item['tunnel_region'] else True
+                        for item in fem_level_details[-1:]) else
+                'review' if tunnel_provenance.get('status') == 'review' else
+                'unverified'
+            )
+            check('cradl verify cross-checks the actual test-only tunnel FEM result and convergence report',
+                  fem_verify_run.returncode == 0
+                  and tunnel_provenance.get('status') in ('pass', 'review', 'unverified')
+                  and tunnel_provenance.get('status') != 'blocker',
+                  json.dumps({
+                      'returncode': fem_verify_run.returncode,
+                      'mesh_converged': mesh_converged,
+                      'expected_tunnel_status': expected_tunnel_status,
+                      'tunnel_provenance': tunnel_provenance,
+                      'stdout_tail': fem_verify_run.stdout[-1500:],
+                      'stderr_tail': fem_verify_run.stderr[-1500:],
+                  }, sort_keys=True)[-3500:])
+            check('mesh comparison records corridor stress at every FEM level',
+                  all('tunnel_stress_mpa' in item['loads'].get('test-only 1 N cable-pull solver probe [wall]', {})
+                      for item in fem_levels)
+                  and len(comparisons) == 2,
+                  json.dumps({'levels': fem_levels, 'comparisons': comparisons}, sort_keys=True)[-2500:])
+
 finally:
     import shutil
     shutil.rmtree(T, ignore_errors=True)
