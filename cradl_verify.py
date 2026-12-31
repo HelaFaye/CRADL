@@ -602,11 +602,6 @@ def validate_strength_tunnel_provenance(strength, report, cable_gauge_bounds,
 
     auto_strength = auto_report.get('strength', {}) if isinstance(auto_report, dict) else {}
     mesh_convergence = auto_strength.get('mesh_convergence', {}) if isinstance(auto_strength, dict) else {}
-    if routes and not matching:
-        pass
-
-    if any('has no FEM load targeted' in item for item in missing):
-        pass
     if strength is not None and routes_checked and not isinstance(auto_report, dict):
         missing.append('auto.json is missing; automatic local tunnel mesh convergence cannot be independently confirmed.')
     elif strength is not None and routes_checked:
@@ -858,6 +853,14 @@ def verify(out_dir, config=None):
                 strength_report = json.load(stream)
         except Exception as ex:
             strength_read_error = '%s: %s' % (type(ex).__name__, ex)
+    auto_report = None
+    auto_path = os.path.join(out_dir, 'auto.json')
+    if os.path.isfile(auto_path):
+        try:
+            with open(auto_path, encoding='utf-8') as stream:
+                auto_report = json.load(stream)
+        except Exception:
+            auto_report = None
     fem_port_provenance = validate_strength_port_provenance(
         strength_report, report, strength_read_error)
     add('fem_port_provenance', fem_port_provenance['status'],
@@ -1434,6 +1437,12 @@ def verify(out_dir, config=None):
             'A separate normal-aligned sample was taken on the selected cable-exit wall; it is a sampled wall-face thickness, not a guaranteed minimum or strength verdict.',
             exit_evidence,
             'Review this sidewall sample separately from tunnel-edge ligament readings; validate wall thickness with local mesh refinement, material limits and cable insertion/strain-relief load cases.')
+        fem_tunnel_provenance = validate_strength_tunnel_provenance(
+            strength_report, report, cable_gauge_bounds, cable_path_wall_thickness,
+            auto_report, strength_read_error)
+        add('fem_tunnel_provenance', fem_tunnel_provenance['status'],
+            fem_tunnel_provenance['summary'], fem_tunnel_provenance['evidence'],
+            fem_tunnel_provenance['next_step'])
 
     add('assembly_interference', 'unverified', 'Piece-to-piece mating and insertion/removal paths have not been proven by this check.',
         ['Designed lips, snaps and pegs require assembly-aware contact checks; simple pairwise intersection is insufficient.'],
@@ -1462,6 +1471,15 @@ def verify(out_dir, config=None):
         'parts': part_results,
         'connector_port_frames': connector_port_frames,
         'fem_port_provenance': fem_port_provenance,
+        'fem_tunnel_provenance': fem_tunnel_provenance if 'fem_tunnel_provenance' in locals() else {
+            'status': 'pass' if not cable_routes else 'unverified',
+            'routes_checked': 0, 'loads_checked': 0, 'load_regions': [],
+            'evidence': ['No cable-exit tunnel verifier input was required.'] if not cable_routes else
+                        ['Tunnel FEM provenance was not evaluated.'],
+            'summary': 'No cable-exit tunnel FEM region required checking.' if not cable_routes else
+                       'Cable-exit tunnel FEM provenance could not be evaluated.',
+            'next_step': None if not cable_routes else 'Review the local cable-path wall sample and FEM tunnel report.',
+        },
         'wall_thickness': wall_thickness,
         'cable_path_wall_thickness': cable_path_wall_thickness,
         'cable_exit_wall_thickness': cable_exit_wall_thickness,
