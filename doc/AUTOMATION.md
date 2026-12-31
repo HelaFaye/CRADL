@@ -65,8 +65,18 @@ and iterate or ask for the missing information rather than silently invent it.
   disconnected floating STEP solid. Run #294 also isolated the remaining frame-probe KeyError to the
   tunnel verifier's evidence formatter: route-load evidence records omitted the `ref` field that the
   formatter indexed. The result record now carries that reference, and the probe asserts that returned
-  evidence is route-labelled. Acceptance remains pending until a fresh exact-head run passes all
-  probes and produces finite, supported FEM results across three mesh levels.
+  evidence is route-labelled. Run #295 verified that the front STEP has three solids: the main
+  perimeter, the J10 conformal connector island (bounds x=15.15–24.85 mm, case y=-23.85 to -16.15 mm),
+  and the H1 screw boss. The connector island had no physical support in the shell-only FEM model;
+  the H1 boss was fully constrained by the actual mounting-hole fixture. The cable-route integration
+  fixture now includes a deliberately explicit test-only 1.6 mm web from the J10 island to the right
+  perimeter wall, offset from the 3.15 mm cable gauge by 0.45 mm nominally. The builder's existing
+  exact cable-vs-protected-feature collision check must prove that web clear. This supplies a real
+  geometric load path for the solver regression without adding an artificial FEM constraint or
+  pretending this test rib is inferred production geometry. The probe now expects the J10 island to
+  join the perimeter, leaving at most the independently supported H1 boss as a separate solid.
+  Acceptance remains pending until a fresh exact-head run passes the cable probe and produces finite,
+  supported FEM results across all three mesh levels.
 - CI changes already on this branch are supporting infrastructure, not the definition of this work.
 
 ## What CRADL already does

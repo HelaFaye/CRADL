@@ -131,6 +131,12 @@ try:
             'back_wall': 1.2,
             'top_wall': 1.2,
             'edge_clear': 0.3,
+            # This integration fixture deliberately supplies a structural web. It ties the
+            # J10 conformal shell island to the perimeter wall on the far side of the cable
+            # gauge: 1.6 mm web width (the configured wall), 0.45 mm nominal gauge clearance.
+            # It is test geometry, not an inferred production reinforcement or design load.
+            'ribs': [{'piece': 'front', 'from': [24.0, 15.6], 'to': [61.0, 15.6],
+                      'width': 1.6, 'z': [0.0, 8.5]}],
             'material': {'catalog': os.path.join(ROOT, 'materials', 'resins.json'), 'name': 'Blu'},
         }, stream)
     out = os.path.join(T, 'out')
@@ -363,10 +369,10 @@ json.dump(results, open(%r, 'w', encoding='utf-8'), indent=2)
     check('independent port verifier passes complete builder frame data',
           frame_probe_run.returncode == 0 and frame_probe_result.get('valid', {}).get('status') == 'pass',
           (frame_probe_run.stdout + frame_probe_run.stderr)[-600:] + str(frame_probe_result.get('valid')))
-    check('frame probe records the exported front piece solid count',
+    check('test-only web joins the J10 connector island to the perimeter without crossing the cable gauge',
           frame_probe_run.returncode == 0
           and isinstance(frame_probe_result.get('front_piece_solid_count'), int)
-          and frame_probe_result.get('front_piece_solid_count', 0) > 0,
+          and 0 < frame_probe_result.get('front_piece_solid_count', 99) <= 2,
           str(frame_probe_result.get('front_piece_solid_count')))
     check('tunnel FEM verifier accepts a corridor tied to the exact imported gauge and sampled ligament',
           frame_probe_run.returncode == 0
