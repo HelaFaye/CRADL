@@ -238,6 +238,23 @@ legacy_metrics = ca.strength_mesh_metrics({'resins': [{'rows': [
 ]}]})
 check('ordinary non-cable load convergence remains compatible without tunnel metrics',
       legacy_metrics == {'thumb [front]': {'stress_mpa': 4.0, 'deflection_mm': 0.1}})
+check('mesh convergence compares local tunnel stress for cable-port loads',
+      'tunnel_stress_mpa' in coarse_metrics['grip wall [wall]']
+      and 'tunnel_stress_mpa' in mesh_check['by_load']['grip wall [wall]'], str(mesh_check))
+missing_tunnel_metric = copy.deepcopy(coarse)
+missing_tunnel_metric['resins'][0]['rows'][1]['tunnel_stress_mpa'] = None
+try:
+    ca.strength_mesh_metrics(missing_tunnel_metric)
+    missing_tunnel_rejected = False
+except ValueError:
+    missing_tunnel_rejected = True
+check('cable-port loads cannot enter convergence without a refined tunnel stress sample',
+      missing_tunnel_rejected)
+missing_refinement_metrics = dict(fine_metrics)
+missing_refinement_metrics['grip wall [wall]'] = dict(missing_refinement_metrics['grip wall [wall]'])
+missing_refinement_metrics['grip wall [wall]'].pop('tunnel_stress_mpa')
+check('mesh comparison refuses a corridor metric that disappears between levels',
+      ca.compare_mesh_metrics(coarse_metrics, missing_refinement_metrics, 10.0)['converged'] is False)
 check('incomplete FEM records are not treated as mesh convergence', malformed_metrics_failed)
 
 

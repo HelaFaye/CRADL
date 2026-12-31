@@ -118,6 +118,7 @@ with tempfile.TemporaryDirectory() as d:
           auto_help.returncode == 0 and '--max-strength-iterations' in auto_help.stdout
           and '--max-mesh-levels' in auto_help.stdout
           and '--mesh-tolerance-percent' in auto_help.stdout
+          and '--tunnel-fine' in auto_help.stdout
           and '--no-auto-features' in auto_help.stdout and '--fine' in auto_help.stdout,
           auto_help.stdout[-700:] + auto_help.stderr[-700:])
 sys.exit(1 if fails else 0)

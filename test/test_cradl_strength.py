@@ -246,6 +246,36 @@ except ImportError:
 
 import gmsh  # noqa: E402
 import numpy as np  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+synthetic_route = {
+    'wall': 'right', 'gauge_coordinate_frame': 'case_step_mm',
+    'gauge_bounds_case_step_mm': [-5.0, -3.0, -2.0, 18.0, 3.0, 2.0],
+}
+tunnel_bounds = cs.cable_tunnel_exit_region(
+    synthetic_route, [-10.0, -10.0, -5.0, 20.0, 10.0, 5.0], 2.5)
+check('cable exit refinement clips to a narrow band at the selected right wall',
+      tunnel_bounds == [17.5, -5.5, -4.5, 20.0, 5.5, 4.5], str(tunnel_bounds))
+check('unframed gauge bounds cannot define a tunnel refinement region',
+      cs.cable_tunnel_exit_region(dict(synthetic_route, gauge_coordinate_frame='assembly_step_mm'),
+                                  [-10.0, -10.0, -5.0, 20.0, 10.0, 5.0], 2.5) is None)
+mock_mesh = SimpleNamespace(
+    p=np.array([[0.0, 1.0, 0.0, 0.0, 1.0],
+                [0.0, 0.0, 1.0, 0.0, 1.0],
+                [0.0, 0.0, 0.0, 1.0, 1.0]]),
+    t=np.array([[0, 1], [1, 2], [2, 3], [3, 4]], dtype=int),
+)
+tunnel_metrics = cs.tunnel_region_mesh_metrics(
+    mock_mesh, np.array([5.0, 7.0]), [-1, -1, -1, 2, 2, 2], 0.15)
+check('tunnel corridor metric records local peak stress and actual tetra edge size',
+      tunnel_metrics['status'] == 'sampled_refined' and tunnel_metrics['element_count'] == 2
+      and tunnel_metrics['max_von_mises_mpa'] == 7.0
+      and tunnel_metrics['max_element_edge_mm'] > 0
+      and tunnel_metrics['target_element_mm'] == 0.15, str(tunnel_metrics))
+coarse_tunnel_metrics = cs.tunnel_region_mesh_metrics(
+    mock_mesh, np.array([5.0, 7.0]), [-1, -1, -1, 2, 2, 2], None)
+check('unrefined tunnel mesh stays labelled unrefined',
+      coarse_tunnel_metrics['status'] == 'sampled_unrefined')
 
 L, b, t, P, E = 40.0, 10.0, 1.0, 1.0, 1800.0
 

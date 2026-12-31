@@ -224,6 +224,7 @@ def _auto_report_path(out):
 def cmd_auto_pipeline(args):
     """derive, build, size from configured loads, rebuild to a bounded fixed point, and verify."""
     import argparse
+    import math
     ap = argparse.ArgumentParser(prog='cradl build')
     ap.add_argument('board', help='source KiCad board; never modified')
     ap.add_argument('config', help='source CRADL JSON, or - to use schema defaults')
@@ -496,6 +497,14 @@ def cmd_auto_pipeline(args):
                             comparison = cradl_auto.compare_mesh_metrics(
                                 previous_metrics, current_metrics, a.mesh_tolerance_percent)
                             level_record['loads'] = current_metrics
+                            tunnel_loads_present = any('tunnel_stress_mpa' in values
+                                                       for values in current_metrics.values())
+                            if comparison['converged'] and tunnel_loads_present and level < 2:
+                                comparison['converged'] = False
+                                comparison['tunnel_refinement_hold'] = (
+                                    'Global and corridor stress metrics are within tolerance, but cable-exit loads '
+                                    'require two local refinements after the sizing baseline.')
+                                comparison['reason'] = comparison['tunnel_refinement_hold']
                             level_record['comparison'] = comparison
                             mesh_levels.append(level_record)
                             if comparison['converged']:
@@ -517,7 +526,10 @@ def cmd_auto_pipeline(args):
                         comparison.get('worst_delta_percent') if isinstance(comparison, dict) else None),
                     'reason': mesh_error or (
                         None if mesh_converged else
-                        'Stress/deflection still changed by more than %.2f%% after %d mesh levels.' %
+                        'Cable-exit loads require at least three mesh levels (baseline plus two local refinements); '
+                        'increase --max-mesh-levels.' if a.max_mesh_levels < 3 and
+                        any('tunnel_stress_mpa' in values for values in (previous_metrics or {}).values()) else
+                        'Global or cable-exit corridor stress/deflection still changed by more than %.2f%% after %d mesh levels.' %
                         (a.mesh_tolerance_percent, a.max_mesh_levels)),
                 }
                 report['strength']['wall_sizing_status'] = 'stable'
