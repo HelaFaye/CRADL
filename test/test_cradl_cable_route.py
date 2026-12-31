@@ -687,7 +687,20 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                 '--size', str(global_size), '--fine', str(patch_size),
                 '--tunnel-fine', str(tunnel_size),
             ]
-            solved = subprocess.run(args, capture_output=True, text=True, timeout=900)
+            try:
+                solved = subprocess.run(args, capture_output=True, text=True, timeout=900)
+            except subprocess.TimeoutExpired as ex:
+                def timeout_tail(value):
+                    if value is None:
+                        return ''
+                    if isinstance(value, bytes):
+                        value = value.decode('utf-8', errors='replace')
+                    return str(value)[-6000:]
+                fem_failed = {
+                    'level': level, 'timeout_seconds': 900, 'timed_out': True,
+                    'stdout': timeout_tail(ex.stdout), 'stderr': timeout_tail(ex.stderr),
+                }
+                break
             if solved.returncode or not os.path.isfile(strength_path):
                 fem_failed = {
                     'level': level, 'returncode': solved.returncode,

@@ -256,6 +256,11 @@ tunnel_bounds = cs.cable_tunnel_exit_region(
     synthetic_route, [-10.0, -10.0, -5.0, 20.0, 10.0, 5.0], 2.5)
 check('cable exit refinement clips to a narrow band at the selected right wall',
       tunnel_bounds == [17.5, -5.5, -4.5, 20.0, 5.5, 4.5], str(tunnel_bounds))
+tunnel_resolution_bounds = cs.cable_tunnel_exit_region(
+    synthetic_route, [-10.0, -10.0, -5.0, 20.0, 10.0, 5.0], 0.75)
+check('tunnel resolution window stays close to the physical gauge/exit-wall intersection',
+      tunnel_resolution_bounds == [19.25, -3.75, -2.75, 20.0, 3.75, 2.75],
+      str(tunnel_resolution_bounds))
 check('tunnel Gmsh region conversion reorders XYZ bounds to XMin/XMax/YMin/YMax/ZMin/ZMax',
       cs.tunnel_mesh_box_region(tunnel_bounds, 0.15) ==
       ('box', 17.5, 20.0, -5.5, 5.5, -4.5, 4.5, 0.15),
@@ -288,9 +293,29 @@ tunnel_metrics = cs.tunnel_region_mesh_metrics(
     mock_mesh, np.array([5.0, 7.0]), [-1, -1, -1, 2, 2, 2], 0.15)
 check('tunnel corridor metric records local peak stress and actual tetra edge size',
       tunnel_metrics['status'] == 'sampled_refined' and tunnel_metrics['element_count'] == 2
+      and tunnel_metrics['resolution_element_count'] == 2
       and tunnel_metrics['max_von_mises_mpa'] == 7.0
       and tunnel_metrics['max_element_edge_mm'] > 0
       and tunnel_metrics['target_element_mm'] == 0.15, str(tunnel_metrics))
+core_tunnel_metrics = cs.tunnel_region_mesh_metrics(
+    mock_mesh, np.array([5.0, 7.0]), [-1, -1, -1, 2, 2, 2], 0.15,
+    [0.4, -1, -1, 2, 2, 2])
+check('tunnel stress uses broad context while mesh-edge acceptance uses the refined core',
+      core_tunnel_metrics['element_count'] == 2
+      and core_tunnel_metrics['resolution_element_count'] == 1
+      and core_tunnel_metrics['max_von_mises_mpa'] == 7.0
+      and core_tunnel_metrics['max_element_edge_mm'] is not None
+      and core_tunnel_metrics['resolution_bounds_case_step_mm'] == [0.4, -1.0, -1.0, 2.0, 2.0, 2.0],
+      str(core_tunnel_metrics))
+try:
+    cs.tunnel_region_mesh_metrics(
+        mock_mesh, np.array([5.0, 7.0]), [-1, -1, -1, 2, 2, 2], 0.15,
+        [0.4, -1, -1, 3, 2, 2])
+    outside_resolution_rejected = False
+except ValueError:
+    outside_resolution_rejected = True
+check('tunnel resolution window cannot extend beyond the stress-analysis bounds',
+      outside_resolution_rejected)
 coarse_tunnel_metrics = cs.tunnel_region_mesh_metrics(
     mock_mesh, np.array([5.0, 7.0]), [-1, -1, -1, 2, 2, 2], None)
 check('unrefined tunnel mesh stays labelled unrefined',

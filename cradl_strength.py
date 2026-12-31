@@ -429,56 +429,84 @@ def cable_tunnel_exit_region(route, piece_bbox, margin_mm=2.5):
     return [round(value, 6) for value in bounds]
 
 
-def tunnel_region_mesh_metrics(mesh, von_mises, region_bounds, target_element_mm=None):
-    """Measure stress and the largest tetra edge in the local cable-exit corridor."""
-    if not isinstance(region_bounds, (list, tuple)) or len(region_bounds) != 6:
-        raise ValueError('tunnel region bounds must contain six case STEP coordinates')
-    bounds = [float(value) for value in region_bounds]
-    if not np.all(np.isfinite(bounds)) or any(bounds[i] >= bounds[i + 3] for i in range(3)):
-        raise ValueError('tunnel region bounds are invalid')
-    centroids = mesh.p[:, mesh.t].mean(axis=1)
-    mask = np.ones(mesh.t.shape[1], dtype=bool)
-    for axis in range(3):
-        mask &= (centroids[axis] >= bounds[axis]) & (centroids[axis] <= bounds[axis + 3])
-    selected = np.flatnonzero(mask)
+def tunnel_region_mesh_metrics(mesh, von_mises, region_bounds, target_element_mm=None,
+                               resolution_bounds=None):
+    """Measure corridor stress broadly and tetra-edge resolution in the refined tunnel core.
+
+    The broad analysis window captures the stress context.  The smaller resolution window
+    covers the physical gauge/exit-wall intersection and is the region whose mesh size is
+    judged against the sampled ligament.
+    """
+    def checked_bounds(values, label):
+        if not isinstance(values, (list, tuple)) or len(values) != 6:
+            raise ValueError('%s must contain six case STEP coordinates' % label)
+        bounds = [float(value) for value in values]
+        if not np.all(np.isfinite(bounds)) or any(bounds[i] >= bounds[i + 3] for i in range(3)):
+            raise ValueError('%s are invalid' % label)
+        return bounds
+
+    bounds = checked_bounds(region_bounds, 'tunnel analysis bounds')
+    resolution = checked_bounds(
+        resolution_bounds if resolution_bounds is not None else bounds,
+        'tunnel resolution bounds')
+    if any(resolution[i] < bounds[i] - 1e-6 or
+           resolution[i + 3] > bounds[i + 3] + 1e-6 for i in range(3)):
+        raise ValueError('tunnel resolution bounds must be inside the analysis bounds')
+
+    def selected_elements(box):
+        centroids = mesh.p[:, mesh.t].mean(axis=1)
+        mask = np.ones(mesh.t.shape[1], dtype=bool)
+        for axis in range(3):
+            mask &= (centroids[axis] >= box[axis]) & (centroids[axis] <= box[axis + 3])
+        return np.flatnonzero(mask)
+
+    selected = selected_elements(bounds)
+    resolution_selected = selected_elements(resolution)
+    values = np.asarray(von_mises, dtype=float)
+    if values.ndim != 1 or values.size != mesh.t.shape[1]:
+        raise ValueError('tunnel region von Mises values do not match the mesh elements')
     if selected.size == 0:
         return {
             'status': 'no_elements',
             'element_count': 0,
+            'resolution_element_count': int(resolution_selected.size),
             'target_element_mm': float(target_element_mm) if target_element_mm is not None else None,
             'analysis_bounds_case_step_mm': [round(value, 6) for value in bounds],
+            'resolution_bounds_case_step_mm': [round(value, 6) for value in resolution],
             'analysis_coordinate_frame': 'case_step_mm',
             'max_von_mises_mpa': None,
             'max_element_edge_mm': None,
             'at_case_step_mm': None,
         }
-    values = np.asarray(von_mises, dtype=float)
-    if values.ndim != 1 or values.size != mesh.t.shape[1] or not np.all(np.isfinite(values[selected])):
-        raise ValueError('tunnel region von Mises values do not match the mesh elements')
+    if not np.all(np.isfinite(values[selected])):
+        raise ValueError('tunnel region von Mises values contain non-finite values')
     peak_local = int(np.argmax(values[selected]))
     peak_index = int(selected[peak_local])
-    cells = mesh.t[:, selected]
-    points = mesh.p[:, cells]
-    max_edge = 0.0
-    for left, right in ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)):
-        edge_lengths = np.linalg.norm(points[:, left, :] - points[:, right, :], axis=0)
-        if edge_lengths.size:
-            max_edge = max(max_edge, float(edge_lengths.max()))
+    max_edge = None
+    if resolution_selected.size:
+        cells = mesh.t[:, resolution_selected]
+        points = mesh.p[:, cells]
+        max_edge = 0.0
+        for left, right in ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)):
+            edge_lengths = np.linalg.norm(points[:, left, :] - points[:, right, :], axis=0)
+            if edge_lengths.size:
+                max_edge = max(max_edge, float(edge_lengths.max()))
     if target_element_mm is not None and (
-            not isinstance(target_element_mm, (int, float)) or not np.isfinite(float(target_element_mm))
-            or float(target_element_mm) <= 0):
+            not isinstance(target_element_mm, (int, float)) or isinstance(target_element_mm, bool)
+            or not np.isfinite(float(target_element_mm)) or float(target_element_mm) <= 0):
         raise ValueError('tunnel target element size must be positive and finite')
     return {
         'status': 'sampled_refined' if target_element_mm is not None else 'sampled_unrefined',
         'element_count': int(selected.size),
+        'resolution_element_count': int(resolution_selected.size),
         'target_element_mm': float(target_element_mm) if target_element_mm is not None else None,
         'analysis_bounds_case_step_mm': [round(value, 6) for value in bounds],
+        'resolution_bounds_case_step_mm': [round(value, 6) for value in resolution],
         'analysis_coordinate_frame': 'case_step_mm',
         'max_von_mises_mpa': float(values[peak_index]),
-        'max_element_edge_mm': round(max_edge, 6),
-        'at_case_step_mm': [round(float(value), 6) for value in centroids[:, peak_index]],
+        'max_element_edge_mm': round(max_edge, 6) if max_edge is not None else None,
+        'at_case_step_mm': [round(float(value), 6) for value in mesh.p[:, mesh.t].mean(axis=1)[:, peak_index]],
     }
-
 
 def expand_tunnel_mesh_region(region_bounds, piece_bounds, halo_mm):
     """Expand a measurement corridor for meshing, clipped to the STEP piece bounds.
@@ -588,7 +616,11 @@ def mesh_step(path, size, regions_fn=None, fine=None):
         gmsh.option.setNumber('Mesh.MeshSizeFromCurvature', 8)
     gmsh.option.setNumber('Mesh.Algorithm3D', 10)            # HXT
     gmsh.option.setNumber('Mesh.ElementOrder', 1)
+    say('  gmsh: generating the 3D tetrahedral mesh')
     gmsh.model.mesh.generate(3)
+    _, generated_elements, _ = gmsh.model.mesh.getElements(3)
+    generated_count = sum(len(tags) for tags in generated_elements)
+    say('  gmsh: generated %d 3D elements; writing the mesh' % generated_count)
     fd, msh = tempfile.mkstemp(suffix='.msh')
     os.close(fd)
     gmsh.option.setNumber('Mesh.MshFileVersion', 2.2)
@@ -701,7 +733,11 @@ def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
     e = ElementVector(ElementTetP2())
     ib = Basis(m, e)
     lam, mu = lame_parameters(modulus, poisson)           # E = 1: stresses hold for any E, u scales 1/E
+    say('  FEM: assembling P2 stiffness matrix for %d tetrahedra (%d DOFs)' %
+        (m.t.shape[1], ib.N))
     K = asm(linear_elasticity(lam, mu), ib)
+    say('  FEM: assembled stiffness matrix (%d x %d, %d nonzeros)' %
+        (K.shape[0], K.shape[1], K.nnz))
     bf = m.boundary_facets()
     c, n = facet_geometry(m, bf)
     fixed = fixed_fn(c, n)
@@ -794,11 +830,14 @@ def solve_once(K, f, D, xfix, ib, cache):
             B[d0 == 1, 3] = -Z[d0 == 1]; B[d0 == 2, 3] = Y[d0 == 2]
             B[d0 == 0, 4] = Z[d0 == 0];  B[d0 == 2, 4] = -X[d0 == 2]
             B[d0 == 0, 5] = -Y[d0 == 0]; B[d0 == 1, 5] = X[d0 == 1]
+            say('    FEM: building algebraic multigrid hierarchy for %d free DOFs' % A.shape[0])
             cache['ml'] = pyamg.smoothed_aggregation_solver(A.tocsr(), B=B[I], symmetry='symmetric',
                                                             strength='symmetric', max_coarse=3000)
             cache['key'] = key
+            say('    FEM: multigrid hierarchy ready')
         resid = []
         s1 = cache['ml'].solve(b, tol=1e-8, accel='cg', maxiter=1500, residuals=resid)
+        say('    FEM: multigrid solve finished (%d iterations)' % max(0, len(resid) - 1))
         if resid and resid[-1] <= 1e-6 * resid[0]:
             sol = s1
         else:
@@ -898,6 +937,8 @@ def main(argv):
             if route and piece_index in route.get('affected_case_layers', []):
                 tunnel_routes_for_piece[str(ref)] = route
         tunnel_analysis_regions = {}
+        tunnel_resolution_regions = {}
+        tunnel_refinement_margins = {}
         tunnel_refined_regions = set()
         tunnel_margin = cfg.get('tunnel_refine_margin_mm', cfg.get('refine_band', 2.5))
         if not isinstance(tunnel_margin, (int, float)) or not np.isfinite(float(tunnel_margin)) or tunnel_margin <= 0:
@@ -937,10 +978,15 @@ def main(argv):
                     region = cable_tunnel_exit_region(route, bb, float(tunnel_margin))
                     tunnel_analysis_regions[ref] = region
                     if region is not None:
-                        # Keep the physical stress/ligament measurement box narrow, but refine a
-                        # surrounding halo so large transition tetrahedra cannot straddle it.
+                        # Keep broad stress context at the configured margin, but refine only
+                        # the gauge/exit-wall core.  This avoids applying a sub-mm target to the
+                        # entire surrounding wall while retaining its full stress measurement.
+                        refinement_margin = max(0.75, 2.0 * float(tunnel_fine))
+                        refinement_region = cable_tunnel_exit_region(route, bb, refinement_margin)
+                        tunnel_resolution_regions[ref] = refinement_region
+                        tunnel_refinement_margins[ref] = refinement_margin
                         mesh_halo = max(0.5, 2.0 * float(tunnel_fine))
-                        mesh_region = expand_tunnel_mesh_region(region, bb, mesh_halo)
+                        mesh_region = expand_tunnel_mesh_region(refinement_region, bb, mesh_halo)
                         out.append(tunnel_mesh_box_region(mesh_region, float(tunnel_fine), mesh_halo))
                         tunnel_refined_regions.add(ref)
             return out
@@ -1059,8 +1105,11 @@ def main(argv):
                     }
                 else:
                     local_target = float(tunnel_fine) if str(port_ref) in tunnel_refined_regions else None
-                    tunnel_region = tunnel_region_mesh_metrics(m, vm, tunnel_bounds, local_target)
+                    resolution_bounds = tunnel_resolution_regions.get(str(port_ref))
+                    tunnel_region = tunnel_region_mesh_metrics(
+                        m, vm, tunnel_bounds, local_target, resolution_bounds)
                     tunnel_region.update({
+                        'resolution_margin_mm': tunnel_refinement_margins.get(str(port_ref)),
                         'ref': str(port_ref), 'wall': tunnel_route.get('wall'),
                         'gauge_file': tunnel_route.get('gauge_file'),
                         'gauge_bounds_case_step_mm': tunnel_route.get('gauge_bounds_case_step_mm'),

@@ -82,16 +82,20 @@ and iterate or ask for the missing information rather than silently invent it.
   diagnostics without guessing which island is which. The pure helper has non-finite-bound coverage
   and a dedicated mutation check. Run #298 on `e28251a` passed the KiCad 9, KiCad 10 and real
   FreeCAD/KiCad cable-route jobs, including the test-only web joining the J10 shell island and finite
-  three-level FEM solves. The FEM result was not accepted as converged: the global/tunnel metric
+  three-level FEM solves. The FEM result was not accepted as converged: global/tunnel metric
   comparisons exceeded the 10 percent tolerance, and the finest measured tunnel edge was 1.5617 mm
-  against a 0.3010 mm sampled ligament. The reason was a narrow Box size field with a zero-thickness
-  transition; the measurement corridor and meshing field are now separated, with a clipped refinement
-  halo and an explicit Gmsh Box transition layer. The integration fixture now uses a finer global and
-  tunnel schedule, and requires mesh convergence plus a final element edge no larger than half the
-  measured ligament. Run #298's only other failure was a stale mutation anchor: the optional-number
-  parser now shares its blank branch with the unit-vector parser, so the mutation definition has been
-  updated to preserve the direction3 branch while disabling optional_mm. Acceptance remains pending
-  until a fresh exact-head run passes the updated mutation gate and the stricter converged FEM probe.
+  against a 0.3010 mm sampled ligament. Run #299 on `5cf726b` passed both KiCad jobs, the ordinary
+  test suite and all ten mutation suites. Its real-case builder, exported cable gauge, collision checks
+  and wall-thickness sampling also passed, but the FEM process timed out after 900 seconds at tunnel
+  target 0.20 mm (level 1). The timeout handler did not preserve partial child output, so the stage
+  (Gmsh meshing, stiffness assembly or algebraic multigrid) was not established. The next probe keeps
+  the 2.5 mm analysis window for peak tunnel stress, but applies the fine mesh only around a
+  gauge-derived 0.75 mm aperture/exit-wall resolution window plus a graded halo. The local maximum
+  tetra edge is now computed in that resolution window, while the stress maximum remains measured
+  across the broader context. The FEM test also captures partial output on timeout, and the solver
+  emits mesh-generation, stiffness-assembly and AMG stage markers. Acceptance remains pending until
+  an exact-head CI run completes all three levels, demonstrates 10 percent stress/deflection
+  convergence, meets the half-sampled-ligament edge limit, and passes the mutation gate.
 - CI changes already on this branch are supporting infrastructure, not the definition of this work.
 
 ## What CRADL already does
