@@ -350,7 +350,7 @@ results['tunnel_two_levels'] = cradl_verify.validate_strength_tunnel_provenance(
 results['tunnel_missing_auto'] = cradl_verify.validate_strength_tunnel_provenance(
     strength_good, base, imported_gauges, samples, None)
 json.dump(results, open(%r, 'w', encoding='utf-8'), indent=2)
-''' % (ROOT, report_path, verify_path, frame_probe_json))
+''' % (ROOT, report_path, verify_path, report_path, frame_probe_json))
     frame_probe_run = subprocess.run(fc + [frame_probe], capture_output=True, text=True, timeout=300)
     frame_probe_result = json.load(open(frame_probe_json, encoding='utf-8')) if os.path.isfile(frame_probe_json) else {}
     check('independent port verifier passes complete builder frame data',
