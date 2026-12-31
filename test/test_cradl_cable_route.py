@@ -563,8 +563,9 @@ json.dump(results, open(%r, 'w', encoding='utf-8'), indent=2)
 
     probe = os.path.join(T, 'probe_cable.py')
     with open(probe, 'w', encoding='utf-8') as stream:
-        stream.write('''import json, Part, FreeCAD as App
+        stream.write('''import json, sys, Part, FreeCAD as App
 out = %r
+sys.path.insert(0, %r)
 front = Part.read(out + "/front.step")
 gauge = Part.read(out + "/cable-route-J10.step")
 mating = Part.read(out + "/mating-gauge-J12.step")
@@ -592,7 +593,7 @@ curved_sample = cradl_verify.sampled_wall_thickness(
     normal_axis=[1.0, 0.0, 0.0], normal_alignment_threshold=0.70)
 result['curved_wall_sample'] = curved_sample
 json.dump(result, open(out + "/probe-cable.json", "w"))
-''' % out)
+''' % (out, ROOT))
     probed = subprocess.run(fc + [probe], capture_output=True, text=True, timeout=300)
     probe_result_path = os.path.join(out, 'probe-cable.json')
     probe_result = json.load(open(probe_result_path, encoding='utf-8')) if os.path.isfile(probe_result_path) else {}
@@ -612,6 +613,14 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
     check('exported physical plug gauge is a valid STEP solid',
           probed.returncode == 0 and probe_result.get('mating_gauge_valid') is True,
           str(probe_result))
+    curved_sample = probe_result.get('curved_wall_sample', {})
+    check('normal-ray sampler resolves a curved 0.3 mm annular wall',
+          probed.returncode == 0 and curved_sample.get('status') == 'sampled'
+          and curved_sample.get('resolved_samples', 0) > 0
+          and curved_sample.get('minimum_sampled_mm') is not None
+          and abs(curved_sample.get('minimum_sampled_mm', 0.0) - 0.3) < 0.12
+          and curved_sample.get('guaranteed_global_minimum') is False,
+          str(curved_sample))
     curved_sample = probe_result.get('curved_wall_sample', {})
     check('normal-ray sampler resolves a curved 0.3 mm annular wall',
           probed.returncode == 0 and curved_sample.get('status') == 'sampled'
