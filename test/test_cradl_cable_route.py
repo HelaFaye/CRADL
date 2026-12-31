@@ -734,6 +734,21 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
             fem_verify_path = os.path.join(fem_out, 'verify.json')
             fem_verify = json.load(open(fem_verify_path, encoding='utf-8')) if os.path.isfile(fem_verify_path) else {}
             tunnel_provenance = fem_verify.get('fem_tunnel_provenance', {})
+            cable_samples = fem_verify.get('cable_path_wall_thickness', {}).get('J10', {})
+            skin_sample = cable_samples.get('pieces', {}).get(fem_piece, {})
+            check('real FEM verifier samples a positive tunnel-edge ligament on the affected case skin',
+                  cable_samples.get('status') == 'sampled'
+                  and skin_sample.get('status') == 'sampled'
+                  and isinstance(skin_sample.get('minimum_sampled_mm'), (int, float))
+                  and skin_sample.get('minimum_sampled_mm') > 0
+                  and skin_sample.get('resolved_samples', 0) > 0,
+                  json.dumps({'route_sample': cable_samples, 'skin_sample': skin_sample}, sort_keys=True)[-1800:])
+            check('real FEM verifier emits the matching J10 tunnel corridor load region',
+                  tunnel_provenance.get('loads_checked') == 1
+                  and len(tunnel_provenance.get('load_regions', [])) == 1
+                  and tunnel_provenance.get('load_regions', [{}])[0].get('ref') == 'J10'
+                  and tunnel_provenance.get('load_regions', [{}])[0].get('piece') == fem_piece,
+                  json.dumps(tunnel_provenance, sort_keys=True)[-2200:])
             expected_tunnel_status = tunnel_provenance.get('status')
             check('cradl verify cross-checks the actual test-only tunnel FEM result and convergence report',
                   fem_verify_run.returncode == 0
