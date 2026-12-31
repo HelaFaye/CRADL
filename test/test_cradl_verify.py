@@ -54,8 +54,9 @@ check('legacy Push default independently resolves to its cardinal unit vector',
       str(push_check))
 
 bad_unit = {'loads': [result(direction=(0.8, 0.5, 0.0))]}
-check('non-unit recorded force vector blocks verification',
-      cv.validate_strength_force_directions(bad_unit, explicit_config)['status'] == 'blocker')
+bad_unit_check = cv.validate_strength_force_directions(bad_unit, None)
+check('non-unit recorded force vector blocks verification independently of configured-vector comparison',
+      bad_unit_check['status'] == 'blocker', str(bad_unit_check))
 
 bad_frame = {'loads': [result(frame='assembly_step_axes')]}
 check('wrong force-vector coordinate frame blocks verification',

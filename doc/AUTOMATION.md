@@ -47,10 +47,10 @@ and iterate or ask for the missing information rather than silently invent it.
   `explicit`/`push` source. Version 6 `cradl verify` now independently checks vector shape, finiteness,
   unit length, frame, source semantics and agreement with the exact configured load. It reports missing
   legacy evidence as unverified and contradictory provenance as a blocker.
-- CI provisions `CRADL_FEM_PYTHON` for the real-geometry job. The last observed pre-verifier exact-head
-  run was #286 on `f4c9e46`: unit tests and KiCad 9/10 passed while mutation and real cable-route/FEM
-  integration were still running. The force-vector verifier and its new tests require a fresh exact-head
-  run; do not claim acceptance until its full matrix and the real three-level FEM output pass.
+- CI provisions `CRADL_FEM_PYTHON` for the real-geometry job. The pre-verifier exact-head run #288 on
+  `0ece062` was still in progress when this verifier revision was prepared. The authoritative verifier
+  revision is exact-head run #289 on `2b90f33`; it must complete all four jobs, including the mutation
+  gate and real three-level cable-route/FEM output, before acceptance is claimed.
 - CI changes already on this branch are supporting infrastructure, not the definition of this work.
 
 ## What CRADL already does

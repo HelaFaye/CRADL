@@ -18,6 +18,12 @@
    "file": "cradl_verify.py",
    "old": "            if max(abs(vector[axis] - expected_direction[axis]) for axis in range(3)) > 1e-5:",
    "new": "            if False:"
+  },
+  {
+   "name": "Push-derived cardinal vector is not cross-checked",
+   "file": "cradl_verify.py",
+   "old": "                expected_direction = PUSH_FORCE_DIRECTIONS.get(configured_push) if isinstance(configured_push, str) else None",
+   "new": "                expected_direction = None"
   }
  ]
 }
