@@ -34,6 +34,8 @@ def check(what, ok, detail=''):
     fails += not ok
 
 
+check('verify.json schema version covers per-solid geometry details', cv.VERSION == 7, str(cv.VERSION))
+
 check('multi-solid STEP diagnostics retain every island bounds, centre and volume',
       len(solid_details) == 2
       and solid_details[0] == {

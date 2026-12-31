@@ -50,7 +50,9 @@ and iterate or ask for the missing information rather than silently invent it.
   cardinal Push direction. `strength.json` records the resolved vector, `case_step_axes` frame and
   `explicit`/`push` source. Version 6 `cradl verify` now independently checks vector shape, finiteness,
   unit length, frame, source semantics and agreement with the exact configured load. It reports missing
-  legacy evidence as unverified and contradictory provenance as a blocker.
+  legacy evidence as unverified and contradictory provenance as a blocker. Verifier schema version 7
+  adds per-solid case-STEP bounds, centres and volumes to each part record and the disconnected-solid
+  review evidence; version 6 consumers should treat this as a newer additive report contract.
 - CI provisions `CRADL_FEM_PYTHON` for the real-geometry job. Run #292 on `13443c2` confirmed both
   KiCad 9 and KiCad 10 jobs pass, while its unit-test job exposed a Loads-tab fixture calling
   `.item()` on CRADL's `Table` wrapper instead of its `.t` Qt widget. The real cable-route fixture also

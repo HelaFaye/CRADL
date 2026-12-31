@@ -20,6 +20,12 @@
    "new": "            if False:"
   },
   {
+   "name": "per-solid report metadata does not advance the verifier schema",
+   "file": "cradl_verify.py",
+   "old": "VERSION = 7",
+   "new": "VERSION = 6"
+  },
+  {
    "name": "STEP island volume is omitted from verifier diagnostics",
    "file": "cradl_verify.py",
    "old": "            'volume_cm3': round(volume_mm3 / 1000.0, 6),",

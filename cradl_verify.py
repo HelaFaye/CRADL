@@ -18,7 +18,7 @@ import sys
 import Part
 import FreeCAD as App
 
-VERSION = 6
+VERSION = 7
 
 
 def finite(value):
