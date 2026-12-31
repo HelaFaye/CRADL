@@ -547,6 +547,10 @@ def cmd_auto_pipeline(args):
             'mesh_convergence': {'status': 'not_configured', 'levels': []},
         }
 
+    # Persist FEM convergence evidence before cradl_verify.py cross-checks the final strength.json.
+    # The final auto.json is rewritten after verification with the verification result included.
+    write_json(auto_path, report)
+
     # Verify the final rebuilt solids, connector openings and the mechanical checks the builder records.
     verify_env = dict(os.environ, CRADL_OUT=out, CRADL_CONFIG=resolved_path)
     verify_code = run('verify final case geometry', fc + [os.path.join(HERE, 'cradl_verify.py')], env=verify_env)

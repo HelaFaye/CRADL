@@ -480,6 +480,22 @@ def tunnel_region_mesh_metrics(mesh, von_mises, region_bounds, target_element_mm
     }
 
 
+def tunnel_mesh_box_region(region_bounds, target_element_mm):
+    """Convert standard STEP [xmin,ymin,zmin,xmax,ymax,zmax] bounds to Gmsh box-field order."""
+    if (not isinstance(region_bounds, (list, tuple)) or len(region_bounds) != 6
+            or not all(isinstance(value, (int, float)) and not isinstance(value, bool)
+                       and np.isfinite(float(value)) for value in region_bounds)):
+        raise ValueError('tunnel region bounds must contain six finite case STEP coordinates')
+    bounds = [float(value) for value in region_bounds]
+    if any(bounds[axis] >= bounds[axis + 3] for axis in range(3)):
+        raise ValueError('tunnel region bounds must have positive dimensions')
+    if (not isinstance(target_element_mm, (int, float)) or isinstance(target_element_mm, bool)
+            or not np.isfinite(float(target_element_mm)) or float(target_element_mm) <= 0):
+        raise ValueError('tunnel target element size must be positive and finite')
+    x0, y0, z0, x1, y1, z1 = bounds
+    return ('box', x0, x1, y0, y1, z0, z1, float(target_element_mm))
+
+
 def mesh_step(path, size, regions_fn=None, fine=None):
     """a piece's tetrahedra: size mm, or fine mm inside the regions regions_fn(bbox) returns
     (('box', x0, x1, y0, y1, z0, z1) or ('ball', x, y, z, r)): small details resolved where the
@@ -780,7 +796,7 @@ def main(argv):
                     region = cable_tunnel_exit_region(route, bb, float(tunnel_margin))
                     tunnel_analysis_regions[ref] = region
                     if region is not None:
-                        out.append(('box', *region, float(tunnel_fine)))
+                        out.append(tunnel_mesh_box_region(region, float(tunnel_fine)))
                         tunnel_refined_regions.add(ref)
             return out
         say('%s: meshing (%.1f mm%s%s)' % (

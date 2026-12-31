@@ -256,6 +256,10 @@ tunnel_bounds = cs.cable_tunnel_exit_region(
     synthetic_route, [-10.0, -10.0, -5.0, 20.0, 10.0, 5.0], 2.5)
 check('cable exit refinement clips to a narrow band at the selected right wall',
       tunnel_bounds == [17.5, -5.5, -4.5, 20.0, 5.5, 4.5], str(tunnel_bounds))
+check('tunnel Gmsh region conversion reorders XYZ bounds to XMin/XMax/YMin/YMax/ZMin/ZMax',
+      cs.tunnel_mesh_box_region(tunnel_bounds, 0.15) ==
+      ('box', 17.5, 20.0, -5.5, 5.5, -4.5, 4.5, 0.15),
+      str(cs.tunnel_mesh_box_region(tunnel_bounds, 0.15)))
 check('unframed gauge bounds cannot define a tunnel refinement region',
       cs.cable_tunnel_exit_region(dict(synthetic_route, gauge_coordinate_frame='assembly_step_mm'),
                                   [-10.0, -10.0, -5.0, 20.0, 10.0, 5.0], 2.5) is None)
