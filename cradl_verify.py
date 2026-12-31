@@ -18,7 +18,7 @@ import sys
 import Part
 import FreeCAD as App
 
-VERSION = 4
+VERSION = 5
 
 
 def finite(value):
@@ -384,6 +384,298 @@ def validate_strength_port_provenance(strength, report, read_error=None):
     return {
         'status': status,
         'port_loads_checked': checked,
+        'evidence': evidence,
+        'summary': summary,
+        'next_step': next_step,
+    }
+
+
+def validate_strength_tunnel_provenance(strength, report, cable_gauge_bounds,
+                                           cable_path_wall_thickness, auto_report=None,
+                                           read_error=None):
+    """Cross-check route-local FEM evidence against the imported gauge and sampled ligament.
+
+    This is a numerical traceability/resolution screen only. The wall thickness samples are
+    not guaranteed global minima; the 0.5 edge/thickness ratio is a review heuristic, not a
+    strength limit or a resin/process design rule.
+    """
+    routes = report.get('cable_routes', []) if isinstance(report, dict) else []
+    if not isinstance(routes, list):
+        return {
+            'status': 'blocker', 'routes_checked': 0, 'loads_checked': 0,
+            'evidence': ['report.json cable_routes is not a list.'],
+            'summary': 'Cable route manifest is malformed.',
+            'next_step': 'Rebuild the case and inspect report.json.',
+        }
+    if not routes:
+        return {
+            'status': 'pass', 'routes_checked': 0, 'loads_checked': 0,
+            'evidence': ['No cable exit routes were requested.'],
+            'summary': 'No cable-exit FEM corridor requires verification.',
+            'next_step': None,
+        }
+    if read_error:
+        return {
+            'status': 'blocker', 'routes_checked': 0, 'loads_checked': 0,
+            'evidence': ['strength.json exists but could not be read: %s' % read_error],
+            'summary': 'Cable-exit FEM evidence cannot be read.',
+            'next_step': 'Regenerate strength.json and inspect the FEM output.',
+        }
+    if strength is None:
+        return {
+            'status': 'unverified', 'routes_checked': 0, 'loads_checked': 0,
+            'evidence': ['No strength.json is present; no cable-exit FEM corridor was solved.'],
+            'summary': 'Cable-exit geometry exists but no port-targeted FEM corridor evidence is available.',
+            'next_step': 'Run the automatic strength workflow with an application-specific port load and local tunnel refinement.',
+        }
+    if not isinstance(strength, dict) or not isinstance(strength.get('loads'), list):
+        return {
+            'status': 'blocker', 'routes_checked': 0, 'loads_checked': 0,
+            'evidence': ['strength.json must be an object containing a loads list.'],
+            'summary': 'Cable-exit FEM report is malformed.',
+            'next_step': 'Regenerate strength.json.',
+        }
+
+    errors = []
+    reviews = []
+    missing = []
+    routes_checked = 0
+    loads_checked = 0
+    route_refs = set()
+    load_records = strength['loads']
+    files = report.get('files', []) if isinstance(report, dict) else []
+
+    for route in routes:
+        if not isinstance(route, dict) or not isinstance(route.get('ref'), str) or not route['ref'].strip():
+            errors.append('A cable route has no valid connector reference.')
+            continue
+        ref = route['ref']
+        if ref in route_refs:
+            errors.append('Cable route manifest duplicates connector reference %s.' % ref)
+            continue
+        route_refs.add(ref)
+        routes_checked += 1
+
+        matching = []
+        for load in load_records:
+            if not isinstance(load, dict):
+                errors.append('strength.json contains a non-object load row.')
+                continue
+            target = load.get('at')
+            target_ref = target.get('port') if isinstance(target, dict) else load.get('port_ref')
+            if target_ref is not None and str(target_ref) == ref:
+                matching.append(load)
+        if not matching:
+            missing.append('%s has no FEM load targeted at its resolved connector port.' % ref)
+            continue
+
+        declared_gauge = route.get('gauge_bounds_case_step_mm')
+        imported_gauge = cable_gauge_bounds.get(ref) if isinstance(cable_gauge_bounds, dict) else None
+        if route.get('gauge_coordinate_frame') != 'case_step_mm':
+            errors.append('%s cable gauge is not declared in case_step_mm.' % ref)
+        if (not isinstance(declared_gauge, (list, tuple)) or len(declared_gauge) != 6
+                or not all(finite(value) for value in declared_gauge)
+                or any(float(declared_gauge[axis]) >= float(declared_gauge[axis + 3]) for axis in range(3))):
+            errors.append('%s has malformed gauge_bounds_case_step_mm.' % ref)
+            declared_gauge = None
+        if (not isinstance(imported_gauge, (list, tuple)) or len(imported_gauge) != 6
+                or not all(finite(value) for value in imported_gauge)):
+            missing.append('%s exact exported gauge bounds were not re-imported by the verifier.' % ref)
+            imported_gauge = None
+        if declared_gauge is not None and imported_gauge is not None:
+            if max(abs(float(declared_gauge[index]) - float(imported_gauge[index]))
+                   for index in range(6)) > 0.03:
+                errors.append('%s FEM tunnel gauge bounds differ from the imported cable gauge STEP.' % ref)
+
+        route_samples = cable_path_wall_thickness.get(ref, {}) if isinstance(cable_path_wall_thickness, dict) else {}
+        if not isinstance(route_samples, dict) or route_samples.get('status') != 'sampled':
+            missing.append('%s has no completed local cable-path thickness sample.' % ref)
+            route_piece_samples = {}
+        else:
+            route_piece_samples = route_samples.get('pieces', {})
+            if not isinstance(route_piece_samples, dict):
+                route_piece_samples = {}
+                errors.append('%s cable-path sample has malformed per-piece results.' % ref)
+
+        route_load_keys = []
+        for load in matching:
+            loads_checked += 1
+            tunnel = load.get('tunnel_region')
+            piece = load.get('piece')
+            load_name = str(load.get('load') or '?')
+            if not isinstance(tunnel, dict):
+                missing.append('%s load %s has no tunnel_region record.' % (ref, load_name))
+                continue
+            if tunnel.get('ref') != ref:
+                errors.append('%s load %s tunnel_region ref is %r.' % (ref, load_name, tunnel.get('ref')))
+            if tunnel.get('wall') != route.get('wall'):
+                errors.append('%s load %s tunnel exit wall disagrees with report.json.' % (ref, load_name))
+            if tunnel.get('gauge_file') != route.get('gauge_file'):
+                errors.append('%s load %s tunnel gauge file disagrees with report.json.' % (ref, load_name))
+            if tunnel.get('gauge_coordinate_frame') != 'case_step_mm':
+                errors.append('%s load %s tunnel gauge frame is not case_step_mm.' % (ref, load_name))
+            tunnel_gauge = tunnel.get('gauge_bounds_case_step_mm')
+            if declared_gauge is not None:
+                if (not isinstance(tunnel_gauge, (list, tuple)) or len(tunnel_gauge) != 6
+                        or not all(finite(value) for value in tunnel_gauge)):
+                    errors.append('%s load %s has malformed tunnel gauge bounds.' % (ref, load_name))
+                elif max(abs(float(tunnel_gauge[index]) - float(declared_gauge[index]))
+                         for index in range(6)) > 0.03:
+                    errors.append('%s load %s tunnel gauge bounds differ from the builder report.' % (ref, load_name))
+
+            if tunnel.get('analysis_coordinate_frame') != 'case_step_mm':
+                errors.append('%s load %s analysis region is not explicitly in case_step_mm.' % (ref, load_name))
+            analysis = tunnel.get('analysis_bounds_case_step_mm')
+            piece_bounds = tunnel.get('piece_mesh_bounds_case_step_mm')
+            if (not isinstance(analysis, (list, tuple)) or len(analysis) != 6
+                    or not all(finite(value) for value in analysis)
+                    or any(float(analysis[axis]) >= float(analysis[axis + 3]) for axis in range(3))):
+                errors.append('%s load %s has invalid tunnel analysis bounds.' % (ref, load_name))
+                analysis = None
+            if (not isinstance(piece_bounds, (list, tuple)) or len(piece_bounds) != 6
+                    or not all(finite(value) for value in piece_bounds)
+                    or any(float(piece_bounds[axis]) >= float(piece_bounds[axis + 3]) for axis in range(3))):
+                errors.append('%s load %s has invalid piece mesh bounds.' % (ref, load_name))
+                piece_bounds = None
+            if analysis is not None and piece_bounds is not None:
+                for axis in range(3):
+                    if (float(analysis[axis]) < float(piece_bounds[axis]) - 0.03
+                            or float(analysis[axis + 3]) > float(piece_bounds[axis + 3]) + 0.03):
+                        errors.append('%s load %s tunnel analysis region extends outside its case piece mesh bounds.' %
+                                      (ref, load_name))
+                        break
+                wall = route.get('wall')
+                boundary_ok = (
+                    (wall == 'right' and abs(float(analysis[3]) - float(piece_bounds[3])) <= 0.03)
+                    or (wall == 'left' and abs(float(analysis[0]) - float(piece_bounds[0])) <= 0.03)
+                    or (wall == 'top' and abs(float(analysis[4]) - float(piece_bounds[4])) <= 0.03)
+                    or (wall == 'bottom' and abs(float(analysis[1]) - float(piece_bounds[1])) <= 0.03)
+                )
+                if not boundary_ok:
+                    errors.append('%s load %s analysis region is not clipped to the selected exit-wall boundary.' %
+                                  (ref, load_name))
+                if imported_gauge is not None and any(
+                        min(float(analysis[axis + 3]), float(imported_gauge[axis + 3]))
+                        <= max(float(analysis[axis]), float(imported_gauge[axis]))
+                        for axis in range(3)):
+                    errors.append('%s load %s analysis region does not overlap the imported cable gauge bounds.' %
+                                  (ref, load_name))
+
+            if tunnel.get('status') != 'sampled_refined':
+                missing.append('%s load %s tunnel corridor is not sampled on a locally refined mesh (%r).' %
+                               (ref, load_name, tunnel.get('status')))
+            element_count = tunnel.get('element_count')
+            local_stress = tunnel.get('max_von_mises_mpa')
+            max_edge = tunnel.get('max_element_edge_mm')
+            target_size = tunnel.get('target_element_mm')
+            if (not isinstance(element_count, int) or isinstance(element_count, bool) or element_count < 1
+                    or not finite(local_stress) or not finite(max_edge) or float(max_edge) <= 0
+                    or not finite(target_size) or float(target_size) <= 0):
+                missing.append('%s load %s local corridor stress/mesh metrics are incomplete.' %
+                               (ref, load_name))
+                continue
+
+            sample = route_piece_samples.get(piece, {}) if isinstance(piece, str) else {}
+            sampled_thickness = sample.get('minimum_sampled_mm') if isinstance(sample, dict) else None
+            if not finite(sampled_thickness) or float(sampled_thickness) <= 0:
+                missing.append('%s/%s has no positive local wall-thickness sample to compare with its mesh size.' %
+                               (ref, piece))
+                continue
+            thickness = float(sampled_thickness)
+            edge = float(max_edge)
+            ratio = edge / thickness
+            route_load_keys.append({
+                'load': load_name, 'piece': piece,
+                'tunnel_stress_mpa': float(local_stress),
+                'element_count': element_count,
+                'max_element_edge_mm': edge,
+                'sampled_ligament_mm': thickness,
+                'edge_to_sampled_ligament_ratio': round(ratio, 4),
+                'resolution_screen': 'at_or_below_half_sampled_ligament' if ratio <= 0.5 else 'review_coarse_relative_to_sampled_ligament',
+            })
+            if ratio > 0.5:
+                reviews.append('%s load %s local max tetra edge %.4f mm exceeds half the sampled %.4f mm ligament; inspect/refine the corridor mesh.' %
+                               (ref, load_name, edge, thickness))
+
+        if matching and not route_load_keys and not any(item.startswith('%s load' % ref) for item in missing):
+            missing.append('%s has no complete local tunnel-region metrics.' % ref)
+
+    auto_strength = auto_report.get('strength', {}) if isinstance(auto_report, dict) else {}
+    mesh_convergence = auto_strength.get('mesh_convergence', {}) if isinstance(auto_strength, dict) else {}
+    if routes and not matching:
+        pass
+
+    if any('has no FEM load targeted' in item for item in missing):
+        pass
+    if strength is not None and routes_checked and not isinstance(auto_report, dict):
+        missing.append('auto.json is missing; automatic local tunnel mesh convergence cannot be independently confirmed.')
+    elif strength is not None and routes_checked:
+        levels = mesh_convergence.get('levels') if isinstance(mesh_convergence, dict) else None
+        if mesh_convergence.get('converged') is not True:
+            missing.append('auto.json does not report converged global and tunnel-corridor mesh metrics.')
+        elif not isinstance(levels, list) or len(levels) < 3:
+            missing.append('Mesh-convergence report has fewer than three levels (baseline plus two local refinements).')
+        else:
+            for route in routes:
+                ref = str(route.get('ref')) if isinstance(route, dict) else ''
+                if not any((isinstance(load, dict) and isinstance(load.get('at'), dict)
+                            and str(load['at'].get('port')) == ref) for load in load_records):
+                    continue
+                key_matches = [load for load in load_records
+                               if isinstance(load, dict) and isinstance(load.get('at'), dict)
+                               and str(load['at'].get('port')) == ref]
+                for load in key_matches:
+                    metric_key = '%s [%s]' % (str(load.get('load') or '').strip(),
+                                              str(load.get('governs') or '').strip())
+                    local_values = []
+                    for level in levels:
+                        level_loads = level.get('loads') if isinstance(level, dict) else None
+                        row = level_loads.get(metric_key) if isinstance(level_loads, dict) else None
+                        value = row.get('tunnel_stress_mpa') if isinstance(row, dict) else None
+                        if not finite(value):
+                            missing.append('%s load %s lacks a corridor stress metric at one mesh level.' %
+                                           (ref, load.get('load')))
+                            break
+                        local_values.append(float(value))
+                    if len(local_values) == len(levels):
+                        delta = abs(local_values[-1] - local_values[-2]) / max(
+                            abs(local_values[-1]), abs(local_values[-2]), 1e-9) * 100.0
+                        tolerance = mesh_convergence.get('tolerance_percent')
+                        if not finite(tolerance) or delta > float(tolerance) + 1e-6:
+                            missing.append('%s load %s final tunnel stress levels differ by %.3f%%, outside the recorded tolerance.' %
+                                           (ref, load.get('load'), delta))
+
+    evidence = ['Cable routes checked: %d.' % routes_checked,
+                'Port-targeted cable FEM load records checked: %d.' % loads_checked]
+    evidence.extend(errors)
+    evidence.extend(missing)
+    evidence.extend(reviews)
+    if route_load_keys:
+        evidence.extend(['%s/%s: corridor stress %.4f MPa; %d elements; max edge %.4f mm; sampled ligament %.4f mm; edge/ligament %.3f.' %
+                         (item['ref'], item['load'], item['tunnel_stress_mpa'], item['element_count'],
+                          item['max_element_edge_mm'], item['sampled_ligament_mm'],
+                          item['edge_to_sampled_ligament_ratio']) for item in route_load_keys])
+    if errors:
+        status = 'blocker'
+        summary = 'FEM cable-exit corridor evidence contradicts the imported gauge, case wall or coordinate frame.'
+        next_step = 'Regenerate the FEM corridor against the exact exported gauge and selected exit-wall piece.'
+    elif reviews:
+        status = 'review'
+        summary = 'Cable-exit corridor is measured, but its element size is coarse relative to the sampled ligament.'
+        next_step = 'Refine the cable-exit corridor mesh and compare local stress across at least two refinements.'
+    elif missing:
+        status = 'unverified'
+        summary = 'Cable-exit tunnel mesh or convergence provenance is incomplete.'
+        next_step = 'Run the automatic cable-port FEM workflow with the exact gauge, local corridor refinement and at least three mesh levels.'
+    else:
+        status = 'pass'
+        summary = 'Cable-exit corridor FEM metadata matches the imported gauge and sampled case piece; local mesh resolution and convergence evidence are recorded.'
+        next_step = None
+    return {
+        'status': status,
+        'routes_checked': routes_checked,
+        'loads_checked': loads_checked,
+        'load_regions': route_load_keys,
         'evidence': evidence,
         'summary': summary,
         'next_step': next_step,
