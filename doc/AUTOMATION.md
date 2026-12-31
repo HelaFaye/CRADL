@@ -37,7 +37,9 @@ and iterate or ask for the missing information rather than silently invent it.
 - The solver refines a narrow exit-wall region derived from the exact exported gauge STEP and records
   local peak stress, element count and maximum tetra edge per cable-port load. Automatic mesh
   convergence compares local tunnel stress alongside global stress/deflection; cable-port cases
-  require a sizing baseline plus two local refinements.
+  require a sizing baseline plus two local refinements. Before solving, the FEM kernel checks that
+  the assembled displacement constraints eliminate all six 3D rigid-body modes; a free or
+  under-supported model is rejected rather than emitting singular-solve displacements.
 - The real FreeCAD/KiCad cable-route fixture adds a test-only 1 N cable-pull FEM probe over three
   mesh levels. That magnitude is a numerical regression input, not a presumed product load. The same
   FreeCAD probe checks a known 0.3 mm curved annular-wall sample against the normal-ray sampler.
@@ -47,11 +49,16 @@ and iterate or ask for the missing information rather than silently invent it.
   `explicit`/`push` source. Version 6 `cradl verify` now independently checks vector shape, finiteness,
   unit length, frame, source semantics and agreement with the exact configured load. It reports missing
   legacy evidence as unverified and contradictory provenance as a blocker.
-- CI provisions `CRADL_FEM_PYTHON` for the real-geometry job. The initial verifier commit `2b90f33`
-  was exercised by run #289; follow-up run #290 on `8a15ed6` adds isolated non-unit-vector coverage and
-  direct mutation coverage for Push-derived vector consistency. Acceptance remains pending until the
-  latest exact-head run completes all four jobs, including the mutation gate and real three-level
-  cable-route/FEM output.
+- CI provisions `CRADL_FEM_PYTHON` for the real-geometry job. Run #292 on `13443c2` confirmed both
+  KiCad 9 and KiCad 10 jobs pass, while its unit-test job exposed a Loads-tab fixture calling
+  `.item()` on CRADL's `Table` wrapper instead of its `.t` Qt widget. The real cable-route fixture also
+  contained a brittle route lookup (`item['ref']`) and a redundant import after dynamically loading
+  `cradl_verify`; both are corrected here. The same run's prior FEM evidence showed enormous
+  displacement, zero stress in the selected exit corridor, and nonconverged mesh comparisons for the
+  test-only 1 N probe. That result is not accepted as mechanically meaningful. The solver now rejects
+  support sets that fail to constrain all six rigid-body modes, and regression tests cover both a free
+  body and parting-plane-normal-only support. Acceptance remains pending until a fresh exact-head run
+  passes the fixture probes and produces finite, supported FEM results across all three mesh levels.
 - CI changes already on this branch are supporting infrastructure, not the definition of this work.
 
 ## What CRADL already does

@@ -125,7 +125,7 @@ try:
     L.place.setCurrentIndex(L.place.findText('cable exit J10 (outward +X) (resolved STEP port)'))
     L.do_add()
     force_direction_column = next(i for i, column in enumerate(L.table.cols) if column[0] == 'force_direction')
-    L.table.item(2, force_direction_column).setText('0.8, 0.6, 0')
+    L.table.t.item(2, force_direction_column).setText('0.8, 0.6, 0')
     L.do_save()
     loads = json.load(open(cfg_path))['loads']
     check('three loads saved, including a grip located on the resolved cable exit port',

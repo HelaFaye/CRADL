@@ -306,6 +306,20 @@ def cantilever(t):
 
 
 m, end_face, _, _, _ = cantilever(t)
+try:
+    cs.solve_piece(m, lambda c, n: np.zeros(c.shape[1], dtype=bool), [],
+                   [(end_face, [0, 0, -1], P)], 0.38)
+    unsupported_model_rejected = False
+except ValueError as ex:
+    unsupported_model_rejected = 'rigid-body modes' in str(ex)
+check('a free FE body is rejected before a singular static solve', unsupported_model_rejected)
+try:
+    cs.solve_piece(m, lambda c, n: np.zeros(c.shape[1], dtype=bool), [0.0],
+                   [(end_face, [0, 0, -1], P)], 0.38)
+    partial_support_rejected = False
+except ValueError as ex:
+    partial_support_rejected = 'rigid-body modes' in str(ex)
+check('parting-plane normal contact alone cannot hide free in-plane rigid-body modes', partial_support_rejected)
 oblique_vector, oblique_source = cs.load_force_direction(
     {'push': '+x', 'force_direction': [0.6, 0.0, -0.8]})
 oblique_solution = cs.solve_piece(

@@ -565,6 +565,40 @@ def facet_geometry(m, facets):
     return c, n
 
 
+def rigid_body_support_rank(ib, dofs):
+    """Rank the constrained DOFs against the six 3D rigid-body modes.
+
+    A static elasticity solve is not meaningful if translations or rotations remain free.
+    Normalize the mode columns before measuring rank so the result is insensitive to the
+    absolute STEP origin and length scale.
+    """
+    constrained = np.asarray(dofs, dtype=int)
+    if constrained.size == 0:
+        return 0
+    components = np.full(ib.N, -1, dtype=int)
+    all_dofs = ib.get_dofs()
+    for axis, name in enumerate(('u^1', 'u^2', 'u^3')):
+        components[all_dofs.all(name)] = axis
+    x, y, z = ib.doflocs
+    modes = np.zeros((ib.N, 6), dtype=float)
+    modes[components == 0, 0] = 1.0
+    modes[components == 1, 1] = 1.0
+    modes[components == 2, 2] = 1.0
+    modes[components == 1, 3] = -z[components == 1]
+    modes[components == 2, 3] = y[components == 2]
+    modes[components == 0, 4] = z[components == 0]
+    modes[components == 2, 4] = -x[components == 2]
+    modes[components == 0, 5] = -y[components == 0]
+    modes[components == 1, 5] = x[components == 1]
+    constrained_modes = modes[constrained]
+    norms = np.linalg.norm(constrained_modes, axis=0)
+    usable = norms > 1e-12
+    if not usable.any():
+        return 0
+    normalized = constrained_modes[:, usable] / norms[usable]
+    return int(np.linalg.matrix_rank(normalized, tol=1e-10))
+
+
 def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
     """loads: [(facets, direction vector, force)]; returns per load (u, basis, vm per element).
     stops: [(node mask over the mesh's vertices, axis, inward sign, gap)]: those nodes may move
@@ -585,6 +619,12 @@ def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
         if on.any():
             dofs.append(ib.get_dofs(bf[on]).all('u^3'))
     D = np.unique(np.concatenate(dofs)) if dofs else np.array([], dtype=int)
+    support_rank = rigid_body_support_rank(ib, D)
+    say('  supports: %d fixed boundary facets, %d constrained DOFs, %d/6 rigid-body modes' %
+        (int(fixed.sum()), len(D), support_rank))
+    if support_rank < 6:
+        raise ValueError('FEM boundary conditions constrain only %d of 6 rigid-body modes; '
+                         'the static load case is under-supported' % support_rank)
     cache = {}
     out = []
     for facets, direction, force in loads:

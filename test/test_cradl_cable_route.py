@@ -275,8 +275,14 @@ results['fem_legacy_report'] = cradl_verify.validate_strength_port_provenance(
 results['fem_no_port_loads'] = cradl_verify.validate_strength_port_provenance({'loads': []}, base)
 
 # Validate tunnel-region FEM provenance against the real J10 gauge and front piece exported by this build.
-route = next(item for item in base['cable_routes'] if item['ref'] == 'J10')
-piece_name = base['files'][route['affected_case_layers'][0]]
+route = next((item for item in base.get('cable_routes', [])
+              if isinstance(item, dict) and str(item.get('ref')) == 'J10'), None)
+if route is None:
+    raise RuntimeError('report.json has no cable_routes record with ref J10')
+layers = route.get('affected_case_layers')
+if not isinstance(layers, list) or not layers:
+    raise RuntimeError('J10 cable route has no affected_case_layers entry')
+piece_name = base['files'][layers[0]]
 piece_shape = Part.read(os.path.join(os.path.dirname(%r), piece_name + '.step'))
 pb = piece_shape.BoundBox
 piece_bounds = [float(pb.XMin), float(pb.YMin), float(pb.ZMin),
@@ -586,7 +592,6 @@ result = {
     "mating_aperture_wall_is_retained": front.isInside(App.Vector(front.BoundBox.XMax - 0.75, -14.0, 5.0), 0.01, True),
 }
 # A curved annular wall is a controlled reference for the normal-ray thickness sampler.
-import cradl_verify
 outer = Part.makeCylinder(10.0, 6.0, App.Vector(0, 0, 0), App.Vector(0, 0, 1))
 inner = Part.makeCylinder(9.7, 6.0, App.Vector(0, 0, 0), App.Vector(0, 0, 1))
 curved_wall = outer.cut(inner)

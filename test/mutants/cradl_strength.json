@@ -50,6 +50,12 @@
    "new": "        for it in range(1):"
   },
   {
+   "name": "under-supported rigid-body modes reach the static solver",
+   "file": "cradl_strength.py",
+   "old": "    if support_rank < 6:",
+   "new": "    if support_rank < 0:"
+  },
+  {
    "name": "a snap's length from 1.5 t y / strain without the root",
    "file": "cradl_resins.py",
    "old": "    return (1.5 * t * y / strain) ** 0.5",
