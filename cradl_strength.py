@@ -681,11 +681,17 @@ def main(argv):
     ap.add_argument('--resin')
     ap.add_argument('--catalog')
     ap.add_argument('--size', type=float, default=1.4)
-    ap.add_argument('--fine', type=float, help='element size (mm) in the fine regions: the lip joint along the '
-                    'walls, and round each load (unset: the size everywhere)')
+    ap.add_argument('--fine', type=float, help='element size (mm) in load patches and lip regions')
+    ap.add_argument('--tunnel-fine', type=float,
+                    help='element size (mm) in the selected cable-exit wall corridor; defaults to --fine')
     ap.add_argument('--all', action='store_true', help='every resin in the catalog')
     ap.add_argument('--apply', action='store_true', help="write the chosen resin's thicknesses into CONFIG")
     a = ap.parse_args(argv[1:])
+    if a.tunnel_fine is not None and (not np.isfinite(a.tunnel_fine) or a.tunnel_fine <= 0):
+        ap.error('--tunnel-fine must be positive and finite')
+    if a.tunnel_fine is not None and a.fine is None:
+        ap.error('--tunnel-fine requires --fine so that local mesh regions are enabled')
+    tunnel_fine = a.tunnel_fine if a.tunnel_fine is not None else a.fine
     cfg = json.load(open(a.config))
     here = os.path.dirname(os.path.abspath(__file__))
     mat = cfg.get('material', {})
@@ -717,10 +723,26 @@ def main(argv):
     for ld in cfg.get('loads', []):
         by_piece.setdefault(ld['piece'], []).append(ld)
     results = []
+    cable_routes = report.get('cable_routes', [])
+    routes_by_ref = {str(route.get('ref')): route for route in cable_routes
+                     if isinstance(route, dict) and route.get('ref')}
     for piece in report['files']:
         lds = by_piece.get(piece, [])
         if not lds:
             continue
+        piece_index = report['files'].index(piece)
+        tunnel_routes_for_piece = {}
+        for load in lds:
+            target = load.get('at')
+            ref = target.get('port') if isinstance(target, dict) else None
+            route = routes_by_ref.get(str(ref)) if ref is not None else None
+            if route and piece_index in route.get('affected_case_layers', []):
+                tunnel_routes_for_piece[str(ref)] = route
+        tunnel_analysis_regions = {}
+        tunnel_refined_regions = set()
+        tunnel_margin = cfg.get('tunnel_refine_margin_mm', cfg.get('refine_band', 2.5))
+        if not isinstance(tunnel_margin, (int, float)) or not np.isfinite(float(tunnel_margin)) or tunnel_margin <= 0:
+            raise SystemExit('cradl_strength.py: tunnel_refine_margin_mm must be positive and finite')
         def regions_fn(bb, lds=lds):
             xmn, ymn, zmn, xmx, ymx, zmx = bb
             ec_ = cfg.get('edge_clear', 0.3)
@@ -751,8 +773,17 @@ def main(argv):
                 patch_z = load_patch_z(ld, zmn, zmx, AXES[ld['push'][1]],
                                        port_z=port[2] if port and AXES[ld['push'][1]] != 2 else None)
                 out.append(('ball', cx_, cy_, patch_z, ld.get('radius', 4.0) + 6.0))
+            if a.fine:
+                for ref, route in tunnel_routes_for_piece.items():
+                    region = cable_tunnel_exit_region(route, bb, float(tunnel_margin))
+                    tunnel_analysis_regions[ref] = region
+                    if region is not None:
+                        out.append(('box', *region, float(tunnel_fine)))
+                        tunnel_refined_regions.add(ref)
             return out
-        say('%s: meshing (%.1f mm%s)' % (piece, a.size, ', %.2f mm at the lip and the loads' % a.fine if a.fine else ''))
+        say('%s: meshing (%.1f mm%s%s)' % (
+            piece, a.size, ', %.2f mm at the lip and load patches' % a.fine if a.fine else '',
+            ', %.2f mm at the cable-exit corridor' % tunnel_fine if tunnel_routes_for_piece and a.fine else ''))
         m = mesh_step(os.path.join(a.out, piece + '.step'), a.size, regions_fn, a.fine)
         say('%s: %d tets; solving %d load(s)' % (piece, m.t.shape[1], len(lds)))
         zlo, zhi = m.p[2].min(), m.p[2].max()
@@ -841,17 +872,47 @@ def main(argv):
         away = np.ones(m.t.shape[1], dtype=bool)
         for hx, hy in holes:
             away &= np.hypot(cen[0] - hx, cen[1] - hy) > hole_r + 1.5
+        mesh_bbox = [float(m.p[0].min()), float(m.p[1].min()), float(m.p[2].min()),
+                     float(m.p[0].max()), float(m.p[1].max()), float(m.p[2].max())]
         for (ld, fac, d, pt_b, direction_source), (u, ib, vm, area) in zip(wanted, sols):
             nodes = np.unique(m.facets[:, fac])
             ux = u[ib.nodal_dofs]                          # 3 x vertices (E = 1)
             defl1 = force_projection_deflection(ux, nodes, d, E)   # projected along the applied force
             k = int(np.argmax(np.where(away, vm, 0)))
+            target = ld.get('at')
+            port_ref = target.get('port') if isinstance(target, dict) else None
+            tunnel_route = routes_by_ref.get(str(port_ref)) if port_ref is not None else None
+            tunnel_region = None
+            if tunnel_route and piece_index in tunnel_route.get('affected_case_layers', []):
+                tunnel_bounds = tunnel_analysis_regions.get(str(port_ref))
+                if tunnel_bounds is None:
+                    tunnel_bounds = cable_tunnel_exit_region(tunnel_route, mesh_bbox, float(tunnel_margin))
+                if tunnel_bounds is None:
+                    tunnel_region = {
+                        'status': 'no_exit_wall_region', 'ref': str(port_ref),
+                        'reason': 'The exported cable gauge does not overlap a measurable strip of this case piece exit wall.',
+                        'gauge_bounds_case_step_mm': tunnel_route.get('gauge_bounds_case_step_mm'),
+                        'gauge_coordinate_frame': tunnel_route.get('gauge_coordinate_frame'),
+                    }
+                else:
+                    local_target = float(tunnel_fine) if str(port_ref) in tunnel_refined_regions else None
+                    tunnel_region = tunnel_region_mesh_metrics(m, vm, tunnel_bounds, local_target)
+                    tunnel_region.update({
+                        'ref': str(port_ref), 'wall': tunnel_route.get('wall'),
+                        'gauge_file': tunnel_route.get('gauge_file'),
+                        'gauge_bounds_case_step_mm': tunnel_route.get('gauge_bounds_case_step_mm'),
+                        'gauge_coordinate_frame': tunnel_route.get('gauge_coordinate_frame'),
+                        'margin_mm': float(tunnel_margin),
+                        'piece_mesh_bounds_case_step_mm': [round(value, 6) for value in mesh_bbox],
+                    })
             res = {'load': ld['name'], 'piece': piece, 'governs': ld['governs'], 't0_mm': cfg[ld['governs']],
                    'push': ld['push'],
                    'force_direction_step': [round(float(v), 6) for v in d],
                    'force_direction_frame': 'case_step_axes',
                    'force_direction_source': direction_source,
                    **load_target_provenance(ld, report),
+                   'tunnel_ref': str(port_ref) if tunnel_region is not None else None,
+                   'tunnel_region': tunnel_region,
                    'at_board': [round(float(pt_b[0]), 2), round(float(-pt_b[1]), 2)],
                    'patch_z_mm': round(float(pt_b[2]), 3) if pt_b[2] is not None else None,
                    'z_mm': [round(float(zlo), 2), round(float(zhi), 2)], 'radius': ld.get('radius', 4.0),
@@ -899,6 +960,16 @@ def main(argv):
                    'stress_mpa': res['max_von_mises_mpa'], 'allowable_mpa': round(allow, 1),
                    'deflection_mm': round(d, 3), 'limit_mm': res['limit_mm'],
                    'set_by': by, 'needs_mm': round(t, 2)}
+            if res.get('tunnel_ref'):
+                tunnel = res.get('tunnel_region') or {}
+                row.update({
+                    'tunnel_ref': res['tunnel_ref'],
+                    'tunnel_region_status': tunnel.get('status'),
+                    'tunnel_stress_mpa': tunnel.get('max_von_mises_mpa'),
+                    'tunnel_element_count': tunnel.get('element_count'),
+                    'tunnel_max_element_edge_mm': tunnel.get('max_element_edge_mm'),
+                    'tunnel_target_element_mm': tunnel.get('target_element_mm'),
+                })
             tmax = wall_max.get(res['governs'])
             if tmax is not None and t > tmax:              # no room: the wall at its most, and a rib
                 width = rib_cfg.get('width', tmax)
