@@ -3,6 +3,7 @@
 import os
 import sys
 import types
+from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -12,6 +13,18 @@ sys.modules['Part'] = types.ModuleType('Part')
 sys.modules['FreeCAD'] = types.ModuleType('FreeCAD')
 import cradl_verify as cv  # noqa: E402
 
+solid_fixtures = [
+    SimpleNamespace(
+        BoundBox=SimpleNamespace(XMin=1.0, YMin=2.0, ZMin=3.0,
+                                 XMax=5.0, YMax=8.0, ZMax=9.0),
+        Volume=24000.0),
+    SimpleNamespace(
+        BoundBox=SimpleNamespace(XMin=20.0, YMin=-4.0, ZMin=0.0,
+                                 XMax=24.0, YMax=2.0, ZMax=6.0),
+        Volume=12000.0),
+]
+solid_details = cv.step_solid_details(solid_fixtures)
+
 fails = 0
 
 
@@ -19,6 +32,30 @@ def check(what, ok, detail=''):
     global fails
     print('%s %s %s' % ('ok  ' if ok else 'FAIL', what, detail))
     fails += not ok
+
+
+check('multi-solid STEP diagnostics retain every island bounds, centre and volume',
+      len(solid_details) == 2
+      and solid_details[0] == {
+          'index': 0,
+          'bounds_case_step_mm': [1.0, 2.0, 3.0, 5.0, 8.0, 9.0],
+          'center_case_step_mm': [3.0, 5.0, 6.0],
+          'volume_cm3': 24.0,
+      }
+      and solid_details[1]['bounds_case_step_mm'] == [20.0, -4.0, 0.0, 24.0, 2.0, 6.0]
+      and solid_details[1]['volume_cm3'] == 12.0,
+      str(solid_details))
+
+try:
+    cv.step_solid_details([SimpleNamespace(
+        BoundBox=SimpleNamespace(XMin=0.0, YMin=0.0, ZMin=0.0,
+                                 XMax=float('nan'), YMax=1.0, ZMax=1.0),
+        Volume=1.0)])
+    malformed_solid_rejected = False
+except ValueError:
+    malformed_solid_rejected = True
+check('non-finite imported solid bounds are rejected by diagnostics',
+      malformed_solid_rejected)
 
 
 def config(name='oblique', piece='back', push='+x', direction=(0.8, 0.6, 0.0)):

@@ -25,6 +25,30 @@ def finite(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
+def step_solid_details(solids):
+    """Describe each imported STEP solid in the final case coordinate frame."""
+    details = []
+    for index, solid in enumerate(solids):
+        bounds = solid.BoundBox
+        limits = [float(bounds.XMin), float(bounds.YMin), float(bounds.ZMin),
+                  float(bounds.XMax), float(bounds.YMax), float(bounds.ZMax)]
+        if not all(math.isfinite(value) for value in limits):
+            raise ValueError('STEP solid %d has non-finite case-frame bounds' % index)
+        if any(limits[axis] > limits[axis + 3] for axis in range(3)):
+            raise ValueError('STEP solid %d has inverted case-frame bounds' % index)
+        volume_mm3 = float(solid.Volume)
+        if not math.isfinite(volume_mm3) or volume_mm3 <= 0:
+            raise ValueError('STEP solid %d has a non-positive or non-finite volume' % index)
+        center = [(limits[axis] + limits[axis + 3]) / 2.0 for axis in range(3)]
+        details.append({
+            'index': int(index),
+            'bounds_case_step_mm': [round(value, 4) for value in limits],
+            'center_case_step_mm': [round(value, 4) for value in center],
+            'volume_cm3': round(volume_mm3 / 1000.0, 6),
+        })
+    return details
+
+
 
 
 PUSH_FORCE_DIRECTIONS = {
@@ -1160,10 +1184,12 @@ def verify(out_dir, config=None):
                     'Check for lost or changed solids during STEP export/import.')
                 continue
 
+            solid_details = step_solid_details(solids)
             part_results[name] = {
                 'path': path,
                 'valid': True,
                 'solid_count': len(solids),
+                'solid_details': solid_details,
                 'size_mm': [round(v, 4) for v in actual_size],
                 'volume_cm3': round(actual_volume, 5),
             }
@@ -1173,9 +1199,15 @@ def verify(out_dir, config=None):
                  'Size mm: %s.' % [round(v, 3) for v in actual_size],
                  'Volume cm3: %.4f.' % actual_volume])
             if len(solids) > 1:
+                solid_evidence = ['Imported solid count: %d.' % len(solids)]
+                solid_evidence.extend(
+                    'Solid %d: bounds case_step_mm=%s; center case_step_mm=%s; volume_cm3=%.6f.' %
+                    (item['index'], item['bounds_case_step_mm'], item['center_case_step_mm'],
+                     item['volume_cm3']) for item in solid_details)
                 add('connected_solid:' + name, 'review', '%s contains multiple disconnected solids.' % name,
-                    ['Imported solid count: %d.' % len(solids)],
-                    'Confirm that multiple islands are intentional and printable as one case piece.')
+                    solid_evidence,
+                    'Review each indexed solid and its final case-STEP bounds; decide whether the islands '
+                    'are intended separate printable regions or need a geometry-derived connection.')
         except Exception as ex:
             add('step_import:' + name, 'blocker', 'FreeCAD could not verify the STEP geometry for %s.' % name,
                 ['%s: %s' % (type(ex).__name__, ex), path],

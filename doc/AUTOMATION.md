@@ -75,7 +75,12 @@ and iterate or ask for the missing information rather than silently invent it.
   geometric load path for the solver regression without adding an artificial FEM constraint or
   pretending this test rib is inferred production geometry. The probe now expects the J10 island to
   join the perimeter, leaving at most the independently supported H1 boss as a separate solid.
-  Acceptance remains pending until a fresh exact-head run passes the cable probe and produces finite,
+  The verifier's multi-solid review now includes an indexed case-STEP bounds, centre and volume
+  record for every imported solid, so disconnected islands can be correlated with FEM mesh-component
+  diagnostics without guessing which island is which. The pure helper has non-finite-bound coverage
+  and a dedicated mutation check. Run #296 at `8534799` has KiCad 9 and 10 passing; its real cable/FEM
+  integration and the test mutation gate are still running. Acceptance remains pending until a fresh
+  exact-head run passes the cable probe and produces finite,
   supported FEM results across all three mesh levels.
 - CI changes already on this branch are supporting infrastructure, not the definition of this work.
 
