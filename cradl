@@ -234,7 +234,9 @@ def cmd_auto_pipeline(args):
                     help='maximum apply/rebuild cycles for configured FEM load cases (default 5)')
     ap.add_argument('--size', type=float, default=1.4, help='global FEM mesh size in mm (default 1.4)')
     ap.add_argument('--fine', type=float, default=0.6,
-                    help='FEM refinement size around loads, walls and joints in mm (default 0.6)')
+                    help='FEM refinement size around load patches and lips in mm (default 0.6)')
+    ap.add_argument('--tunnel-fine', type=float,
+                    help='initial FEM element size in the cable-exit wall corridor; defaults to --fine')
     ap.add_argument('--max-mesh-levels', type=int, default=3,
                     help='FEM mesh levels including the sizing mesh; default 3')
     ap.add_argument('--mesh-tolerance-percent', type=float, default=10.0,
@@ -245,6 +247,8 @@ def cmd_auto_pipeline(args):
         ap.error('--max-strength-iterations must be between 1 and 12')
     if a.size <= 0 or a.fine <= 0:
         ap.error('--size and --fine must be positive')
+    if a.tunnel_fine is not None and (not math.isfinite(a.tunnel_fine) or a.tunnel_fine <= 0):
+        ap.error('--tunnel-fine must be positive and finite')
     if a.max_mesh_levels < 2 or a.max_mesh_levels > 5:
         ap.error('--max-mesh-levels must be between 2 and 5')
     if not 0.1 <= a.mesh_tolerance_percent <= 50.0:
@@ -355,6 +359,7 @@ def cmd_auto_pipeline(args):
         write_json(auto_path, report)
         return code
 
+    tunnel_fine_base = a.tunnel_fine if a.tunnel_fine is not None else a.fine
     # The FEM tool only sizes walls/ribs from application-specific loads already in the config.
     if derived_config.get('loads'):
         fem_python = find_fem_python()
@@ -377,9 +382,11 @@ def cmd_auto_pipeline(args):
                     strength_failed = True
                     break
                 strength_args = [fem_python, '-u', os.path.join(HERE, 'cradl_strength.py'),
-                                 resolved_path, out, '--apply', '--size', str(a.size), '--fine', str(a.fine)]
+                                 resolved_path, out, '--apply', '--size', str(a.size), '--fine', str(a.fine),
+                                 '--tunnel-fine', str(tunnel_fine_base)]
                 code = run('strength sizing %d/%d' % (iteration, a.max_strength_iterations), strength_args)
-                iteration_record = {'iteration': iteration, 'exit_code': code, 'size_mm': a.size, 'fine_mm': a.fine}
+                iteration_record = {'iteration': iteration, 'exit_code': code, 'size_mm': a.size,
+                                    'fine_mm': a.fine, 'tunnel_fine_mm': tunnel_fine_base}
                 strength_file = os.path.join(out, 'strength.json')
                 if os.path.isfile(strength_file):
                     archived = os.path.join(out, 'strength.iteration-%02d.json' % iteration)
@@ -453,6 +460,7 @@ def cmd_auto_pipeline(args):
                     for level in range(1, a.max_mesh_levels):
                         factor = 0.75 ** level
                         level_size, level_fine = a.size * factor, a.fine * factor
+                        level_tunnel_fine = tunnel_fine_base * (0.5 ** level)
                         refined_path = os.path.join(out, 'strength.json')
                         try:
                             os.remove(refined_path)
@@ -461,10 +469,12 @@ def cmd_auto_pipeline(args):
                         code = run(
                             'mesh convergence %d/%d' % (level + 1, a.max_mesh_levels),
                             [fem_python, '-u', os.path.join(HERE, 'cradl_strength.py'),
-                             resolved_path, out, '--size', str(level_size), '--fine', str(level_fine)],
+                             resolved_path, out, '--size', str(level_size), '--fine', str(level_fine),
+                             '--tunnel-fine', str(level_tunnel_fine)],
                         )
                         level_record = {
                             'level': level, 'size_mm': level_size, 'fine_mm': level_fine,
+                            'tunnel_fine_mm': level_tunnel_fine,
                             'exit_code': code,
                         }
                         if code:

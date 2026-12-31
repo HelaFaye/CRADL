@@ -340,6 +340,23 @@ def strength_mesh_metrics(report):
             'stress_mpa': float(stress),
             'deflection_mm': float(deflection),
         }
+        if row.get('tunnel_ref'):
+            tunnel_stress = row.get('tunnel_stress_mpa')
+            tunnel_count = row.get('tunnel_element_count')
+            tunnel_max_edge = row.get('tunnel_max_element_edge_mm')
+            tunnel_target = row.get('tunnel_target_element_mm')
+            if row.get('tunnel_region_status') != 'sampled_refined':
+                raise ValueError('load %r tunnel region is not sampled on a locally refined mesh (%r)'
+                                 % (key, row.get('tunnel_region_status')))
+            if (not isinstance(tunnel_stress, (int, float)) or isinstance(tunnel_stress, bool)
+                    or not math.isfinite(float(tunnel_stress))
+                    or not isinstance(tunnel_count, int) or tunnel_count < 1
+                    or not isinstance(tunnel_max_edge, (int, float)) or isinstance(tunnel_max_edge, bool)
+                    or not math.isfinite(float(tunnel_max_edge)) or tunnel_max_edge <= 0
+                    or not isinstance(tunnel_target, (int, float)) or isinstance(tunnel_target, bool)
+                    or not math.isfinite(float(tunnel_target)) or tunnel_target <= 0):
+                raise ValueError('load %r has incomplete or invalid tunnel-region FEM metrics' % key)
+            metrics[key]['tunnel_stress_mpa'] = float(tunnel_stress)
     return metrics
 
 
@@ -366,7 +383,16 @@ def compare_mesh_metrics(previous, current, tolerance_percent=10.0):
     worst = 0.0
     for key in sorted(old_keys):
         pair = {}
-        for metric in ('stress_mpa', 'deflection_mm'):
+        old_metrics, new_metrics = set(previous[key]), set(current[key])
+        if old_metrics != new_metrics:
+            return {
+                'converged': False, 'worst_delta_percent': None,
+                'reason': 'the metric set changed for load %s' % key,
+                'missing_metrics': sorted(old_metrics - new_metrics),
+                'added_metrics': sorted(new_metrics - old_metrics),
+                'by_load': {},
+            }
+        for metric in sorted(old_metrics):
             old = float(previous[key][metric])
             new = float(current[key][metric])
             if not math.isfinite(old) or not math.isfinite(new):
@@ -379,6 +405,6 @@ def compare_mesh_metrics(previous, current, tolerance_percent=10.0):
         'converged': worst <= float(tolerance_percent),
         'worst_delta_percent': round(worst, 4),
         'tolerance_percent': float(tolerance_percent),
-        'reason': None if worst <= tolerance_percent else 'stress/deflection changed more than the mesh tolerance',
+        'reason': None if worst <= tolerance_percent else 'global or cable-exit corridor stress/deflection changed more than the mesh tolerance',
         'by_load': by_load,
     }

@@ -175,7 +175,10 @@ coarse = {
     'resins': [{
         'rows': [
             {'load': 'thumb front', 'governs': 'front', 'stress_mpa': 12.0, 'deflection_mm': 0.18},
-            {'load': 'grip wall', 'governs': 'wall', 'stress_mpa': 18.0, 'deflection_mm': 0.24},
+            {'load': 'grip wall', 'governs': 'wall', 'stress_mpa': 18.0, 'deflection_mm': 0.24,
+             'tunnel_ref': 'J10', 'tunnel_region_status': 'sampled_refined',
+             'tunnel_stress_mpa': 14.0, 'tunnel_element_count': 155,
+             'tunnel_max_element_edge_mm': 0.27, 'tunnel_target_element_mm': 0.3},
         ]
     }]
 }
@@ -183,7 +186,10 @@ fine = {
     'resins': [{
         'rows': [
             {'load': 'thumb front', 'governs': 'front', 'stress_mpa': 12.6, 'deflection_mm': 0.184},
-            {'load': 'grip wall', 'governs': 'wall', 'stress_mpa': 18.7, 'deflection_mm': 0.246},
+            {'load': 'grip wall', 'governs': 'wall', 'stress_mpa': 18.7, 'deflection_mm': 0.246,
+             'tunnel_ref': 'J10', 'tunnel_region_status': 'sampled_refined',
+             'tunnel_stress_mpa': 14.7, 'tunnel_element_count': 1260,
+             'tunnel_max_element_edge_mm': 0.14, 'tunnel_target_element_mm': 0.15},
         ]
     }]
 }
@@ -196,6 +202,7 @@ check('mesh refinement is accepted when every configured load changes by no more
 
 not_converged = copy.deepcopy(fine_metrics)
 not_converged['grip wall [wall]']['stress_mpa'] = 22.0
+not_converged['grip wall [wall]']['tunnel_stress_mpa'] = 20.0
 mesh_check = ca.compare_mesh_metrics(coarse_metrics, not_converged, 10.0)
 check('mesh refinement remains unresolved when a local stress peak moves materially',
       mesh_check['converged'] is False and mesh_check['worst_delta_percent'] > 10.0,
@@ -214,6 +221,23 @@ try:
     malformed_metrics_failed = False
 except ValueError:
     malformed_metrics_failed = True
+check('mesh convergence includes tunnel-corridor stress for cable-port loads',
+      'tunnel_stress_mpa' in coarse_metrics['grip wall [wall]']
+      and 'tunnel_stress_mpa' in mesh_check['by_load']['grip wall [wall]'], str(mesh_check))
+missing_tunnel_metric = copy.deepcopy(coarse)
+missing_tunnel_metric['resins'][0]['rows'][1]['tunnel_stress_mpa'] = None
+try:
+    ca.strength_mesh_metrics(missing_tunnel_metric)
+    missing_tunnel_rejected = False
+except ValueError:
+    missing_tunnel_rejected = True
+check('cable-port load cannot enter mesh convergence without a refined tunnel-region stress metric',
+      missing_tunnel_rejected)
+legacy_metrics = ca.strength_mesh_metrics({'resins': [{'rows': [
+    {'load': 'thumb', 'governs': 'front', 'stress_mpa': 4.0, 'deflection_mm': 0.1}
+]}]})
+check('ordinary non-cable load convergence remains compatible without tunnel metrics',
+      legacy_metrics == {'thumb [front]': {'stress_mpa': 4.0, 'deflection_mm': 0.1}})
 check('incomplete FEM records are not treated as mesh convergence', malformed_metrics_failed)
 
 
