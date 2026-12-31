@@ -277,7 +277,7 @@ results['fem_no_port_loads'] = cradl_verify.validate_strength_port_provenance({'
 # Validate tunnel-region FEM provenance against the real J10 gauge and front piece exported by this build.
 route = next(item for item in base['cable_routes'] if item['ref'] == 'J10')
 piece_name = base['files'][route['affected_case_layers'][0]]
-piece_shape = Part.read(os.path.join(%r, piece_name + '.step'))
+piece_shape = Part.read(os.path.join(os.path.dirname(%r), piece_name + '.step'))
 pb = piece_shape.BoundBox
 piece_bounds = [float(pb.XMin), float(pb.YMin), float(pb.ZMin),
                 float(pb.XMax), float(pb.YMax), float(pb.ZMax)]
@@ -350,7 +350,7 @@ results['tunnel_two_levels'] = cradl_verify.validate_strength_tunnel_provenance(
 results['tunnel_missing_auto'] = cradl_verify.validate_strength_tunnel_provenance(
     strength_good, base, imported_gauges, samples, None)
 json.dump(results, open(%r, 'w', encoding='utf-8'), indent=2)
-''' % (ROOT, report_path, verify_path, out, frame_probe_json))
+''' % (ROOT, report_path, verify_path, frame_probe_json))
     frame_probe_run = subprocess.run(fc + [frame_probe], capture_output=True, text=True, timeout=300)
     frame_probe_result = json.load(open(frame_probe_json, encoding='utf-8')) if os.path.isfile(frame_probe_json) else {}
     check('independent port verifier passes complete builder frame data',
@@ -563,9 +563,12 @@ json.dump(results, open(%r, 'w', encoding='utf-8'), indent=2)
 
     probe = os.path.join(T, 'probe_cable.py')
     with open(probe, 'w', encoding='utf-8') as stream:
-        stream.write('''import json, sys, Part, FreeCAD as App
+        stream.write('''import json, os, importlib.util, Part, FreeCAD as App
 out = %r
-sys.path.insert(0, %r)
+cradl_verify_path = os.path.join(%r, 'cradl_verify.py')
+spec = importlib.util.spec_from_file_location('cradl_verify', cradl_verify_path)
+cradl_verify = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cradl_verify)
 front = Part.read(out + "/front.step")
 gauge = Part.read(out + "/cable-route-J10.step")
 mating = Part.read(out + "/mating-gauge-J12.step")
@@ -634,6 +637,9 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
         fem_config = json.load(open(config_path, encoding='utf-8'))
         j10_route = next(item for item in report['cable_routes'] if item.get('ref') == 'J10')
         fem_piece = report['files'][j10_route['affected_case_layers'][0]]
+        # Keep this synthetic regression inexpensive while retaining a narrow, three-level wall-exit corridor.
+        # Production defaults remain unchanged; the corridor target still halves at every FEM level.
+        fem_config['tunnel_refine_margin_mm'] = 0.75
         fem_config['loads'] = [{
             'name': 'test-only 1 N cable-pull solver probe',
             'piece': fem_piece, 'governs': 'wall',
@@ -649,9 +655,9 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
         fem_level_details = []
         fem_failed = None
         for level in range(3):
-            global_size = 1.4 * (0.75 ** level)
-            patch_size = 0.6 * (0.75 ** level)
-            tunnel_size = 0.6 * (0.5 ** level)
+            global_size = 2.4 * (0.8 ** level)
+            patch_size = 0.9 * (0.75 ** level)
+            tunnel_size = 0.8 * (0.5 ** level)
             strength_path = os.path.join(fem_out, 'strength.json')
             try:
                 os.remove(strength_path)

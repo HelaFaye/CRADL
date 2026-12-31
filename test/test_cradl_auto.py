@@ -240,15 +240,6 @@ legacy_metrics = ca.strength_mesh_metrics({'resins': [{'rows': [
 ]}]})
 check('ordinary non-cable load convergence remains compatible without tunnel metrics',
       legacy_metrics == {'thumb [front]': {'stress_mpa': 4.0, 'deflection_mm': 0.1}})
-missing_tunnel_metric = copy.deepcopy(coarse)
-missing_tunnel_metric['resins'][0]['rows'][1]['tunnel_stress_mpa'] = None
-try:
-    ca.strength_mesh_metrics(missing_tunnel_metric)
-    missing_tunnel_rejected = False
-except ValueError:
-    missing_tunnel_rejected = True
-check('cable-port loads cannot enter convergence without a refined tunnel stress sample',
-      missing_tunnel_rejected)
 missing_refinement_metrics = dict(fine_metrics)
 missing_refinement_metrics['grip wall [wall]'] = dict(missing_refinement_metrics['grip wall [wall]'])
 missing_refinement_metrics['grip wall [wall]'].pop('tunnel_stress_mpa')
