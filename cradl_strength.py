@@ -932,7 +932,7 @@ def amg_preconditioner_diagnostics(ml, size):
     second_quadratic = float(second @ second_image / (second @ second))
     return {'symmetry_defect': float(abs(first_cross - second_cross) / denominator),
             'minimum_rayleigh_quotient': float(min(first_quadratic, second_quadratic)),
-            'finite': bool(np.all(np.isfinite(first_image)) and np.all(np.isfinite(second_image))}
+            'finite': bool(np.all(np.isfinite(first_image)) and np.all(np.isfinite(second_image)))}
 
 
 def select_amg_krylov_method(symmetric_smoothing, candidates, coarse, probe):
