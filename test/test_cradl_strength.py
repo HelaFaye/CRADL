@@ -415,7 +415,7 @@ skfem.condense = lambda *args, **kwargs: (
     _probe_matrix, _probe_rhs, np.zeros(3), np.array([1, 2]))
 sys.modules['pyamg'] = SimpleNamespace(
     smoothed_aggregation_solver=lambda *args, **kwargs: (
-        _amg_builds.append(1) or _ProbeAMG()))
+        _amg_builds.append(dict(kwargs)) or _ProbeAMG()))
 cs.say = lambda *words: _progress_messages.append(' '.join(str(word) for word in words))
 try:
     _probe_solution = cs.solve_once(
@@ -439,6 +439,17 @@ check('CG solve callback reports the first iteration and true relative residual'
 check('AMG hierarchy is rebuilt when equal-count constrained DOF sets differ',
       len(_amg_builds) == 2,
       'hierarchy builds=%d for constrained sets [0] and [1]' % len(_amg_builds))
+check('AMG bounds the coarse grid and keeps symmetric CG smoothers',
+      len(_amg_builds) == 2 and all(
+          options.get('max_coarse') == cs.AMG_MAX_COARSE
+          and options.get('symmetry') == 'symmetric'
+          and options.get('strength') == 'symmetric'
+          and options.get('presmoother') == ('block_gauss_seidel', {'sweep': 'symmetric'})
+          and options.get('postsmoother') == ('block_gauss_seidel', {'sweep': 'symmetric'})
+          for options in _amg_builds)
+      and any('level sizes=' in line and 'max_coarse=100' in line
+              for line in _progress_messages),
+      repr(_amg_builds) + '; ' + repr(_progress_messages))
 
 
 m, end_face, _, _, _ = cantilever(t)

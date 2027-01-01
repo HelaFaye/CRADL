@@ -109,6 +109,24 @@ mesh so interior edge DOFs are covered. The real FEM job in #306 also reached le
 at the same omitted-DOF check before the solve; this correction is committed separately so the next
 exact-head run validates both the helper and the solver path.
 
+Run #308 on `c3dec6c` passed KiCad 9, KiCad 10, the full test suite, all mutation
+suites and package validation. The real builder, bent-route check, cable gauge export/re-import,
+assembly/structural collision checks, and wall-thickness probes passed. The two disconnected FEM
+mesh components each passed the independent 6/6 support-rank check, and the solver prepared 12
+component-local rigid-body modes. The FEM regression then timed out at mesh level 1: 57,933 tets,
+299,151 P2 DOFs and 22,291,605 stiffness nonzeros. The hierarchy was reported ready before CG;
+the first CG callback arrived 862.7 s after entering `ml.solve()`, with true relative residual
+4.053e+01. By iterations 10/20/30/40 the residual had fallen to 2.660e+00, 1.132e-01,
+9.453e-03 and 1.870e-03 respectively, but the 900 s child timeout expired before convergence.
+The timer starts immediately before `ml.solve()`, after hierarchy construction, so the long delay
+is inside the initial solve call rather than mesh generation, stiffness assembly or hierarchy
+construction. The current coarse-grid cap of 3,000 variables is the leading suspect for an expensive
+initial coarse solve. The next probe lowers that cap to 100, explicitly sets symmetric pre/post
+block-Gauss-Seidel sweeps for the CG preconditioner, and logs hierarchy construction time and every
+level's matrix size. This is a solver-cost experiment only: the 1e-8 tolerance, 1,500 iteration cap,
+10 percent convergence limit, half-sampled-ligament edge limit, component support checks and
+three-level acceptance criteria remain unchanged. Run #308 is not a passing FEM result.
+
 Run #305 on `b23958d` passed KiCad 9, KiCad 10 and the full unit/mutation/package test
 job. The real integration completed the ordinary generic case-access builder and verifier (zero
 geometry blockers), and the straight J10 route, exact cable gauge, exported STEP clearance, and
@@ -379,7 +397,7 @@ high-confidence classification remains separate from confidence in resulting geo
 - [ ] Add calibrated passage stress-concentration criteria and resin/process-specific ligament limits before promoting tunnel measurements into structural pass/fail gates.
 - [ ] Add a FreeCAD geometry regression that connects the orthogonal-detour planner to the production cable sweep: a synthetic 3D obstruction blocks the straight envelope, while the planner-generated rounded route produces a valid solid with no exact overlap. The 2 mm cable / 3 mm bend values are test geometry only, not a manufacturer profile or application design input.
 - [ ] Add a representative obstructed KiCad/STEP assembly regression through the full builder, including cable-profile provenance, structural-feature collision checks, final case cuts and exported-gauge re-import. The current J10 physical integration fixture still verifies a straight route.
-- [ ] If component-local AMG near-nullspace modes do not materially reduce residual/iteration cost, prototype a symmetric overlapping additive-Schwarz preconditioner with explicit overlap and a coarse correction. Keep the global Krylov solve and do not stitch independent subdomain displacements; validate interface equilibrium, true residual and the unchanged stress/deflection convergence gates.
+- [ ] Validate the bounded 100-variable AMG coarse grid against the first-solve latency seen in run #308. If its initial V-cycle remains too expensive, prototype a symmetric overlapping additive-Schwarz preconditioner with explicit element-layer overlap and a coarse correction. Keep the global Krylov solve and do not stitch independent subdomain displacements; validate interface equilibrium, true residual and the unchanged stress/deflection convergence gates.
 - [ ] Extract contact stops/ribs and contact pads from actual module-PCB geometry, with geometric checks against component keep-outs and service openings.
 - [ ] Extend the geometry verifier with full assembly/contact-path and insertion/removal kinematics around cable passages and direct mating apertures.
 - [ ] Expand the regression corpus with a copy of the GBAGate touch-carrier board/config and assert

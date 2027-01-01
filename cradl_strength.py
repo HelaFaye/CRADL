@@ -84,6 +84,8 @@ import numpy as np
 
 AXES = {'x': 0, 'y': 1, 'z': 2}
 
+AMG_MAX_COARSE = 100
+
 
 from cradl_resins import flat, lower, modulus_of, resins, snap_length, snap_strain, strength_of  # noqa: E402,F401  (moved; names kept here)
 
@@ -898,10 +900,18 @@ def solve_once(K, f, D, xfix, ib, cache):
                 raise ValueError('FEM AMG requires component-local rigid-body near-nullspace modes')
             say('    FEM: building algebraic multigrid hierarchy for %d free DOFs (%d near-nullspace modes)' %
                 (A.shape[0], B.shape[1]))
-            cache['ml'] = pyamg.smoothed_aggregation_solver(A.tocsr(), B=B[I], symmetry='symmetric',
-                                                            strength='symmetric', max_coarse=3000)
+            amg_started = time.monotonic()
+            cache['ml'] = pyamg.smoothed_aggregation_solver(
+                A.tocsr(), B=B[I], symmetry='symmetric', strength='symmetric',
+                max_coarse=AMG_MAX_COARSE,
+                presmoother=('block_gauss_seidel', {'sweep': 'symmetric'}),
+                postsmoother=('block_gauss_seidel', {'sweep': 'symmetric'}),
+            )
             cache['key'] = key
-            say('    FEM: multigrid hierarchy ready')
+            level_sizes = [int(level.A.shape[0])
+                           for level in getattr(cache['ml'], 'levels', ())]
+            say('    FEM: multigrid hierarchy ready (%.1f s; level sizes=%s; max_coarse=%d)' %
+                (time.monotonic() - amg_started, level_sizes, AMG_MAX_COARSE))
         resid = []
         rhs_norm = float(np.linalg.norm(b))
         if not np.isfinite(rhs_norm) or rhs_norm == 0.0:
