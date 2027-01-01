@@ -290,6 +290,16 @@ mock_mesh = SimpleNamespace(
                 [0.0, 0.0, 0.0, 1.0, 1.0]]),
     t=np.array([[0, 1], [1, 2], [2, 3], [3, 4]], dtype=int),
 )
+measured_core_edge = cs.mesh_region_max_element_edge(
+    mock_mesh, [0.0, 0.0, 0.0, 0.4, 0.6, 0.6])
+check('local edge feedback measures only tetrahedra centred in the resolution core',
+      measured_core_edge is not None and abs(measured_core_edge - np.sqrt(2.0)) < 1e-9,
+      str(measured_core_edge))
+scaled_field = cs.adaptive_tunnel_mesh_scale(1.0, 0.25, 0.10)
+check('adaptive tunnel sizing reduces the Gmsh field from the realized longest edge',
+      abs(scaled_field - 0.36) < 1e-9, str(scaled_field))
+check('adaptive tunnel sizing leaves a mesh unchanged once its realized edge meets target',
+      cs.adaptive_tunnel_mesh_scale(scaled_field, 0.08, 0.10) == scaled_field)
 tunnel_metrics = cs.tunnel_region_mesh_metrics(
     mock_mesh, np.array([5.0, 7.0]), [-1, -1, -1, 2, 2, 2], 0.15)
 check('tunnel corridor metric records local peak stress and actual tetra edge size',

@@ -432,6 +432,43 @@ def cable_tunnel_exit_region(route, piece_bbox, margin_mm=2.5):
     return [round(value, 6) for value in bounds]
 
 
+def mesh_region_max_element_edge(mesh, region_bounds):
+    """Return the longest tetra edge for cells whose centroids lie in a case-STEP box."""
+    if (not isinstance(region_bounds, (list, tuple)) or len(region_bounds) != 6
+            or not all(isinstance(value, (int, float)) and not isinstance(value, bool)
+                       and np.isfinite(float(value)) for value in region_bounds)):
+        raise ValueError('mesh region bounds must contain six finite case STEP coordinates')
+    bounds = [float(value) for value in region_bounds]
+    if any(bounds[axis] >= bounds[axis + 3] for axis in range(3)):
+        raise ValueError('mesh region bounds must have positive dimensions')
+    centroids = mesh.p[:, mesh.t].mean(axis=1)
+    selected_mask = np.ones(mesh.t.shape[1], dtype=bool)
+    for axis in range(3):
+        selected_mask &= ((centroids[axis] >= bounds[axis]) &
+                          (centroids[axis] <= bounds[axis + 3]))
+    selected = np.flatnonzero(selected_mask)
+    if not selected.size:
+        return None
+    points = mesh.p[:, mesh.t[:, selected]]
+    max_edge = 0.0
+    for left, right in ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)):
+        edge_lengths = np.linalg.norm(points[:, left, :] - points[:, right, :], axis=0)
+        if edge_lengths.size:
+            max_edge = max(max_edge, float(edge_lengths.max()))
+    return max_edge
+
+
+def adaptive_tunnel_mesh_scale(current_scale, measured_edge_mm, target_edge_mm):
+    """Back off the Gmsh Box-field size until the realized maximum tetra edge meets target."""
+    values = np.asarray([current_scale, measured_edge_mm, target_edge_mm], dtype=float)
+    if not np.all(np.isfinite(values)) or np.any(values <= 0):
+        raise ValueError('adaptive tunnel mesh scale, measured edge and target must be positive and finite')
+    if measured_edge_mm <= target_edge_mm:
+        return float(current_scale)
+    # Leave 10% headroom for mesh-generation variability on the next Gmsh pass.
+    return float(current_scale) * 0.9 * float(target_edge_mm) / float(measured_edge_mm)
+
+
 def tunnel_region_mesh_metrics(mesh, von_mises, region_bounds, target_element_mm=None,
                                resolution_bounds=None):
     """Measure corridor stress broadly and tetra-edge resolution in the refined tunnel core.
@@ -485,15 +522,7 @@ def tunnel_region_mesh_metrics(mesh, von_mises, region_bounds, target_element_mm
         raise ValueError('tunnel region von Mises values contain non-finite values')
     peak_local = int(np.argmax(values[selected]))
     peak_index = int(selected[peak_local])
-    max_edge = None
-    if resolution_selected.size:
-        cells = mesh.t[:, resolution_selected]
-        points = mesh.p[:, cells]
-        max_edge = 0.0
-        for left, right in ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)):
-            edge_lengths = np.linalg.norm(points[:, left, :] - points[:, right, :], axis=0)
-            if edge_lengths.size:
-                max_edge = max(max_edge, float(edge_lengths.max()))
+    max_edge = mesh_region_max_element_edge(mesh, resolution)
     if target_element_mm is not None and (
             not isinstance(target_element_mm, (int, float)) or isinstance(target_element_mm, bool)
             or not np.isfinite(float(target_element_mm)) or float(target_element_mm) <= 0):
@@ -1146,6 +1175,7 @@ def main(argv):
         tunnel_resolution_regions = {}
         tunnel_refinement_margins = {}
         tunnel_refined_regions = set()
+        tunnel_mesh_scales = {}
         tunnel_margin = cfg.get('tunnel_refine_margin_mm', cfg.get('refine_band', 2.5))
         if not isinstance(tunnel_margin, (int, float)) or not np.isfinite(float(tunnel_margin)) or tunnel_margin <= 0:
             raise SystemExit('cradl_strength.py: tunnel_refine_margin_mm must be positive and finite')
@@ -1193,13 +1223,55 @@ def main(argv):
                         tunnel_refinement_margins[ref] = refinement_margin
                         mesh_halo = max(0.5, 2.0 * float(tunnel_fine))
                         mesh_region = expand_tunnel_mesh_region(refinement_region, bb, mesh_halo)
-                        out.append(tunnel_mesh_box_region(mesh_region, float(tunnel_fine), mesh_halo))
+                        tunnel_mesh_scales.setdefault(ref, 1.0)
+                        field_size = float(tunnel_fine) * tunnel_mesh_scales[ref]
+                        out.append(tunnel_mesh_box_region(mesh_region, field_size, mesh_halo))
                         tunnel_refined_regions.add(ref)
             return out
         say('%s: meshing (%.1f mm%s%s)' % (
             piece, a.size, ', %.2f mm at the lip and load patches' % a.fine if a.fine else '',
             ', %.2f mm at the cable-exit corridor' % tunnel_fine if tunnel_routes_for_piece and a.fine else ''))
-        m = mesh_step(os.path.join(a.out, piece + '.step'), a.size, regions_fn, a.fine)
+        mesh_path = os.path.join(a.out, piece + '.step')
+        m = mesh_step(mesh_path, a.size, regions_fn, a.fine)
+        if tunnel_refined_regions:
+            # A nominal Gmsh characteristic size is not the acceptance metric: measure the
+            # longest realized tetra edge in the exact same resolution core used by provenance.
+            # Reduce only the affected Box field and regenerate; leave global/load-patch sizing intact.
+            for attempt in range(3):
+                adjusted = []
+                for ref in sorted(tunnel_refined_regions):
+                    resolution = tunnel_resolution_regions.get(ref)
+                    measured = mesh_region_max_element_edge(m, resolution) if resolution else None
+                    if measured is None:
+                        raise RuntimeError('%s/%s tunnel resolution window contains no tetrahedra' %
+                                           (piece, ref))
+                    target_edge = float(tunnel_fine)
+                    if measured > target_edge:
+                        old_scale = tunnel_mesh_scales[ref]
+                        new_scale = adaptive_tunnel_mesh_scale(old_scale, measured, target_edge)
+                        tunnel_mesh_scales[ref] = new_scale
+                        adjusted.append((ref, measured, target_edge, new_scale))
+                if not adjusted:
+                    break
+                say('%s: tunnel mesh feedback %d: %s' % (
+                    piece, attempt + 1,
+                    '; '.join('%s edge %.6f mm > %.6f mm; Box VIn scale %.6f' %
+                              (ref, measured, target, scale)
+                              for ref, measured, target, scale in adjusted)))
+                m = mesh_step(mesh_path, a.size, regions_fn, a.fine)
+            remaining = []
+            for ref in sorted(tunnel_refined_regions):
+                resolution = tunnel_resolution_regions.get(ref)
+                measured = mesh_region_max_element_edge(m, resolution) if resolution else None
+                if measured is None or measured > float(tunnel_fine) * (1.0 + 1e-6):
+                    remaining.append((ref, measured, float(tunnel_fine)))
+            if remaining:
+                raise RuntimeError('%s tunnel mesh did not meet its realized maximum-edge target '
+                                   'after three local remesh attempts: %s' % (piece, remaining))
+            say('%s: tunnel resolution edges meet %.6f mm target; effective Box VIn: %s' % (
+                piece, float(tunnel_fine),
+                {ref: round(float(tunnel_fine) * tunnel_mesh_scales[ref], 6)
+                 for ref in sorted(tunnel_refined_regions)}))
         say('%s: %d tets; solving %d load(s)' % (piece, m.t.shape[1], len(lds)))
         zlo, zhi = m.p[2].min(), m.p[2].max()
         planes = [z for z in (-t, 0.0) if zlo - 1e-6 <= z <= zhi + 1e-6]
@@ -1316,6 +1388,9 @@ def main(argv):
                         m, vm, tunnel_bounds, local_target, resolution_bounds)
                     tunnel_region.update({
                         'resolution_margin_mm': tunnel_refinement_margins.get(str(port_ref)),
+                        'mesh_field_vin_mm': (float(tunnel_fine) *
+                                              tunnel_mesh_scales.get(str(port_ref), 1.0)
+                                              if str(port_ref) in tunnel_refined_regions else None),
                         'ref': str(port_ref), 'wall': tunnel_route.get('wall'),
                         'gauge_file': tunnel_route.get('gauge_file'),
                         'gauge_bounds_case_step_mm': tunnel_route.get('gauge_bounds_case_step_mm'),

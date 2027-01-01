@@ -172,6 +172,19 @@ tetra-edge limit, six-of-six rigid-body support requirement for every component,
 and geometry and mutation gates remain unchanged. The 1 N force remains a test-only numerical input,
 not a product design load. Run #308 is not a passing FEM result.
 
+Runs #314 (solver source 0be1777) and #315 (documentation-only follow-up cd24740) both restored the
+same 728 MB FreeCAD AppImage cache, skipped the download, extracted FreeCAD 26.3.0, and passed the
+real case build and STEP geometry probes. Both cable-route/FEM jobs completed all three levels but
+failed unchanged acceptance: the finest measured tunnel edge was 0.261525 mm and 0.249821 mm
+against the 0.1505 mm half-ligament limit; global/tunnel metric comparisons changed by 14.2132%
+and 19.0965%, above the 10% tolerance. The test requested local Gmsh sizes 0.4, 0.2 and 0.1 mm,
+but the realized maximum tetra edges were materially larger. The mesh path now measures the
+realized longest edge in the exact resolution core after meshing and adaptively reduces only the
+corresponding tunnel Box-field VIn before regenerating the mesh. This is bounded to three local
+remesh attempts, records the final effective mesh_field_vin_mm, and fails before the expensive FEM
+solve if the requested realized edge target still cannot be met. The unit/mutation, geometry,
+half-ligament and 10% convergence requirements remain unchanged.
+
 Run #305 on `b23958d` passed KiCad 9, KiCad 10 and the full unit/mutation/package test
 job. The real integration completed the ordinary generic case-access builder and verifier (zero
 geometry blockers), and the straight J10 route, exact cable gauge, exported STEP clearance, and
@@ -443,6 +456,7 @@ high-confidence classification remains separate from confidence in resulting geo
 - [ ] Add a FreeCAD geometry regression that connects the orthogonal-detour planner to the production cable sweep: a synthetic 3D obstruction blocks the straight envelope, while the planner-generated rounded route produces a valid solid with no exact overlap. The 2 mm cable / 3 mm bend values are test geometry only, not a manufacturer profile or application design input.
 - [ ] Add a representative obstructed KiCad/STEP assembly regression through the full builder, including cable-profile provenance, structural-feature collision checks, final case cuts and exported-gauge re-import. The current J10 physical integration fixture still verifies a straight route.
 - [ ] Review run #314's candidate/coarse/V-cycle diagnostics. If the constrained space is rank-deficient or the V-cycle fails symmetry/positivity probes, improve the rigid-body candidate restriction/coarse hierarchy or proceed to symmetric overlapping additive Schwarz with element-adjacency halos and a global coarse correction. Keep the global Krylov solve and do not stitch independent subdomain displacements; validate interface equilibrium, true residual and the unchanged stress/deflection convergence gates.
+- [ ] Validate bounded tunnel-mesh feedback on the next exact-head run: the measured longest tetra edge in each tunnel resolution core must meet its requested local target after no more than three local remeshes, then all three FEM levels must solve and pass the existing half-ligament and 10% convergence gates.
 - [ ] Extract contact stops/ribs and contact pads from actual module-PCB geometry, with geometric checks against component keep-outs and service openings.
 - [ ] Extend the geometry verifier with full assembly/contact-path and insertion/removal kinematics around cable passages and direct mating apertures.
 - [ ] Expand the regression corpus with a copy of the GBAGate touch-carrier board/config and assert
