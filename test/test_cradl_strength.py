@@ -552,7 +552,7 @@ check('AMG hierarchy is rebuilt when equal-count constrained DOF sets differ',
 check('SciPy GMRES result with a misleading success status is rejected without a costly direct fallback',
       _probe_bad_solver_error is not None
       and 'true relative residual gate' in _probe_bad_solver_error
-      len(_bad_solver_calls) == 2
+      and len(_bad_solver_calls) == 2
        and _bad_solver_calls[0].get('rtol') == cs.FEM_KRYLOV_RTOL
       and _bad_solver_calls[0].get('atol') == 0.0
       and _bad_solver_calls[0].get('maxiter') == 1500
