@@ -78,6 +78,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 
 import numpy as np
 
@@ -836,12 +837,36 @@ def solve_once(K, f, D, xfix, ib, cache):
             cache['key'] = key
             say('    FEM: multigrid hierarchy ready')
         resid = []
-        s1 = cache['ml'].solve(b, tol=1e-8, accel='cg', maxiter=1500, residuals=resid)
-        say('    FEM: multigrid solve finished (%d iterations)' % max(0, len(resid) - 1))
-        if resid and resid[-1] <= 1e-6 * resid[0]:
+        rhs_norm = float(np.linalg.norm(b))
+        if not np.isfinite(rhs_norm) or rhs_norm == 0.0:
+            rhs_norm = 1.0
+        solve_started = time.monotonic()
+        iteration = [0]
+
+        def report_cg_progress(xk):
+            iteration[0] += 1
+            current_iteration = iteration[0]
+            if current_iteration == 1 or current_iteration % 10 == 0:
+                true_relative_residual = float(np.linalg.norm(b - A @ np.asarray(xk))) / rhs_norm
+                say('    FEM: CG iteration %d/1500; true relative residual %.3e; elapsed %.1f s'
+                    % (current_iteration, true_relative_residual,
+                       time.monotonic() - solve_started))
+
+        say('    FEM: starting CG solve (tol=1e-8, maxiter=1500)')
+        s1, solve_info = cache['ml'].solve(
+            b, tol=1e-8, accel='cg', maxiter=1500, residuals=resid,
+            callback=report_cg_progress, return_info=True)
+        true_relative_residual = float(np.linalg.norm(b - A @ s1)) / rhs_norm
+        history_ratio = (float(resid[-1]) / float(resid[0])
+                         if len(resid) > 1 and float(resid[0]) > 0 else float('inf'))
+        say('    FEM: CG solve returned (iterations=%d, info=%s, history ratio=%.3e, '
+            'true relative residual=%.3e, elapsed %.1f s)'
+            % (iteration[0], solve_info, history_ratio, true_relative_residual,
+               time.monotonic() - solve_started))
+        if len(resid) > 1 and resid[0] > 0 and resid[-1] <= 1e-6 * resid[0]:
             sol = s1
         else:
-            say('    multigrid stalled (%.1e): a direct solve' % (resid[-1] / resid[0] if resid else -1))
+            say('    multigrid stalled (%.1e): a direct solve' % history_ratio)
     if sol is None:
         sol = spsolve(A.tocsc(), b)
     u = x.copy()

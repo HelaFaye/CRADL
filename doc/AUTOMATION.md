@@ -96,6 +96,24 @@ and iterate or ask for the missing information rather than silently invent it.
   emits mesh-generation, stiffness-assembly and AMG stage markers. Acceptance remains pending until
   an exact-head CI run completes all three levels, demonstrates 10 percent stress/deflection
   convergence, meets the half-sampled-ligament edge limit, and passes the mutation gate.
+Run #300 on `b215208` passed KiCad 9, KiCad 10, the ordinary unit suite and all mutation
+suites. The real builder, exact exported cable gauge, collision checks and both wall-thickness
+samplers passed. The FEM job timed out after 900 seconds at the finest mesh: Gmsh produced 249,289
+tetrahedra; P2 assembly produced 1,127,337 DOFs and 90,575,919 nonzeros; both connected components
+passed the six-of-six rigid-body support test; and the AMG hierarchy completed. The iterative solve
+did not return before the timeout. The log therefore does **not** establish Krylov nonconvergence:
+there was no iteration/residual telemetry in that attempt.
+
+The follow-up adds a PyAMG CG callback that emits the first iteration and then every tenth iteration,
+including the directly recomputed true relative residual and elapsed solve time. On return it records
+the iteration count, PyAMG status, residual-history ratio and true relative residual. A focused fake-
+hierarchy regression asserts that the live callback emits this telemetry. The solve tolerance
+(1e-8), 1,500-iteration cap, existing residual acceptance/fallback, mesh levels, 10 percent
+convergence limits, half-sampled-ligament edge threshold and per-component support checks are
+unchanged. The next exact-head CI run should distinguish expensive iterations from weak/stalled
+convergence before any solver or mesh strategy is changed. The 1 N force remains a test-only
+numerical input, not a validated product load.
+
 - CI changes already on this branch are supporting infrastructure, not the definition of this work.
 
 ## What CRADL already does

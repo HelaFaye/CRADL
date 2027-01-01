@@ -345,6 +345,66 @@ def cantilever(t):
     return m, end, sols, np.abs(u[ib.nodal_dofs][2, np.unique(m.facets[:, end])]).mean() / E, vm[root].max()
 
 
+# The production PyAMG callback must emit live iteration/residual diagnostics even when
+# a long solve is still running. Use a tiny deterministic fake hierarchy to keep this fast.
+import scipy.sparse as scipy_sparse  # noqa: E402
+import skfem  # noqa: E402
+
+class _ProbeBasis:
+    N = 3
+    doflocs = np.zeros((3, 3))
+
+    def get_dofs(self):
+        return self
+
+    def all(self, name):
+        return {'u^1': np.array([0]), 'u^2': np.array([1]), 'u^3': np.array([2])}[name]
+
+
+class _ProbeAMG:
+    def solve(self, rhs, **kwargs):
+        residuals = kwargs['residuals']
+        callback = kwargs['callback']
+        norm = float(np.linalg.norm(rhs))
+        residuals[:] = [norm]
+        first = np.array([0.1, 0.2])
+        residuals.append(norm * 0.8)
+        callback(first)
+        exact = np.array([0.5, 1.0])
+        residuals.append(0.0)
+        callback(exact)
+        return exact, 0
+
+
+_original_condense = skfem.condense
+_original_pyamg = sys.modules.get('pyamg')
+_original_say = cs.say
+_probe_matrix = scipy_sparse.csr_matrix([[2.0, 0.0], [0.0, 2.0]])
+_probe_rhs = np.array([1.0, 2.0])
+_progress_messages = []
+skfem.condense = lambda *args, **kwargs: (
+    _probe_matrix, _probe_rhs, np.zeros(3), np.array([1, 2]))
+sys.modules['pyamg'] = SimpleNamespace(
+    smoothed_aggregation_solver=lambda *args, **kwargs: _ProbeAMG())
+cs.say = lambda *words: _progress_messages.append(' '.join(str(word) for word in words))
+try:
+    _probe_solution = cs.solve_once(
+        scipy_sparse.eye(3, format='csr'), np.ones(3), np.array([0]),
+        np.zeros(3), _ProbeBasis(), {})
+finally:
+    skfem.condense = _original_condense
+    if _original_pyamg is None:
+        sys.modules.pop('pyamg', None)
+    else:
+        sys.modules['pyamg'] = _original_pyamg
+    cs.say = _original_say
+check('CG solve callback reports the first iteration and true relative residual',
+      _probe_solution.shape == (3,)
+      and any('CG iteration 1/1500' in line and 'true relative residual' in line
+              for line in _progress_messages),
+      str(_progress_messages))
+
+
 m, end_face, _, _, _ = cantilever(t)
 try:
     cs.solve_piece(m, lambda c, n: np.zeros(c.shape[1], dtype=bool), [],
