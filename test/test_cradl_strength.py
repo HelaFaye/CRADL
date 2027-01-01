@@ -275,10 +275,18 @@ graded_tunnel_field = cs.tunnel_mesh_box_region(expanded_tunnel_mesh_bounds, 0.1
 check('graded tunnel Box field records a nonzero transition thickness separately from the analysis box',
       graded_tunnel_field == ('box', 16.5, 20.0, -6.5, 6.5, -5.0, 5.0, 0.15, 1.0),
       str(graded_tunnel_field))
-core_graded_tunnel_field = cs.tunnel_mesh_box_region(tunnel_bounds, 0.15, 1.0)
-check('graded tunnel Box field can keep constant fine sizing inside the measured core only',
-      core_graded_tunnel_field == ('box', 17.5, 20.0, -5.5, 5.5, -4.5, 4.5, 0.15, 1.0),
-      str(core_graded_tunnel_field))
+mesh_halo = max(0.5, 2.0 * 0.4)
+padded_tunnel_mesh_bounds = cs.expand_tunnel_mesh_region(
+    tunnel_resolution_bounds, [-10.0, -10.0, -5.0, 20.0, 10.0, 5.0], mesh_halo)
+check('tunnel size field pads the edge-acceptance core by two target edges',
+      padded_tunnel_mesh_bounds == [18.45, -4.55, -3.55, 20.0, 4.55, 3.55],
+      str(padded_tunnel_mesh_bounds))
+padded_tunnel_field = cs.tunnel_mesh_box_region(
+    padded_tunnel_mesh_bounds, 0.4, mesh_halo)
+check('graded tunnel field uses the padded size box while edge acceptance stays on the core',
+      padded_tunnel_field == ('box', 18.45, 20.0, -4.55, 4.55, -3.55, 3.55, 0.4, 0.8)
+      and tunnel_resolution_bounds == [19.25, -3.75, -2.75, 20.0, 3.75, 2.75],
+      str(padded_tunnel_field))
 try:
     cs.expand_tunnel_mesh_region(tunnel_bounds, [-10, -10, -5, 20, 10, 5], 0.0)
     invalid_halo_rejected = False

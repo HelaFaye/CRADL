@@ -1287,15 +1287,17 @@ def main(argv):
                         refinement_region = cable_tunnel_exit_region(route, bb, refinement_margin)
                         tunnel_resolution_regions[ref] = refinement_region
                         tunnel_refinement_margins[ref] = refinement_margin
-                        transition_mm = max(0.5, 2.0 * float(tunnel_fine))
-                        # Keep the constant-VIn box equal to the measured resolution core.
-                        # The Box-field Thickness already grades outward; expanding the box
-                        # before applying Thickness creates a second, unnecessary halo of
-                        # constant fine elements. Adaptive edge feedback still validates all
-                        # six edges of every tetrahedron whose centroid lies in the core.
+                        # Pad the constant-size field around the stricter edge-acceptance core.
+                        # Tetrahedra with centroids in the core can still have vertices outside
+                        # it; a core-only field lets those boundary-straddling cells see the
+                        # coarser exterior size and can make edge feedback shrink VIn without
+                        # reducing the measured maximum edge. Padding controls sizing only:
+                        # acceptance and provenance remain tied to refinement_region.
+                        mesh_halo = max(0.5, 2.0 * float(tunnel_fine))
+                        mesh_region = expand_tunnel_mesh_region(refinement_region, bb, mesh_halo)
                         tunnel_mesh_scales.setdefault(ref, 1.0)
                         field_size = float(tunnel_fine) * tunnel_mesh_scales[ref]
-                        out.append(tunnel_mesh_box_region(refinement_region, field_size, transition_mm))
+                        out.append(tunnel_mesh_box_region(mesh_region, field_size, mesh_halo))
                         tunnel_refined_regions.add(ref)
             return out
         say('%s: meshing (%.1f mm%s%s)' % (

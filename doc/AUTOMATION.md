@@ -1,6 +1,6 @@
 # CRADL design automation
 
-Updated: 31 December 2026
+Updated: 1 January 2027
 
 ## Objective
 
@@ -560,23 +560,34 @@ contact, support, and patch checks passed. The real-geometry job had not yet rea
 step at the time this handoff was written. Do not consider the full project FEM gate passed: the
 three real-geometry refinement levels and 10% stress/deflection convergence remain unvalidated.
 
-## 2027-01-01 tunnel refinement field-volume optimization
+## 2027-01-01 tunnel refinement field-padding regression and recovery
 
-Run #317's live logs exposed the J10 constant-size refinement field being expanded beyond
-the already-margin-adjusted resolution core by a 0.5 mm halo, then graded outward by a second
-0.5 mm Box-field transition thickness. For the measured J10 front wall, the gauge was
-`[23.15, -23.15, 1.865, 65.85, -16.85, 8.165]` mm and the front piece bounds were
-`[-1.95, -41.95, 0.0, 61.95, 1.95, 8.465]` mm. With the 0.75 mm resolution margin, the core is
-approximately `[61.20, -23.90, 1.115, 61.95, -16.10, 8.465]` mm. The old expanded constant-VIn
-box was about twice the core's volume before its outer graded transition was counted.
+Run #317 (`c8375bed`) used a padded constant-VIn Box field around the independently measured
+tunnel resolution core. Its level-0 mesh started at 25,226 tetrahedra; the first feedback pass
+measured a 0.899195 mm maximum edge against the 0.400000 mm target, then reduced the Box VIn
+scale to 0.400358. The remesh generated 93,367 tetrahedra and passed the unchanged core-edge
+gate at 0.374312 mm (73,880 tetrahedra had centroids in the corridor). This is the last observed
+level-0 success before the field-box geometry changed.
 
-The mesh field now keeps constant VIn only inside that same resolution core and applies the
-existing transition thickness outward from the core. This removes the redundant expanded
-constant-fine halo, without changing the region used to measure tunnel edges, the target
-maximum edge, the adaptive feedback loop, or the three-level stress/deflection convergence
-criteria. The geometry unit test covers a graded field with the core bounds. CI must confirm the
-realized edge target remains satisfied and report the actual element-count change; do not claim a
-performance win until those measurements exist.
+Commit `14f4583` removed the sizing-field halo and made the constant-VIn box identical to the
+edge-acceptance core, retaining only the outward Box transition. The subsequent core-only run
+#324 generated 21,424 tetrahedra initially but measured a 1.402532 mm maximum core edge. Its
+feedback remesh measured 0.954593 mm after growing to 96,749 tetrahedra, then 1.398933 mm
+after growing to 1,395,793 tetrahedra; the next meshing pass timed out at 900 seconds. Runs
+#330 and #331 repeated the same failure pattern. No complete level-0 checkpoint was produced.
+
+The timing and field-geometry change identify removal of the sizing halo as the first regression
+to correct. Restore a padded Box field using `max(0.5, 2 * tunnel_target)` for both the field
+padding and its outward transition. The padding changes only where the fine characteristic size
+is prescribed: `tunnel_resolution_regions`, maximum-edge measurement, sampled-ligament checks,
+and final structural convergence remain unchanged. The corresponding geometry test asserts the
+field box extends beyond the acceptance core while the acceptance bounds remain narrow.
+
+This restores the previously observed level-0 behavior; it does **not** solve the separate level-1
+resource problem. In #317, level 1 met its 0.200000 mm edge target after refinement but grew to
+828,146 tetrahedra / 3.462 million P2 DOFs and the runner shut down during stiffness assembly.
+Reduce that cost only through a separately measured meshing/solver improvement; do not relax edge,
+half-ligament, true-residual, or three-level 10% stress/deflection gates.
 
 ## CI FEM level checkpoints and interrupted-run recovery
 
