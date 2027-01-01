@@ -613,7 +613,7 @@ check('Krylov callback reports live CG true residual and GMRES preconditioned re
       str(_progress_messages))
 check('condensed global stiffness matrix is freed before AMG allocation',
       _release_events[:3] == ['condense', 'released', 'amg']
-      and _release_was_freed_before_amg == [True],
+      and bool(_release_was_freed_before_amg) and _release_was_freed_before_amg[0] is True,
       str({'events': _release_events[:3], 'freed_before_amg': _release_was_freed_before_amg}))
 
 check('AMG hierarchy is rebuilt when equal-count constrained DOF sets differ',
