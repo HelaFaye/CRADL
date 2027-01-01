@@ -26,7 +26,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           set -e
-          for t in test_cradl_kicad test_cradl_access test_cradl_render test_cradl_suggest test_cradl_assess test_cradl_auto test_cradl_auto_cli test_cradl_verdict test_cradl_verify test_cradl_strength \
+          for t in test_cradl_kicad test_cradl_access test_cradl_render test_cradl_suggest test_cradl_assess test_cradl_auto test_cradl_auto_cli test_cradl_verdict test_cradl_verify test_cradl_strength test_cradl_fem_checkpoints \
                    test_cradl_calibrate test_cradl_plugin test_cradl_window test_cradl_tabs test_cradl_package; do
             echo "== $t"
             python3 test/$t.py
@@ -88,6 +88,9 @@ jobs:
   case-access:
     name: Real case build (FreeCAD 26.3 / KiCad 10)
     runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
     timeout-minutes: 45
     env:
       QT_QPA_PLATFORM: offscreen
@@ -149,5 +152,12 @@ jobs:
           "$CRADL_FEM_PYTHON" -c "import gmsh, skfem; print('FEM dependencies available')"
       - name: Build the case and probe the STEP geometry
         run: python3 test/test_cradl_case_access.py
+      - name: Install the pinned Actions artifact client for in-process FEM checkpoints
+        run: |
+          node --version
+          npm install --prefix "$RUNNER_TEMP/cradl-actions-artifact" --no-save --ignore-scripts --no-audit --no-fund @actions/artifact@6.3.1
+          echo "CRADL_ACTIONS_ARTIFACT_NODE_MODULES=$RUNNER_TEMP/cradl-actions-artifact/node_modules" >> "$GITHUB_ENV"
       - name: Route a real connector cable through the conformal case
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: python3 test/test_cradl_cable_route.py

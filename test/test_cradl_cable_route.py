@@ -13,6 +13,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
+import fem_checkpoints
 fails = 0
 
 
@@ -677,53 +678,148 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
         fem_config_path = os.path.join(T, 'cable-fem-test-only.cradl.json')
         with open(fem_config_path, 'w', encoding='utf-8') as stream:
             json.dump(fem_config, stream, indent=2)
+        commit_sha = os.environ.get('GITHUB_SHA') or 'local'
+        run_id = os.environ.get('GITHUB_RUN_ID') or ''
+        attempt = int(os.environ.get('GITHUB_RUN_ATTEMPT', '1'))
+        runtime_signature = fem_checkpoints.runtime_signature(fem_python)
+        input_fingerprint = fem_checkpoints.input_fingerprint(
+            fem_out, fem_config_path,
+            {
+                'test/test_cradl_cable_route.py': __file__,
+                'cradl_strength.py': os.path.join(ROOT, 'cradl_strength.py'),
+                'cradl_auto.py': os.path.join(ROOT, 'cradl_auto.py'),
+                'cradl_verify.py': os.path.join(ROOT, 'cradl_verify.py'),
+            },
+            commit_sha, runtime_signature)
+        artifact_modules = os.environ.get('CRADL_ACTIONS_ARTIFACT_NODE_MODULES')
+        artifact_script = os.path.join(ROOT, 'tools', 'cradl_fem_artifacts.cjs')
+        node = shutil.which('node')
+        artifact_enabled = bool(
+            run_id and os.environ.get('GITHUB_REPOSITORY')
+            and os.environ.get('GITHUB_TOKEN') and artifact_modules
+            and os.path.isdir(artifact_modules) and node and os.path.isfile(artifact_script))
+        if os.environ.get('GITHUB_ACTIONS') == 'true' and not artifact_enabled:
+            raise RuntimeError('GitHub Actions FEM checkpoint client is not configured.')
+
+        def restore_fem_checkpoint(level, profile):
+            if not artifact_enabled:
+                return None
+            prefix = 'cradl-fem-checkpoint-v1-%s-level-%d-attempt-' % (commit_sha, level)
+            download_dir = os.path.join(T, 'fem-checkpoint-download-%d' % level)
+            if os.path.isdir(download_dir):
+                shutil.rmtree(download_dir)
+            os.makedirs(download_dir)
+            downloaded = subprocess.run(
+                [node, artifact_script, 'download', prefix, str(attempt), download_dir],
+                capture_output=True, text=True, timeout=240)
+            if downloaded.returncode == 3:
+                print('FEM level %d has no checkpoint from an earlier workflow attempt.' %
+                      level, flush=True)
+                return None
+            if downloaded.returncode:
+                print('FEM level %d checkpoint lookup failed; recomputing this level: %s %s' %
+                      (level, downloaded.stdout[-800:], downloaded.stderr[-800:]), flush=True)
+                return None
+            expected = {
+                'commit_sha': commit_sha,
+                'run_id': str(run_id),
+                'level': level,
+                'profile': profile,
+                'input_fingerprint': input_fingerprint,
+            }
+            try:
+                report_path, report = fem_checkpoints.load_checkpoint(download_dir, expected)
+                print('FEM level %d resumed from a validated prior-attempt checkpoint.' %
+                      level, flush=True)
+                return report_path, report
+            except (OSError, ValueError, TypeError, KeyError) as error:
+                print('FEM level %d checkpoint rejected (%s); recomputing this level.' %
+                      (level, error), flush=True)
+                return None
+
+        def upload_fem_checkpoint(level, profile, report_path):
+            if not artifact_enabled:
+                return
+            stage_dir = os.path.join(T, 'fem-checkpoint-upload-%d' % level)
+            os.makedirs(stage_dir, exist_ok=True)
+            strength_name = 'strength.level-%d.json' % level
+            shutil.copy2(report_path, os.path.join(stage_dir, strength_name))
+            manifest = fem_checkpoints.make_manifest(
+                os.path.join(stage_dir, strength_name), level, commit_sha,
+                str(run_id), profile, input_fingerprint)
+            manifest_path = os.path.join(stage_dir, 'checkpoint.json')
+            temporary_manifest = manifest_path + '.tmp'
+            with open(temporary_manifest, 'w', encoding='utf-8') as stream:
+                json.dump(manifest, stream, indent=2, sort_keys=True)
+                stream.write('\n')
+            os.replace(temporary_manifest, manifest_path)
+            artifact_name = (
+                'cradl-fem-checkpoint-v1-%s-level-%d-attempt-%d'
+                % (commit_sha, level, attempt))
+            uploaded = subprocess.run(
+                [node, artifact_script, 'upload', artifact_name, stage_dir,
+                 'checkpoint.json', strength_name],
+                capture_output=True, text=True, timeout=600)
+            if uploaded.returncode:
+                raise RuntimeError(
+                    'FEM level %d checkpoint upload failed: %s %s'
+                    % (level, uploaded.stdout[-1200:], uploaded.stderr[-1200:]))
+            print('FEM level %d checkpoint uploaded as %s.' %
+                  (level, artifact_name), flush=True)
+
         fem_levels = []
         fem_level_details = []
         fem_failed = None
         for level in range(3):
-            global_size = 1.6 * (0.8 ** level)
-            patch_size = 0.6 * (0.75 ** level)
-            tunnel_size = 0.4 * (0.5 ** level)
+            profile = fem_checkpoints.level_profile(level)
+            global_size = profile['global_size_mm']
+            patch_size = profile['patch_size_mm']
+            tunnel_size = profile['tunnel_size_mm']
             strength_path = os.path.join(fem_out, 'strength.json')
+            restored = restore_fem_checkpoint(level, profile)
+            if restored:
+                restored_path, _ = restored
+                shutil.copy2(restored_path, strength_path)
+            else:
+                try:
+                    os.remove(strength_path)
+                except FileNotFoundError:
+                    pass
+                args = [
+                    fem_python, '-u', os.path.join(ROOT, 'cradl_strength.py'),
+                    fem_config_path, fem_out, '--resin', 'Blu',
+                    '--size', str(global_size), '--fine', str(patch_size),
+                    '--tunnel-fine', str(tunnel_size),
+                ]
+                print('FEM level %d starting: global %.4f mm, patch %.4f mm, tunnel %.4f mm; '
+                      'solver subprocess output follows live.' %
+                      (level, global_size, patch_size, tunnel_size), flush=True)
+                try:
+                    # Inherit stdout/stderr so each 900-second FEM subprocess exposes Gmsh,
+                    # adaptive tunnel remesh and Krylov progress in the Actions log immediately.
+                    solved = subprocess.run(args, timeout=900)
+                except subprocess.TimeoutExpired:
+                    fem_failed = {
+                        'level': level, 'timeout_seconds': 900, 'timed_out': True,
+                        'output': 'solver output was streamed to the live Actions log',
+                    }
+                    print('FEM level %d timed out after 900 seconds.' % level, flush=True)
+                    break
+                if solved.returncode or not os.path.isfile(strength_path):
+                    fem_failed = {
+                        'level': level, 'returncode': solved.returncode,
+                        'output': 'solver output was streamed to the live Actions log',
+                        'strength_report_written': os.path.isfile(strength_path),
+                    }
+                    print('FEM level %d failed with exit code %s.' %
+                          (level, solved.returncode), flush=True)
+                    break
             try:
-                os.remove(strength_path)
-            except FileNotFoundError:
-                pass
-            args = [
-                fem_python, '-u', os.path.join(ROOT, 'cradl_strength.py'),
-                fem_config_path, fem_out, '--resin', 'Blu',
-                '--size', str(global_size), '--fine', str(patch_size),
-                '--tunnel-fine', str(tunnel_size),
-            ]
-            print('FEM level %d starting: global %.4f mm, patch %.4f mm, tunnel %.4f mm; '
-                  'solver subprocess output follows live.' %
-                  (level, global_size, patch_size, tunnel_size), flush=True)
-            try:
-                # Inherit stdout/stderr so the 900-second FEM subprocess exposes Gmsh,
-                # adaptive tunnel remesh and Krylov progress in the Actions log immediately.
-                solved = subprocess.run(args, timeout=900)
-            except subprocess.TimeoutExpired:
-                fem_failed = {
-                    'level': level, 'timeout_seconds': 900, 'timed_out': True,
-                    'output': 'solver output was streamed to the live Actions log',
-                }
-                print('FEM level %d timed out after 900 seconds.' % level, flush=True)
-                break
-            if solved.returncode or not os.path.isfile(strength_path):
-                fem_failed = {
-                    'level': level, 'returncode': solved.returncode,
-                    'output': 'solver output was streamed to the live Actions log',
-                    'strength_report_written': os.path.isfile(strength_path),
-                }
-                print('FEM level %d failed with exit code %s.' %
-                      (level, solved.returncode), flush=True)
-                break
-            strength_report = json.load(open(strength_path, encoding='utf-8'))
-            try:
+                strength_report = json.load(open(strength_path, encoding='utf-8'))
+                fem_checkpoints.validate_strength_report(strength_report, level)
                 metrics = ca.strength_mesh_metrics(strength_report)
-            except (ValueError, KeyError, TypeError) as ex:
-                fem_failed = {'level': level, 'metrics_error': str(ex),
-                              'strength': strength_report}
+            except (OSError, ValueError, KeyError, TypeError) as ex:
+                fem_failed = {'level': level, 'metrics_error': str(ex)}
                 break
             load_result = next((item for item in strength_report.get('loads', [])
                                 if item.get('load') == 'test-only 1 N cable-pull solver probe'), {})
@@ -734,12 +830,20 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                 'patch_size_mm': patch_size, 'tunnel_size_mm': tunnel_size,
                 'metrics': metrics, 'tunnel_region': tunnel_result,
             })
-            print('FEM level %d complete: tunnel target %.6f mm, realized max edge %s mm, '
+            print('FEM level %d %s: tunnel target %.6f mm, realized max edge %s mm, '
                   'mesh-field VIn %s mm, corridor tets %s.' % (
-                      level, tunnel_size, tunnel_result.get('max_element_edge_mm'),
+                      level, 'resumed' if restored else 'complete', tunnel_size,
+                      tunnel_result.get('max_element_edge_mm'),
                       tunnel_result.get('mesh_field_vin_mm'), tunnel_result.get('element_count')),
                   flush=True)
-            shutil.copy2(strength_path, os.path.join(fem_out, 'strength.level-%d.json' % level))
+            level_report_path = os.path.join(fem_out, 'strength.level-%d.json' % level)
+            shutil.copy2(strength_path, level_report_path)
+            if not restored:
+                try:
+                    upload_fem_checkpoint(level, profile, level_report_path)
+                except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                    fem_failed = {'level': level, 'checkpoint_upload_error': str(error)}
+                    break
         if fem_failed is not None:
             check('test-only 1 N cable-pull FEM solve completes at all three mesh levels',
                   False, json.dumps(fem_failed, sort_keys=True)[-2500:])
@@ -770,6 +874,10 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
             check('global and tunnel-corridor FEM metrics converge within the 10 percent mesh tolerance',
                   mesh_converged,
                   json.dumps(comparisons, sort_keys=True)[-2400:])
+            # A fully restored run has no live solver output; expose the finest validated level
+            # under the conventional name consumed by cradl_verify.py.
+            shutil.copy2(os.path.join(fem_out, 'strength.level-2.json'),
+                         os.path.join(fem_out, 'strength.json'))
             auto_test_report = {
                 'status': 'built_needs_strength_review',
                 'strength': {
