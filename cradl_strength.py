@@ -1025,6 +1025,7 @@ def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
         (near_nullspace.shape[1], component_data['component_count']))
     cache = {'near_nullspace': near_nullspace}
     out = []
+    loads = list(loads)
     for load_index, (facets, direction, force) in enumerate(loads):
         fb = FacetBasis(m, e, facets=facets)
         area = asm(LinearForm(lambda v, w: v + 0 * w.x[0]), FacetBasis(m, ElementTetP2(), facets=facets)).sum()

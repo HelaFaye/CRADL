@@ -539,7 +539,7 @@ _probe_rhs = np.array([1.0, 2.0])
 _progress_messages = []
 _amg_builds = []
 _probe_cache = {'near_nullspace': np.ones((3, 6), dtype=float)}
- _release_events = []
+_release_events = []
 
 def _probe_condense(*args, **kwargs):
     _release_events.append('condense')

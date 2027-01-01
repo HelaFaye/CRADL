@@ -254,8 +254,8 @@ def _cgroup_memory(cgroup_path_file, mountinfo_path):
                 'mount_root': mount['root'],
                 'current_bytes': next((node['current_bytes'] for node in chain
                                        if node['current_bytes'] is not None), None),
-                'peak_bytes': max((node['peak_bytes'] for node in chain
-                                   if node['peak_bytes'] is not None), default=None),
+                'peak_bytes': next((node['peak_bytes'] for node in chain
+                                    if node['peak_bytes'] is not None), None),
                 'limit_bytes': effective_limit,
                 'chain': chain,
                 'discovery_error': None,
