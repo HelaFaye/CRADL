@@ -578,6 +578,35 @@ criteria. The geometry unit test covers a graded field with the core bounds. CI 
 realized edge target remains satisfied and report the actual element-count change; do not claim a
 performance win until those measurements exist.
 
+## CI FEM level checkpoints and interrupted-run recovery
+
+The real-case cable FEM regression publishes a separate immutable GitHub Actions artifact after
+each **complete and validated** mesh level. The checkpoint contains the level's \`strength.level-N.json\`
+and a manifest recording the workflow run ID, commit SHA, level, exact CI mesh profile, input
+fingerprint and report SHA-256. The fingerprint covers the regenerated case fixture, FEM config,
+solver/verifier/test source files and FEM Python/runtime package versions.
+
+The harness uploads each checkpoint immediately from the live test process through the Actions
+artifact service. It does not wait for an end-of-job artifact step. On a rerun of the same workflow
+run, the harness looks only at artifacts from earlier attempts, downloads the matching level, and
+revalidates its manifest, identity, input fingerprint, schema and report checksum before reuse.
+A different commit, workflow run, fixture, configuration, solver source or FEM runtime makes the
+checkpoint ineligible; the level is recomputed instead. The current attempt uploads new, uniquely
+named artifacts so immutable artifact names are not overwritten. Checkpoints are retained for
+seven days, subject to repository/organization retention limits.
+
+To recover after a job interruption, use GitHub Actions **Re-run failed jobs** (or rerun the
+failed real-case job) on that same workflow run. The case build and geometry preflight are repeated
+to establish fresh inputs; verified earlier FEM levels are reused, and execution starts again at
+the first missing or invalid level. A newly dispatched workflow run has a different run ID and
+does not import checkpoints from an unrelated run.
+
+This is **level-level recovery**, not continuation of a process killed inside Gmsh meshing,
+stiffness assembly, or a Krylov iteration. An incomplete/partial level is never checkpointed.
+The full existing mesh-edge, true-residual, half-ligament and three-level 10% stress/deflection
+convergence gates still run after the three level reports are assembled. Reusing a level report
+does not bypass final convergence or \`cradl verify\`.
+
 ## Working rules
 
 - Keep work on `automation`; do not modify `main` or rewrite unrelated branches.

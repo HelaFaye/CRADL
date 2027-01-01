@@ -157,7 +157,17 @@ jobs:
           node --version
           npm install --prefix "$RUNNER_TEMP/cradl-actions-artifact" --no-save --ignore-scripts --no-audit --no-fund @actions/artifact@6.3.1
           echo "CRADL_ACTIONS_ARTIFACT_NODE_MODULES=$RUNNER_TEMP/cradl-actions-artifact/node_modules" >> "$GITHUB_ENV"
+      - name: Expose job-scoped artifact runtime credentials to the FEM harness
+        id: fem-artifact-runtime
+        uses: actions/github-script@v8
+        with:
+          script: |
+            core.setSecret(process.env.ACTIONS_RUNTIME_TOKEN || '')
+            core.setOutput('runtime_token', process.env.ACTIONS_RUNTIME_TOKEN)
+            core.setOutput('results_url', process.env.ACTIONS_RESULTS_URL)
       - name: Route a real connector cable through the conformal case
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          ACTIONS_RUNTIME_TOKEN: ${{ steps.fem-artifact-runtime.outputs.runtime_token }}
+          ACTIONS_RESULTS_URL: ${{ steps.fem-artifact-runtime.outputs.results_url }}
         run: python3 test/test_cradl_cable_route.py
