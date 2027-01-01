@@ -501,14 +501,16 @@ residual-history ratio of `8.673e-09`, while the independently recomputed equati
 acceptance condition used the residual-history ratio alone. The solver now uses SciPy's CG/GMRES iteration with the PyAMG V-cycle exposed as its
 preconditioner. This avoids stopping on the PyAMG GMRES preconditioned-residual history: SciPy
 checks the actual equation residual `||b - A x|| / ||b||` against an internal `1e-9` target,
-while the independent post-solve acceptance gate remains `1e-8`. The tighter solve target gives
-headroom for the independently recomputed residual; any result whose status or residual fails
-the acceptance gate is rejected. GMRES uses callback `legacy` mode so the existing 1,500 limit
+while the independent post-solve acceptance gate remains `1e-8`. When recomputation shows
+recurrence drift above the gate, a residual-correction solve uses the same preconditioner and
+remaining portion of the 1,500-iteration budget. The corrected displacement is accepted only after
+it passes the independent `1e-8` gate; otherwise the solve fails closed. GMRES uses callback `legacy` mode so the existing 1,500 limit
 continues to count inner iterations, not restart cycles. The sparse direct fallback is retained only when PyAMG is unavailable and is subjected
 to the same true-residual gate. A failed Krylov solve now stops with an explicit error instead of
 launching a potentially memory-prohibitive sparse LU fallback on the large refined systems.
 Regression coverage injects a misleading successful GMRES result and verifies that it is rejected
-without invoking the direct solver.
+without invoking the direct solver. The cantilever regression also exercises the true-residual
+correction path when Krylov recurrence residual and the recomputed equation residual diverge.
 
 These changes establish numerical fail-closed behavior, not FEM convergence. Re-run the exact
 real-geometry case to see whether the tighter Krylov target reaches the true residual gate without
