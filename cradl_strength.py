@@ -818,7 +818,10 @@ def solve_once(K, f, D, xfix, ib, cache):
     A, b, x, I = condense(K, f, x=xfix, D=D)
     sol = None
     if pyamg is not None:
-        key = len(D)
+        # Equal numbers of constrained DOFs do not imply equal free-DOF matrices. In particular,
+        # contact iterations for different loads can constrain different nodes with the same count.
+        # Cache the hierarchy against the exact constrained index set, not just its cardinality.
+        key = np.asarray(D, dtype=np.int64).tobytes()
         if cache.get('key') != key:
             xyz = ib.doflocs
             B = np.zeros((ib.N, 6))

@@ -382,15 +382,21 @@ _original_say = cs.say
 _probe_matrix = scipy_sparse.csr_matrix([[2.0, 0.0], [0.0, 2.0]])
 _probe_rhs = np.array([1.0, 2.0])
 _progress_messages = []
+_amg_builds = []
+_probe_cache = {}
 skfem.condense = lambda *args, **kwargs: (
     _probe_matrix, _probe_rhs, np.zeros(3), np.array([1, 2]))
 sys.modules['pyamg'] = SimpleNamespace(
-    smoothed_aggregation_solver=lambda *args, **kwargs: _ProbeAMG())
+    smoothed_aggregation_solver=lambda *args, **kwargs: (
+        _amg_builds.append(1) or _ProbeAMG()))
 cs.say = lambda *words: _progress_messages.append(' '.join(str(word) for word in words))
 try:
     _probe_solution = cs.solve_once(
         scipy_sparse.eye(3, format='csr'), np.ones(3), np.array([0]),
-        np.zeros(3), _ProbeBasis(), {})
+        np.zeros(3), _ProbeBasis(), _probe_cache)
+    _probe_solution_other_support = cs.solve_once(
+        scipy_sparse.eye(3, format='csr'), np.ones(3), np.array([1]),
+        np.zeros(3), _ProbeBasis(), _probe_cache)
 finally:
     skfem.condense = _original_condense
     if _original_pyamg is None:
@@ -399,10 +405,13 @@ finally:
         sys.modules['pyamg'] = _original_pyamg
     cs.say = _original_say
 check('CG solve callback reports the first iteration and true relative residual',
-      _probe_solution.shape == (3,)
+      _probe_solution.shape == (3,) and _probe_solution_other_support.shape == (3,)
       and any('CG iteration 1/1500' in line and 'true relative residual' in line
               for line in _progress_messages),
       str(_progress_messages))
+check('AMG hierarchy is rebuilt when equal-count constrained DOF sets differ',
+      len(_amg_builds) == 2,
+      'hierarchy builds=%d for constrained sets [0] and [1]' % len(_amg_builds))
 
 
 m, end_face, _, _, _ = cantilever(t)

@@ -107,12 +107,15 @@ there was no iteration/residual telemetry in that attempt.
 The follow-up adds a PyAMG CG callback that emits the first iteration and then every tenth iteration,
 including the directly recomputed true relative residual and elapsed solve time. On return it records
 the iteration count, PyAMG status, residual-history ratio and true relative residual. A focused fake-
-hierarchy regression asserts that the live callback emits this telemetry. The solve tolerance
-(1e-8), 1,500-iteration cap, existing residual acceptance/fallback, mesh levels, 10 percent
-convergence limits, half-sampled-ligament edge threshold and per-component support checks are
-unchanged. The next exact-head CI run should distinguish expensive iterations from weak/stalled
-convergence before any solver or mesh strategy is changed. The 1 N force remains a test-only
-numerical input, not a validated product load.
+hierarchy regression asserts that the live callback emits this telemetry. A static review also found that AMG hierarchy reuse was keyed only by the number of
+constrained DOFs. Two contact/load cases can constrain different DOF indices with the same count,
+which would reuse a hierarchy for a different free-DOF matrix. The cache now keys on the exact
+constrained index set, with a regression that changes the indices without changing the count.
+The solve tolerance (1e-8), 1,500-iteration cap, existing residual acceptance/fallback, mesh levels,
+10 percent convergence limits, half-sampled-ligament edge threshold and per-component support
+checks are unchanged. The next exact-head CI run should distinguish expensive iterations from
+weak/stalled convergence before any solver or mesh strategy is changed. The 1 N force remains a
+test-only numerical input, not a validated product load.
 
 - CI changes already on this branch are supporting infrastructure, not the definition of this work.
 
@@ -324,6 +327,8 @@ high-confidence classification remains separate from confidence in resulting geo
 - [x] Add a bounded post-sizing FEM mesh-convergence stage on the final fixed geometry. It
   compares per-load stress and deflection across successively finer global/local meshes and
   refuses to claim strength convergence when changes exceed the configured tolerance.
+- [x] Key reusable AMG hierarchies by the exact constrained-DOF index set, not only the number
+  of constrained DOFs; regression covers different constraint sets with equal cardinality.
 - [x] Add a versioned connector-access rule and manufacturer-specific cable-envelope resolver for USB-C, USB-A-to-C, HDMI Type-A and RJ45 Cat 6 sample cables. The resolver adds radial fit clearance, carries minimum bend-radius evidence, and fails closed for unknown cable types or missing custom dimensions.
 - [x] Add explicit `CRADL_ACCESS_INTENT` (`external`/`internal`), cable profile, exit-direction and optional custom cable-envelope fields; keep these separate from jumper/service `CRADL_ACCESS`.
 - [x] Add a conservative 2D cable-route candidate planner using footprint/keep-out bounding boxes, a straight-path preference, and bend-radius-aware orthogonal detours; write routes into the derived board manifest and retain review evidence.
