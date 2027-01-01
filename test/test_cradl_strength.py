@@ -275,6 +275,10 @@ graded_tunnel_field = cs.tunnel_mesh_box_region(expanded_tunnel_mesh_bounds, 0.1
 check('graded tunnel Box field records a nonzero transition thickness separately from the analysis box',
       graded_tunnel_field == ('box', 16.5, 20.0, -6.5, 6.5, -5.0, 5.0, 0.15, 1.0),
       str(graded_tunnel_field))
+core_graded_tunnel_field = cs.tunnel_mesh_box_region(tunnel_bounds, 0.15, 1.0)
+check('graded tunnel Box field can keep constant fine sizing inside the measured core only',
+      core_graded_tunnel_field == ('box', 17.5, 20.0, -5.5, 5.5, -4.5, 4.5, 0.15, 1.0),
+      str(core_graded_tunnel_field))
 try:
     cs.expand_tunnel_mesh_region(tunnel_bounds, [-10, -10, -5, 20, 10, 5], 0.0)
     invalid_halo_rejected = False

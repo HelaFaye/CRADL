@@ -1287,11 +1287,15 @@ def main(argv):
                         refinement_region = cable_tunnel_exit_region(route, bb, refinement_margin)
                         tunnel_resolution_regions[ref] = refinement_region
                         tunnel_refinement_margins[ref] = refinement_margin
-                        mesh_halo = max(0.5, 2.0 * float(tunnel_fine))
-                        mesh_region = expand_tunnel_mesh_region(refinement_region, bb, mesh_halo)
+                        transition_mm = max(0.5, 2.0 * float(tunnel_fine))
+                        # Keep the constant-VIn box equal to the measured resolution core.
+                        # The Box-field Thickness already grades outward; expanding the box
+                        # before applying Thickness creates a second, unnecessary halo of
+                        # constant fine elements. Adaptive edge feedback still validates all
+                        # six edges of every tetrahedron whose centroid lies in the core.
                         tunnel_mesh_scales.setdefault(ref, 1.0)
                         field_size = float(tunnel_fine) * tunnel_mesh_scales[ref]
-                        out.append(tunnel_mesh_box_region(mesh_region, field_size, mesh_halo))
+                        out.append(tunnel_mesh_box_region(refinement_region, field_size, transition_mm))
                         tunnel_refined_regions.add(ref)
             return out
         say('%s: meshing (%.1f mm%s%s)' % (

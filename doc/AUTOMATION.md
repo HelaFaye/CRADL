@@ -538,6 +538,24 @@ contact, support, and patch checks passed. The real-geometry job had not yet rea
 step at the time this handoff was written. Do not consider the full project FEM gate passed: the
 three real-geometry refinement levels and 10% stress/deflection convergence remain unvalidated.
 
+## 2027-01-01 tunnel refinement field-volume optimization
+
+Run #317's live logs exposed the J10 constant-size refinement field being expanded beyond
+the already-margin-adjusted resolution core by a 0.5 mm halo, then graded outward by a second
+0.5 mm Box-field transition thickness. For the measured J10 front wall, the gauge was
+`[23.15, -23.15, 1.865, 65.85, -16.85, 8.165]` mm and the front piece bounds were
+`[-1.95, -41.95, 0.0, 61.95, 1.95, 8.465]` mm. With the 0.75 mm resolution margin, the core is
+approximately `[61.20, -23.90, 1.115, 61.95, -16.10, 8.465]` mm. The old expanded constant-VIn
+box was about twice the core's volume before its outer graded transition was counted.
+
+The mesh field now keeps constant VIn only inside that same resolution core and applies the
+existing transition thickness outward from the core. This removes the redundant expanded
+constant-fine halo, without changing the region used to measure tunnel edges, the target
+maximum edge, the adaptive feedback loop, or the three-level stress/deflection convergence
+criteria. The geometry unit test covers a graded field with the core bounds. CI must confirm the
+realized edge target remains satisfied and report the actual element-count change; do not claim a
+performance win until those measurements exist.
+
 ## Working rules
 
 - Keep work on `automation`; do not modify `main` or rewrite unrelated branches.
