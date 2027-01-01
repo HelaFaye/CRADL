@@ -103,10 +103,11 @@ Run #302 (`ac9710f`) and #303 (`6a87ee6`) both failed before the bent-route regr
 Run #306 on `5db840b` caught a basis-indexing issue in the new component-local mode builder.
 scikit-fem's empty `get_dofs()` call intentionally selects boundary DOFs, so it omitted interior
 P2 edge DOFs on the volume cantilever mesh. The initial two-tetra probe passed because it had no
-interior edges. The follow-up maps vector components from the basis-wide `nodal_dofs`,
-`edge_dofs`, `facet_dofs` and `interior_dofs` arrays, and refines the disconnected two-component
-test mesh so interior edge DOFs are covered. The real FEM job in #306 is still running; this fix is
-committed separately so the next exact-head run validates both the helper and the solver path.
+interior edges. The follow-up now uses scikit-fem's `Basis.split_indices()`, which returns complete
+component index arrays including interior P2 DOFs, and refines the disconnected two-component test
+mesh so interior edge DOFs are covered. The real FEM job in #306 also reached level 0 and stopped
+at the same omitted-DOF check before the solve; this correction is committed separately so the next
+exact-head run validates both the helper and the solver path.
 
 Run #305 on `b23958d` passed KiCad 9, KiCad 10 and the full unit/mutation/package test
 job. The real integration completed the ordinary generic case-access builder and verifier (zero
