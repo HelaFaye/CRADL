@@ -668,14 +668,33 @@ interpolation/coarse operators and work arrays. Do not label this OOM without te
 change AMG coarsening, near-nullspace modes, boundary conditions or Krylov acceptance to guess
 around it.
 
-Commit ea9f8a8 adds process RSS/HWM and cgroup current/peak/limit/event snapshots after
-assembly and around condensation, plus a 10-second monitor during AMG hierarchy construction.
-The parent harness also records job-cgroup memory and OOM-event deltas before and after each FEM
-subprocess, so an OOM-killed child can still leave evidence in the surviving harness. This is
-diagnostic-only: the mesh schedule, 8,192-element batches, 12 component-local rigid-body modes,
-AMG options, solver iteration budget, true-residual threshold and three-level 10% convergence gates
-remain unchanged. Because the revision changes the commit and checkpoint fingerprint, its level-0
-checkpoint must be established independently; run #333's artifact remains tied to run #333.
+Commit ea9f8a8 added process RSS/HWM and cgroup memory snapshots after assembly and around
+condensation, plus a 10-second monitor during AMG hierarchy construction. Run #334 (job
+164780717376) showed level 1 with 828,438 tetrahedra and 3,463,302 P2 DOFs. The matrix had
+291,375,597 nonzeros. Process RSS was 4,017.6 MiB after assembly, 8,366.3 MiB after condensation,
+and peaked at 15,104.2 MiB during AMG hierarchy construction. The runner then reported a shutdown
+signal, followed by "The operation was canceled." This is strong evidence that the memory pressure
+is concentrated in condensation plus AMG; it is not a cgroup OOM confirmation. The first cgroup
+probe returned unavailable counters because it assumed a fixed /sys/fs/cgroup path, and its parser
+test failed for the same reason.
+
+The diagnostic correction now resolves cgroup v1/v2 paths from /proc/self/cgroup and
+/proc/self/mountinfo, captures ancestor limits and hierarchical/local OOM counters, and records
+MemAvailable as well as process RSS/HWM. The parent harness uses the same discovery helper and
+includes that helper's SHA-256 in checkpoint identity.
+
+The solver also has a narrowly guarded matrix-lifetime improvement: for the final load in a
+no-contact solve, it releases the caller's reference to the global stiffness matrix immediately
+after Dirichlet condensation, before AMG hierarchy allocation. Multi-load and contact-iteration
+solves retain the original matrix because later constrained systems may need to be condensed from
+it. This does not alter A, b, the near-nullspace, AMG options, Krylov method or acceptance gates.
+A regression checks that the release callback runs after condensation and before AMG creation;
+the existing cantilever, contact and true-residual tests continue to exercise the numerical path.
+The real-case next run must compare before/after-condensation and AMG peak RSS to establish the
+actual saving. The mesh schedule, 8,192-element batches, 12 component-local rigid-body modes,
+solver iteration budget, true-residual threshold and three-level 10% convergence gates remain
+unchanged. The new commit's level-0 checkpoint is independent; earlier run artifacts are not
+cross-imported across workflow runs.
 
 ## Working rules
 

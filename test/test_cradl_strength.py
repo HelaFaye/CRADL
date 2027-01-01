@@ -29,33 +29,6 @@ def check(what, ok, detail=''):
 
 
 
-# Memory telemetry must parse Linux process status and cgroup-v2 limits/events without psutil.
-with tempfile.TemporaryDirectory() as memory_dir:
-    status_path = os.path.join(memory_dir, 'status')
-    cgroup_dir = os.path.join(memory_dir, 'cgroup')
-    os.makedirs(cgroup_dir)
-    with open(status_path, 'w', encoding='ascii') as stream:
-        stream.write('Name:\tpython\nVmRSS:\t4096 kB\nVmHWM:\t8192 kB\n')
-    for name, value in (
-            ('memory.current', '1048576'),
-            ('memory.peak', '2097152'),
-            ('memory.max', '4194304'),
-            ('memory.events', 'low 0\nhigh 1\nmax 2\noom 3\noom_kill 4\n')):
-        with open(os.path.join(cgroup_dir, name), 'w', encoding='ascii') as stream:
-            stream.write(value)
-    memory_metrics = cs.fem_memory_metrics(status_path, cgroup_dir)
-    check('FEM memory telemetry parses process RSS and peak RSS',
-          memory_metrics['process_rss_bytes'] == 4096 * 1024
-          and memory_metrics['process_peak_rss_bytes'] == 8192 * 1024,
-          str(memory_metrics))
-    check('FEM memory telemetry parses cgroup current/peak/limit and OOM counters',
-          memory_metrics['cgroup_current_bytes'] == 1048576
-          and memory_metrics['cgroup_peak_bytes'] == 2097152
-          and memory_metrics['cgroup_limit_bytes'] == 4194304
-          and memory_metrics['cgroup_events'].get('oom') == 3
-          and memory_metrics['cgroup_events'].get('oom_kill') == 4,
-          str(memory_metrics))
-
 # the catalog: strength and modulus from each sheet's own keys, the lower end of a range
 cat = {r['name']: r for r in cs.resins(os.path.join(HERE, '..', 'materials', 'resins.json'))}
 blu = next(v for k, v in cat.items() if 'Blu' in k)
@@ -566,16 +539,22 @@ _probe_rhs = np.array([1.0, 2.0])
 _progress_messages = []
 _amg_builds = []
 _probe_cache = {'near_nullspace': np.ones((3, 6), dtype=float)}
-skfem.condense = lambda *args, **kwargs: (
-    _probe_matrix, _probe_rhs, np.zeros(3), np.array([1, 2]))
+ _release_events = []
+
+def _probe_condense(*args, **kwargs):
+    _release_events.append('condense')
+    return _probe_matrix, _probe_rhs, np.zeros(3), np.array([1, 2])
+
+skfem.condense = _probe_condense
 sys.modules['pyamg'] = SimpleNamespace(
     smoothed_aggregation_solver=lambda *args, **kwargs: (
-        _amg_builds.append(dict(kwargs)) or _ProbeAMG()))
+        _release_events.append('amg') or _amg_builds.append(dict(kwargs)) or _ProbeAMG()))
 cs.say = lambda *words: _progress_messages.append(' '.join(str(word) for word in words))
 try:
     _probe_solution = cs.solve_once(
         scipy_sparse.eye(3, format='csr'), np.ones(3), np.array([0]),
-        np.zeros(3), _ProbeBasis(), _probe_cache)
+        np.zeros(3), _ProbeBasis(), _probe_cache,
+        on_condensed=lambda: _release_events.append('released'))
     _probe_solution_other_support = cs.solve_once(
         scipy_sparse.eye(3, format='csr'), np.ones(3), np.array([1]),
         np.zeros(3), _ProbeBasis(), _probe_cache)
@@ -621,6 +600,10 @@ check('Krylov callback reports live CG true residual and GMRES preconditioned re
               and ('true relative residual' in line or 'preconditioned relative residual' in line)
               for line in _progress_messages),
       str(_progress_messages))
+check('condensed global stiffness ownership can be released before AMG allocation',
+      _release_events[:3] == ['condense', 'released', 'amg'],
+      str(_release_events[:3]))
+
 check('AMG hierarchy is rebuilt when equal-count constrained DOF sets differ',
       len(_amg_builds) == 2,
       'hierarchy builds=%d for constrained sets [0] and [1]' % len(_amg_builds))

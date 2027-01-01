@@ -14,6 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 import fem_checkpoints
+from cradl_fem_memory import memory_metrics as fem_read_memory_metrics
 fails = 0
 
 
@@ -24,47 +25,29 @@ def check(name, ok, detail=''):
 
 
 def action_cgroup_memory_state():
-    """Read job-cgroup memory/OOM counters so a killed FEM child remains diagnosable."""
-    roots = ['/sys/fs/cgroup', '/sys/fs/cgroup/memory']
-    state = {'current_bytes': None, 'peak_bytes': None, 'limit_bytes': None, 'events': {}}
-    for root in roots:
-        names = (
-            ('current_bytes', 'memory.current' if root == '/sys/fs/cgroup' else 'memory.usage_in_bytes'),
-            ('peak_bytes', 'memory.peak' if root == '/sys/fs/cgroup' else 'memory.max_usage_in_bytes'),
-            ('limit_bytes', 'memory.max' if root == '/sys/fs/cgroup' else 'memory.limit_in_bytes'),
-        )
-        for key, filename in names:
-            try:
-                with open(os.path.join(root, filename), encoding='ascii') as stream:
-                    value = stream.read().strip()
-                state[key] = None if value in ('', 'max') else int(value)
-            except (OSError, ValueError):
-                pass
-        for filename in ('memory.events', 'memory.events.local'):
-            try:
-                with open(os.path.join(root, filename), encoding='ascii') as stream:
-                    for line in stream:
-                        fields = line.split()
-                        if len(fields) == 2:
-                            try:
-                                state['events'][fields[0]] = int(fields[1])
-                            except ValueError:
-                                pass
-            except OSError:
-                pass
-        if state['current_bytes'] is not None:
-            break
-    return state
+    """Read the current process's actual cgroup path and its memory ancestors."""
+    metrics = fem_read_memory_metrics()
+    return {
+        'current_bytes': metrics['cgroup_current_bytes'],
+        'peak_bytes': metrics['cgroup_peak_bytes'],
+        'limit_bytes': metrics['cgroup_limit_bytes'],
+        'events': metrics['cgroup_events'],
+        'path': metrics['cgroup_path'],
+        'version': metrics['cgroup_version'],
+        'mountpoint': metrics['cgroup_mountpoint'],
+        'system_available_bytes': metrics['system_available_bytes'],
+        'discovery_error': metrics['cgroup_discovery_error'],
+    }
 
 
 def report_action_cgroup_memory(label, before=None):
     state = action_cgroup_memory_state()
     detail = json.dumps(state, sort_keys=True)
     if before is not None:
-        names = ('oom', 'oom_kill', 'max', 'high', 'failcnt')
-        delta = {name: state['events'].get(name, 0) - before['events'].get(name, 0)
-                 for name in names
-                 if state['events'].get(name, 0) != before['events'].get(name, 0)}
+        keys = set(before['events']) | set(state['events'])
+        delta = {key: state['events'].get(key, 0) - before['events'].get(key, 0)
+                 for key in sorted(keys)
+                 if state['events'].get(key, 0) != before['events'].get(key, 0)}
         detail += ' event_delta=' + json.dumps(delta, sort_keys=True)
     print('FEM job memory %s: %s' % (label, detail), flush=True)
     return state
@@ -737,6 +720,7 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
             fem_out, fem_config_path,
             {
                 'test/test_cradl_cable_route.py': __file__,
+                'cradl_fem_memory.py': os.path.join(ROOT, 'cradl_fem_memory.py'),
                 'cradl_strength.py': os.path.join(ROOT, 'cradl_strength.py'),
                 'cradl_auto.py': os.path.join(ROOT, 'cradl_auto.py'),
                 'cradl_verify.py': os.path.join(ROOT, 'cradl_verify.py'),

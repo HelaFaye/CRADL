@@ -81,6 +81,7 @@ import tempfile
 import time
 
 import numpy as np
+from cradl_fem_memory import memory_metrics as read_fem_memory_metrics
 
 AXES = {'x': 0, 'y': 1, 'z': 2}
 
@@ -404,74 +405,9 @@ def say(*words):
     print(*words, file=sys.stderr, flush=True)
 
 
-def fem_memory_metrics(proc_status_path='/proc/self/status', cgroup_root='/sys/fs/cgroup'):
-    """Read process RSS and cgroup memory/OOM counters without requiring psutil."""
-    metrics = {
-        'process_rss_bytes': None,
-        'process_peak_rss_bytes': None,
-        'cgroup_current_bytes': None,
-        'cgroup_peak_bytes': None,
-        'cgroup_limit_bytes': None,
-        'cgroup_events': {},
-    }
-    try:
-        with open(proc_status_path, encoding='utf-8') as stream:
-            for line in stream:
-                key, separator, value = line.partition(':')
-                if not separator or key not in ('VmRSS', 'VmHWM'):
-                    continue
-                fields = value.strip().split()
-                if not fields:
-                    continue
-                amount = int(fields[0])
-                if len(fields) > 1 and fields[1].lower() == 'kb':
-                    amount *= 1024
-                metrics['process_rss_bytes' if key == 'VmRSS' else 'process_peak_rss_bytes'] = amount
-    except (OSError, ValueError):
-        pass
-
-    def read_integer(path):
-        try:
-            with open(path, encoding='ascii') as stream:
-                value = stream.read().strip()
-            return None if value in ('', 'max') else int(value)
-        except (OSError, ValueError):
-            return None
-
-    metrics['cgroup_current_bytes'] = read_integer(os.path.join(cgroup_root, 'memory.current'))
-    metrics['cgroup_peak_bytes'] = read_integer(os.path.join(cgroup_root, 'memory.peak'))
-    metrics['cgroup_limit_bytes'] = read_integer(os.path.join(cgroup_root, 'memory.max'))
-    events_path = os.path.join(cgroup_root, 'memory.events')
-    try:
-        with open(events_path, encoding='ascii') as stream:
-            for line in stream:
-                fields = line.split()
-                if len(fields) == 2:
-                    try:
-                        metrics['cgroup_events'][fields[0]] = int(fields[1])
-                    except ValueError:
-                        pass
-    except OSError:
-        pass
-
-    # cgroup v1 fallback for hosts that do not expose the unified v2 files.
-    legacy_root = os.path.join(cgroup_root, 'memory')
-    if metrics['cgroup_current_bytes'] is None:
-        metrics['cgroup_current_bytes'] = read_integer(
-            os.path.join(legacy_root, 'memory.usage_in_bytes'))
-        metrics['cgroup_peak_bytes'] = read_integer(
-            os.path.join(legacy_root, 'memory.max_usage_in_bytes'))
-        metrics['cgroup_limit_bytes'] = read_integer(
-            os.path.join(legacy_root, 'memory.limit_in_bytes'))
-        fail_count = read_integer(os.path.join(legacy_root, 'memory.failcnt'))
-        if fail_count is not None:
-            metrics['cgroup_events']['failcnt'] = fail_count
-    return metrics
-
-
 def fem_memory_snapshot(label):
-    """Emit process and job-cgroup memory telemetry at an expensive FEM stage."""
-    metrics = fem_memory_metrics()
+    """Emit process, host-visible and discovered cgroup memory telemetry."""
+    metrics = read_fem_memory_metrics()
 
     def mib(value):
         return 'n/a' if value is None else '%.1f MiB' % (value / (1024.0 * 1024.0))
@@ -479,12 +415,20 @@ def fem_memory_snapshot(label):
     parts = [
         'process RSS=%s' % mib(metrics['process_rss_bytes']),
         'process peak RSS=%s' % mib(metrics['process_peak_rss_bytes']),
+        'process swap=%s' % mib(metrics['process_swap_bytes']),
+        'system available=%s' % mib(metrics['system_available_bytes']),
         'cgroup current=%s' % mib(metrics['cgroup_current_bytes']),
         'cgroup peak=%s' % mib(metrics['cgroup_peak_bytes']),
-        'cgroup limit=%s' % mib(metrics['cgroup_limit_bytes']),
+        'cgroup effective limit=%s' % mib(metrics['cgroup_limit_bytes']),
     ]
+    if metrics['cgroup_version'] is not None:
+        parts.append('cgroup v%d path=%s mount=%s' %
+                     (metrics['cgroup_version'], metrics['cgroup_path'],
+                      metrics['cgroup_mountpoint']))
     if metrics['cgroup_events']:
         parts.append('cgroup events=%s' % metrics['cgroup_events'])
+    if metrics['cgroup_discovery_error']:
+        parts.append('cgroup discovery=%s' % metrics['cgroup_discovery_error'])
     say('  FEM: memory %s: %s' % (label, '; '.join(parts)))
     return metrics
 
@@ -1046,9 +990,10 @@ def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
     lam, mu = lame_parameters(modulus, poisson)           # E = 1: stresses hold for any E, u scales 1/E
     say('  FEM: assembling P2 stiffness matrix for %d tetrahedra (%d DOFs; batch=%d elements)' %
         (m.t.shape[1], ib.N, FEM_ASSEMBLY_CHUNK_ELEMENTS))
-    K = assemble_fem_stiffness(linear_elasticity(lam, mu), ib)
+    stiffness_holder = [assemble_fem_stiffness(linear_elasticity(lam, mu), ib)]
     say('  FEM: assembled stiffness matrix (%d x %d, %d nonzeros)' %
-        (K.shape[0], K.shape[1], K.nnz))
+        (stiffness_holder[0].shape[0], stiffness_holder[0].shape[1],
+         stiffness_holder[0].nnz))
     fem_memory_snapshot('after global P2 stiffness assembly')
     bf = m.boundary_facets()
     c, n = facet_geometry(m, bf)
@@ -1080,7 +1025,7 @@ def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
         (near_nullspace.shape[1], component_data['component_count']))
     cache = {'near_nullspace': near_nullspace}
     out = []
-    for facets, direction, force in loads:
+    for load_index, (facets, direction, force) in enumerate(loads):
         fb = FacetBasis(m, e, facets=facets)
         area = asm(LinearForm(lambda v, w: v + 0 * w.x[0]), FacetBasis(m, ElementTetP2(), facets=facets)).sum()
         t = np.asarray(direction, dtype=float) * force / area
@@ -1089,11 +1034,15 @@ def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
         def traction(v, w):
             return t[0] * v.value[0] + t[1] * v.value[1] + t[2] * v.value[2]
         f = asm(traction, fb)
-        say('  a load: %d dofs' % K.shape[0])
+        say('  a load: %d dofs' % ib.N)
         active = np.zeros(0, dtype=int)
-        xfix = np.zeros(K.shape[0])
+        xfix = np.zeros(ib.N)
         for it in range(8 if stops else 1):              # contact: fix what went through, solve again
-            u = solve_once(K, f, np.union1d(D, active), xfix, ib, cache)
+            release_stiffness = None
+            if not stops and load_index == len(loads) - 1:
+                release_stiffness = lambda: stiffness_holder.__setitem__(0, None)
+            u = solve_once(stiffness_holder[0], f, np.union1d(D, active), xfix, ib, cache,
+                           on_condensed=release_stiffness)
             new = []
             for mask, ax, sign, gap in stops:
                 nodes = np.where(mask)[0]
@@ -1110,7 +1059,7 @@ def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
             say('    contact: %d dofs resting' % len(active))
         vm = fem_von_mises_element_max(ib, u, lam, mu)
         out.append((u, ib, vm, area))
-    return out, int(fixed.sum()), int(K.shape[0])
+    return out, int(fixed.sum()), int(ib.N)
 
 
 def amg_candidate_diagnostics(B):
@@ -1182,7 +1131,7 @@ def select_amg_krylov_method(symmetric_smoothing, candidates, coarse, probe):
     ) else 'gmres'
 
 
-def solve_once(K, f, D, xfix, ib, cache):
+def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
     """K u = f with u[D] = xfix[D]: algebraic multigrid (pyamg, with elasticity's rigid-body modes
     as its near-nullspace; built once per set of fixed dofs) else a direct solve"""
     from skfem import condense
@@ -1194,6 +1143,10 @@ def solve_once(K, f, D, xfix, ib, cache):
     fem_memory_snapshot('before Dirichlet condensation')
     A, b, x, I = condense(K, f, x=xfix, D=D)
     fem_memory_snapshot('after Dirichlet condensation')
+    if on_condensed is not None:
+        on_condensed()
+        K = None
+        fem_memory_snapshot('after releasing original stiffness matrix')
     sol = None
     if pyamg is not None:
         # Equal numbers of constrained DOFs do not imply equal free-DOF matrices. In particular,
