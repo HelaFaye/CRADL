@@ -120,21 +120,39 @@ the first CG callback arrived 862.7 s after entering `ml.solve()`, with true rel
 9.453e-03 and 1.870e-03 respectively, but the 900 s child timeout expired before convergence.
 The timer starts immediately before `ml.solve()`, after hierarchy construction, so the long delay
 is inside the initial solve call rather than mesh generation, stiffness assembly or hierarchy
-construction. The current coarse-grid cap of 3,000 variables is the leading suspect for an expensive
-initial coarse solve. The next probe lowers that cap to 100, explicitly sets symmetric pre/post
-block-Gauss-Seidel sweeps for the CG preconditioner, and logs hierarchy construction time and every
-level's matrix size. A source-level review of the current PyAMG implementation also confirmed that
-`MultilevelSolver` defaults to `coarse_solver='pinv'`; its coarse pseudoinverse is lazily formed as
-`pinv(A.toarray())` on first application. This is consistent with the long delay between entering
-`ml.solve()` and the first CG callback, though the timeout alone does not prove the internal call
-stack. Run #309 validates the 100-variable cap with PyAMG's default pseudoinverse coarse solver.
-The separate Cholesky experiment in #310 failed at FEM level 0: SciPy's `cho_factor` raised
-`LinAlgError: Internal potrf return info = [7]` on the coarsest matrix. The coarse operator is not
-positive definite under this current hierarchy, so Cholesky is not a valid replacement. The
-follow-up pins `coarse_solver='pinv'` explicitly, retaining a bounded dense pseudoinverse. Run #309
-is still in progress and its exact-head result is pending; #310 is a failed FEM result, not
-structural validation. This is a solver-cost experiment only: the 1e-8 tolerance, 1,500 iteration cap,
-three-level acceptance criteria remain unchanged. Run #308 is not a passing FEM result.
+construction. The current coarse-grid cap of 3,000 variables was a plausible cause of the long initial
+solve call in #308, but the next runs show that reducing it is not sufficient. Run #309 on
+`a5a981f` retained PyAMG's default pseudoinverse coarse solver and lowered `max_coarse` to 100.
+The real builder, straight cable route, exported cable and plug gauges, exact STEP clearance,
+structural-feature collision checks, wall-thickness samplers and bent-route geometry regression all
+passed. The FEM solve still timed out at 900 seconds while running CG: the true relative residual
+was 1.322e-2 at iteration 610 (536.9 s), then rose through 1.082e-1 at iteration 700,
+1.607 at 760, 17.45 at 810 and 149.3 at iteration 900 (806.6 s). Thus the bounded coarse grid
+removes the previous extreme first-application delay but does not yield a stable/acceptable CG
+trajectory; the residual growth must be investigated rather than calling this a performance pass.
+The unit-test step in #309 passed; mutation/package steps were still running when last checked.
+
+Run #310 on `9126882` used the same 100-variable cap and explicit symmetric pre/post
+block-Gauss-Seidel smoothing, but selected `coarse_solver='cholesky'`. The generic build,
+connector route/gauge, direct mating-gauge and wall-thickness geometry probes passed, as did both
+KiCad jobs and the unit-test step. FEM failed at mesh level 0: SciPy's `cho_factor` raised
+`LinAlgError: Internal potrf return info = [7]` on the PyAMG coarse matrix. This makes Cholesky
+unusable for the current hierarchy; do not assume whether the underlying cause is singularity,
+indefiniteness or numerical conditioning without measuring it. The current branch restores and
+explicitly pins `coarse_solver='pinv'` with the 100-variable cap. Run #311 is validating that
+exact configuration; its FEM result is pending.
+
+The residual failure in #309 means the next solver investigation must cover preconditioner
+symmetry/positive-definiteness and coarse-space quality, not just factorization latency. Inspect
+the constrained near-nullspace rank, coarse-operator spectrum/conditioning and representative
+preconditioner quadratic forms. If a stable symmetric AMG path cannot be demonstrated, prototype a
+symmetric overlapping additive-Schwarz preconditioner with element-adjacency halos and a global
+coarse correction; keep the global Krylov solve and do not stitch independent subdomain
+displacements. This is a solver experiment only: the 1e-8 tolerance, 1,500 iteration cap,
+10 percent global/tunnel stress and deflection convergence limit, half-sampled-ligament local
+tetra-edge limit, six-of-six rigid-body support requirement for every component, three mesh levels,
+and geometry and mutation gates remain unchanged. The 1 N force remains a test-only numerical input,
+not a product design load. Run #308 is not a passing FEM result.
 
 Run #305 on `b23958d` passed KiCad 9, KiCad 10 and the full unit/mutation/package test
 job. The real integration completed the ordinary generic case-access builder and verifier (zero
@@ -406,7 +424,7 @@ high-confidence classification remains separate from confidence in resulting geo
 - [ ] Add calibrated passage stress-concentration criteria and resin/process-specific ligament limits before promoting tunnel measurements into structural pass/fail gates.
 - [ ] Add a FreeCAD geometry regression that connects the orthogonal-detour planner to the production cable sweep: a synthetic 3D obstruction blocks the straight envelope, while the planner-generated rounded route produces a valid solid with no exact overlap. The 2 mm cable / 3 mm bend values are test geometry only, not a manufacturer profile or application design input.
 - [ ] Add a representative obstructed KiCad/STEP assembly regression through the full builder, including cable-profile provenance, structural-feature collision checks, final case cuts and exported-gauge re-import. The current J10 physical integration fixture still verifies a straight route.
-- [ ] Validate the bounded 100-variable AMG coarse grid with the pseudoinverse coarse solve against the first-solve latency seen in run #308; run #309 tests the default and the current follow-up pins it explicitly. If the first V-cycle remains too expensive, prototype a symmetric overlapping additive-Schwarz preconditioner with explicit element-layer overlap and a coarse correction. Keep the global Krylov solve and do not stitch independent subdomain displacements; validate interface equilibrium, true residual and the unchanged stress/deflection convergence gates.
+- [ ] Diagnose the bounded AMG V-cycle's residual divergence and verify symmetry/positive-definiteness, constrained near-nullspace rank and coarse-operator conditioning. If a stable symmetric AMG path cannot be demonstrated, prototype a symmetric overlapping additive-Schwarz preconditioner with element-adjacency halos and a global coarse correction. Keep the global Krylov solve and do not stitch independent subdomain displacements; validate interface equilibrium, true residual and the unchanged stress/deflection convergence gates.
 - [ ] Extract contact stops/ribs and contact pads from actual module-PCB geometry, with geometric checks against component keep-outs and service openings.
 - [ ] Extend the geometry verifier with full assembly/contact-path and insertion/removal kinematics around cable passages and direct mating apertures.
 - [ ] Expand the regression corpus with a copy of the GBAGate touch-carrier board/config and assert
