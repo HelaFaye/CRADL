@@ -404,6 +404,119 @@ def say(*words):
     print(*words, file=sys.stderr, flush=True)
 
 
+def fem_memory_metrics(proc_status_path='/proc/self/status', cgroup_root='/sys/fs/cgroup'):
+    """Read process RSS and cgroup memory/OOM counters without requiring psutil."""
+    metrics = {
+        'process_rss_bytes': None,
+        'process_peak_rss_bytes': None,
+        'cgroup_current_bytes': None,
+        'cgroup_peak_bytes': None,
+        'cgroup_limit_bytes': None,
+        'cgroup_events': {},
+    }
+    try:
+        with open(proc_status_path, encoding='utf-8') as stream:
+            for line in stream:
+                key, separator, value = line.partition(':')
+                if not separator or key not in ('VmRSS', 'VmHWM'):
+                    continue
+                fields = value.strip().split()
+                if not fields:
+                    continue
+                amount = int(fields[0])
+                if len(fields) > 1 and fields[1].lower() == 'kb':
+                    amount *= 1024
+                metrics['process_rss_bytes' if key == 'VmRSS' else 'process_peak_rss_bytes'] = amount
+    except (OSError, ValueError):
+        pass
+
+    def read_integer(path):
+        try:
+            with open(path, encoding='ascii') as stream:
+                value = stream.read().strip()
+            return None if value in ('', 'max') else int(value)
+        except (OSError, ValueError):
+            return None
+
+    metrics['cgroup_current_bytes'] = read_integer(os.path.join(cgroup_root, 'memory.current'))
+    metrics['cgroup_peak_bytes'] = read_integer(os.path.join(cgroup_root, 'memory.peak'))
+    metrics['cgroup_limit_bytes'] = read_integer(os.path.join(cgroup_root, 'memory.max'))
+    events_path = os.path.join(cgroup_root, 'memory.events')
+    try:
+        with open(events_path, encoding='ascii') as stream:
+            for line in stream:
+                fields = line.split()
+                if len(fields) == 2:
+                    try:
+                        metrics['cgroup_events'][fields[0]] = int(fields[1])
+                    except ValueError:
+                        pass
+    except OSError:
+        pass
+
+    # cgroup v1 fallback for hosts that do not expose the unified v2 files.
+    legacy_root = os.path.join(cgroup_root, 'memory')
+    if metrics['cgroup_current_bytes'] is None:
+        metrics['cgroup_current_bytes'] = read_integer(
+            os.path.join(legacy_root, 'memory.usage_in_bytes'))
+        metrics['cgroup_peak_bytes'] = read_integer(
+            os.path.join(legacy_root, 'memory.max_usage_in_bytes'))
+        metrics['cgroup_limit_bytes'] = read_integer(
+            os.path.join(legacy_root, 'memory.limit_in_bytes'))
+        fail_count = read_integer(os.path.join(legacy_root, 'memory.failcnt'))
+        if fail_count is not None:
+            metrics['cgroup_events']['failcnt'] = fail_count
+    return metrics
+
+
+def fem_memory_snapshot(label):
+    """Emit process and job-cgroup memory telemetry at an expensive FEM stage."""
+    metrics = fem_memory_metrics()
+
+    def mib(value):
+        return 'n/a' if value is None else '%.1f MiB' % (value / (1024.0 * 1024.0))
+
+    parts = [
+        'process RSS=%s' % mib(metrics['process_rss_bytes']),
+        'process peak RSS=%s' % mib(metrics['process_peak_rss_bytes']),
+        'cgroup current=%s' % mib(metrics['cgroup_current_bytes']),
+        'cgroup peak=%s' % mib(metrics['cgroup_peak_bytes']),
+        'cgroup limit=%s' % mib(metrics['cgroup_limit_bytes']),
+    ]
+    if metrics['cgroup_events']:
+        parts.append('cgroup events=%s' % metrics['cgroup_events'])
+    say('  FEM: memory %s: %s' % (label, '; '.join(parts)))
+    return metrics
+
+
+def run_fem_memory_monitored(label, operation, interval_seconds=10.0):
+    """Run a long FEM stage while emitting periodic RSS and cgroup memory/OOM snapshots."""
+    import threading
+
+    if not callable(operation):
+        raise TypeError('memory-monitored FEM operation must be callable')
+    if (isinstance(interval_seconds, bool) or not isinstance(interval_seconds, (int, float))
+            or not np.isfinite(float(interval_seconds)) or interval_seconds <= 0):
+        raise ValueError('memory monitor interval must be positive and finite')
+    stop = threading.Event()
+    started = time.monotonic()
+
+    def report():
+        while not stop.wait(float(interval_seconds)):
+            fem_memory_snapshot('%s running for %.0f s' % (label, time.monotonic() - started))
+
+    worker = threading.Thread(target=report, name='cradl-fem-memory-monitor', daemon=True)
+    fem_memory_snapshot('%s starting' % label)
+    worker.start()
+    try:
+        return operation()
+    finally:
+        stop.set()
+        worker.join(timeout=max(1.0, float(interval_seconds) + 1.0))
+        fem_memory_snapshot('%s finished after %.1f s' % (label, time.monotonic() - started))
+
+
+
 def cable_tunnel_exit_region(route, piece_bbox, margin_mm=2.5):
     """Clip the verified cable-gauge corridor to a narrow band at its selected case exit wall.
 
@@ -936,6 +1049,7 @@ def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
     K = assemble_fem_stiffness(linear_elasticity(lam, mu), ib)
     say('  FEM: assembled stiffness matrix (%d x %d, %d nonzeros)' %
         (K.shape[0], K.shape[1], K.nnz))
+    fem_memory_snapshot('after global P2 stiffness assembly')
     bf = m.boundary_facets()
     c, n = facet_geometry(m, bf)
     fixed = fixed_fn(c, n)
@@ -1077,7 +1191,9 @@ def solve_once(K, f, D, xfix, ib, cache):
         import pyamg
     except ImportError:
         pyamg = None
+    fem_memory_snapshot('before Dirichlet condensation')
     A, b, x, I = condense(K, f, x=xfix, D=D)
+    fem_memory_snapshot('after Dirichlet condensation')
     sol = None
     if pyamg is not None:
         # Equal numbers of constrained DOFs do not imply equal free-DOF matrices. In particular,
@@ -1091,12 +1207,14 @@ def solve_once(K, f, D, xfix, ib, cache):
             say('    FEM: building algebraic multigrid hierarchy for %d free DOFs (%d near-nullspace modes)' %
                 (A.shape[0], B.shape[1]))
             amg_started = time.monotonic()
-            cache['ml'] = pyamg.smoothed_aggregation_solver(
-                A.tocsr(), B=B[I], symmetry='symmetric', strength='symmetric',
-                max_coarse=AMG_MAX_COARSE, coarse_solver='pinv',
-                presmoother=('block_gauss_seidel', {'sweep': 'symmetric'}),
-                postsmoother=('block_gauss_seidel', {'sweep': 'symmetric'}),
-            )
+            cache['ml'] = run_fem_memory_monitored(
+                'AMG hierarchy construction',
+                lambda: pyamg.smoothed_aggregation_solver(
+                    A.tocsr(), B=B[I], symmetry='symmetric', strength='symmetric',
+                    max_coarse=AMG_MAX_COARSE, coarse_solver='pinv',
+                    presmoother=('block_gauss_seidel', {'sweep': 'symmetric'}),
+                    postsmoother=('block_gauss_seidel', {'sweep': 'symmetric'}),
+                ))
             cache['key'] = key
             level_sizes = [int(level.A.shape[0])
                            for level in getattr(cache['ml'], 'levels', ())]

@@ -628,10 +628,11 @@ runner emitted a shutdown signal during stiffness assembly. The log does not ide
 this was an OOM, an operator cancellation or a runner-service shutdown.
 
 The all-at-once scikit-fem bilinear-form path stages local matrices and COO coordinates for every
-element before CSR conversion. With 30 vector P2 local DOFs per tetrahedron, the staging payload
-for 828,162 tetrahedra is approximately 11.9 GB (30 x 30 entries per element, float64 data and two
-32-bit coordinates), before basis quadrature arrays, the sparse matrix and solver hierarchy. This
-makes peak assembly memory a plausible contributor, but the shutdown is not proof of OOM.
+element before CSR conversion. An earlier draft estimated 11.9 GB while describing the coordinate
+arrays as 32-bit; those assumptions are arithmetically inconsistent (float64 plus two 32-bit
+coordinates is 12 bytes per entry, not 16). Withdraw that estimate until the exact staging dtypes
+and peak allocations are measured. The matrix and solver hierarchy are still large, but the earlier
+shutdown was not proof of OOM.
 
 The solver now retains global DOF metadata on a minimal basis and assembles the same global CSR
 stiffness operator in 8,192-element batches. Stress quadrature is also evaluated in bounded batches.
@@ -643,6 +644,39 @@ three refinement levels; no performance improvement or end-to-end FEM pass is cl
 
 The level-0 checkpoint from run #332 is retained under that same workflow run for the failed-job
 retry. A retry must demonstrate checkpoint restoration before it can count as a recovery success.
+
+## 2027-01-01 run #333: bounded assembly completes; AMG setup interrupted
+
+Run #333 (53208023773, commit 2772d8d) provides the first real-case evidence that the bounded
+P2 assembly gets through level 1. The level-1 mesh contained 828,146 tetrahedra and 3,462,000
+vector P2 DOFs. The realized J10 tunnel edge met the unchanged 0.200000 mm target after feedback
+remeshing, with effective Box VIn 0.059801 mm. All 102 stiffness batches completed and produced
+a 3,462,000 x 3,462,000 global CSR matrix with 291,273,394 nonzeros. Both mesh components had
+six supported rigid-body modes (12 near-nullspace vectors total).
+
+The log then entered PyAMG smoothed-aggregation hierarchy construction for 3,454,192 free DOFs.
+It ended at "Error: The operation was canceled." before the hierarchy-ready message, coarse-grid
+diagnostics, V-cycle probe or Krylov iterations. This confirms that chunked assembly completes;
+it does not establish a successful solve or identify why AMG setup was interrupted. No OOM event
+counter or peak-memory measurement was available in this run. The configured 900-second solver
+timeout and 45-minute Actions job timeout are distinct from this observed cancellation message.
+
+One concrete memory amplifier to measure is Dirichlet condensation: solve_once receives the
+assembled global matrix and condense creates the free-DOF operator while the original matrix is
+still referenced by the caller. AMG hierarchy construction then adds strength graphs,
+interpolation/coarse operators and work arrays. Do not label this OOM without telemetry and do not
+change AMG coarsening, near-nullspace modes, boundary conditions or Krylov acceptance to guess
+around it.
+
+The next CI revision adds process RSS/HWM and cgroup current/peak/limit/event snapshots after
+assembly and around condensation, plus a 10-second monitor during AMG hierarchy construction.
+The parent harness also records job-cgroup memory and OOM-event deltas before and after each FEM
+subprocess, so an OOM-killed child can still leave evidence in the surviving harness. This is
+diagnostic-only: the mesh schedule, 8,192-element batches, 12 component-local rigid-body modes,
+AMG options, solver iteration budget, true-residual threshold and three-level 10% convergence gates
+remain unchanged. Because the revision changes the commit and checkpoint fingerprint, its level-0
+checkpoint must be established independently; run #333's artifact remains tied to run #333.
+
 ## Working rules
 
 - Keep work on `automation`; do not modify `main` or rewrite unrelated branches.

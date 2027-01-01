@@ -28,6 +28,34 @@ def check(what, ok, detail=''):
     fails += not ok
 
 
+
+# Memory telemetry must parse Linux process status and cgroup-v2 limits/events without psutil.
+with tempfile.TemporaryDirectory() as memory_dir:
+    status_path = os.path.join(memory_dir, 'status')
+    cgroup_dir = os.path.join(memory_dir, 'cgroup')
+    os.makedirs(cgroup_dir)
+    with open(status_path, 'w', encoding='ascii') as stream:
+        stream.write('Name:\\tpython\\nVmRSS:\\t4096 kB\\nVmHWM:\\t8192 kB\\n')
+    for name, value in (
+            ('memory.current', '1048576'),
+            ('memory.peak', '2097152'),
+            ('memory.max', '4194304'),
+            ('memory.events', 'low 0\\nhigh 1\\nmax 2\\noom 3\\noom_kill 4\\n')):
+        with open(os.path.join(cgroup_dir, name), 'w', encoding='ascii') as stream:
+            stream.write(value)
+    memory_metrics = cs.fem_memory_metrics(status_path, cgroup_dir)
+    check('FEM memory telemetry parses process RSS and peak RSS',
+          memory_metrics['process_rss_bytes'] == 4096 * 1024
+          and memory_metrics['process_peak_rss_bytes'] == 8192 * 1024,
+          str(memory_metrics))
+    check('FEM memory telemetry parses cgroup current/peak/limit and OOM counters',
+          memory_metrics['cgroup_current_bytes'] == 1048576
+          and memory_metrics['cgroup_peak_bytes'] == 2097152
+          and memory_metrics['cgroup_limit_bytes'] == 4194304
+          and memory_metrics['cgroup_events'].get('oom') == 3
+          and memory_metrics['cgroup_events'].get('oom_kill') == 4,
+          str(memory_metrics))
+
 # the catalog: strength and modulus from each sheet's own keys, the lower end of a range
 cat = {r['name']: r for r in cs.resins(os.path.join(HERE, '..', 'materials', 'resins.json'))}
 blu = next(v for k, v in cat.items() if 'Blu' in k)

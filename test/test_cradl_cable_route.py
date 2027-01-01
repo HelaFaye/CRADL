@@ -23,6 +23,53 @@ def check(name, ok, detail=''):
     fails += not ok
 
 
+def action_cgroup_memory_state():
+    """Read job-cgroup memory/OOM counters so a killed FEM child remains diagnosable."""
+    roots = ['/sys/fs/cgroup', '/sys/fs/cgroup/memory']
+    state = {'current_bytes': None, 'peak_bytes': None, 'limit_bytes': None, 'events': {}}
+    for root in roots:
+        names = (
+            ('current_bytes', 'memory.current' if root == '/sys/fs/cgroup' else 'memory.usage_in_bytes'),
+            ('peak_bytes', 'memory.peak' if root == '/sys/fs/cgroup' else 'memory.max_usage_in_bytes'),
+            ('limit_bytes', 'memory.max' if root == '/sys/fs/cgroup' else 'memory.limit_in_bytes'),
+        )
+        for key, filename in names:
+            try:
+                with open(os.path.join(root, filename), encoding='ascii') as stream:
+                    value = stream.read().strip()
+                state[key] = None if value in ('', 'max') else int(value)
+            except (OSError, ValueError):
+                pass
+        for filename in ('memory.events', 'memory.events.local'):
+            try:
+                with open(os.path.join(root, filename), encoding='ascii') as stream:
+                    for line in stream:
+                        fields = line.split()
+                        if len(fields) == 2:
+                            try:
+                                state['events'][fields[0]] = int(fields[1])
+                            except ValueError:
+                                pass
+            except OSError:
+                pass
+        if state['current_bytes'] is not None:
+            break
+    return state
+
+
+def report_action_cgroup_memory(label, before=None):
+    state = action_cgroup_memory_state()
+    detail = json.dumps(state, sort_keys=True)
+    if before is not None:
+        names = ('oom', 'oom_kill', 'max', 'high', 'failcnt')
+        delta = {name: state['events'].get(name, 0) - before['events'].get(name, 0)
+                 for name in names
+                 if state['events'].get(name, 0) != before['events'].get(name, 0)}
+        detail += ' event_delta=' + json.dumps(delta, sort_keys=True)
+    print('FEM job memory %s: %s' % (label, detail), flush=True)
+    return state
+
+
 cradl = os.path.join(ROOT, 'cradl')
 import importlib.machinery  # noqa: E402
 import importlib.util  # noqa: E402
@@ -798,9 +845,10 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                 print('FEM level %d starting: global %.4f mm, patch %.4f mm, tunnel %.4f mm; '
                       'solver subprocess output follows live.' %
                       (level, global_size, patch_size, tunnel_size), flush=True)
+                memory_before = report_action_cgroup_memory('before level %d solver' % level)
                 try:
                     # Inherit stdout/stderr so each 900-second FEM subprocess exposes Gmsh,
-                    # adaptive tunnel remesh and Krylov progress in the Actions log immediately.
+                    # adaptive tunnel remesh, AMG memory samples and Krylov progress live.
                     solved = subprocess.run(args, timeout=900, env=fem_solver_env)
                 except subprocess.TimeoutExpired:
                     fem_failed = {
@@ -809,6 +857,8 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                     }
                     print('FEM level %d timed out after 900 seconds.' % level, flush=True)
                     break
+                finally:
+                    report_action_cgroup_memory('after level %d solver' % level, memory_before)
                 if solved.returncode or not os.path.isfile(strength_path):
                     fem_failed = {
                         'level': level, 'returncode': solved.returncode,
