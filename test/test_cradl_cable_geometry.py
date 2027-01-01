@@ -6,7 +6,12 @@ production solid-sweep implementation, not a manufacturer cable profile or appli
 """
 import json
 import math
+import os
 import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
 
 import FreeCAD as App
 import Part
