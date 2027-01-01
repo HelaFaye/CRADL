@@ -498,13 +498,16 @@ or 10% stress/deflection criteria to work around this resource limit.
 The completed level 0 log exposed a solver acceptance defect: PyAMG returned `info=0` with a
 residual-history ratio of `8.673e-09`, while the independently recomputed equation residual
 `||b - A x|| / ||b||` was `7.743e-05`, above the configured `1e-8` tolerance. The previous
-acceptance condition used the residual-history ratio alone. The solver now requests a tighter
-`1e-12` Krylov internal tolerance and accepts an AMG solution only when the solver status is
-successful and the independently recomputed true relative residual is finite and at most
-`1e-8`. The sparse direct fallback is subjected to the same true-residual gate; a bad direct
-result raises rather than producing a displacement/stress result. Regression coverage simulates
-a misleadingly small AMG history with an inaccurate solution and proves that it is rejected in
-favor of a verified fallback.
+acceptance condition used the residual-history ratio alone. The solver now uses SciPy's CG/GMRES iteration with the PyAMG V-cycle exposed as its
+preconditioner. This avoids stopping on the PyAMG GMRES preconditioned-residual history: SciPy
+checks the actual equation residual `||b - A x|| / ||b||` against `1e-8`. The implementation
+still recomputes that true residual independently after the solve and rejects any result whose
+status or residual fails the gate. GMRES uses callback `legacy` mode so the existing 1,500 limit
+continues to count inner iterations, not restart cycles. The sparse direct fallback is retained only when PyAMG is unavailable and is subjected
+to the same true-residual gate. A failed Krylov solve now stops with an explicit error instead of
+launching a potentially memory-prohibitive sparse LU fallback on the large refined systems.
+Regression coverage injects a misleading successful GMRES result and verifies that it is rejected
+without invoking the direct solver.
 
 These changes establish numerical fail-closed behavior, not FEM convergence. Re-run the exact
 real-geometry case to see whether the tighter Krylov target reaches the true residual gate without

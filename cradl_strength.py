@@ -85,7 +85,6 @@ import numpy as np
 AXES = {'x': 0, 'y': 1, 'z': 2}
 
 AMG_MAX_COARSE = 100
-AMG_KRYLOV_TOL = 1e-12
 FEM_TRUE_RESIDUAL_TOL = 1e-8
 
 
@@ -845,7 +844,7 @@ def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
     inward along axis by gap at most (contact with what is behind them), found by iteration"""
     from skfem import Basis, ElementTetP2, ElementVector, FacetBasis, asm, condense, LinearForm
     from skfem.models.elasticity import linear_elasticity, lame_parameters
-    from scipy.sparse.linalg import spsolve
+    from scipy.sparse.linalg import cg, gmres, spsolve
     e = ElementVector(ElementTetP2())
     ib = Basis(m, e)
     lam, mu = lame_parameters(modulus, poisson)           # E = 1: stresses hold for any E, u scales 1/E
@@ -998,7 +997,7 @@ def solve_once(K, f, D, xfix, ib, cache):
     """K u = f with u[D] = xfix[D]: algebraic multigrid (pyamg, with elasticity's rigid-body modes
     as its near-nullspace; built once per set of fixed dofs) else a direct solve"""
     from skfem import condense
-    from scipy.sparse.linalg import spsolve
+    from scipy.sparse.linalg import cg, gmres, spsolve
     try:
         import pyamg
     except ImportError:
@@ -1072,29 +1071,42 @@ def solve_once(K, f, D, xfix, ib, cache):
             iteration[0] += 1
             current_iteration = iteration[0]
             if current_iteration == 1 or current_iteration % 10 == 0:
-                true_relative_residual = fem_relative_residual(A, b, xk)
-                say('    FEM: %s iteration %d/1500; true relative residual %.3e; elapsed %.1f s'
-                    % (krylov_method.upper(), current_iteration, true_relative_residual,
-                       time.monotonic() - solve_started))
+                if np.isscalar(xk):
+                    # SciPy GMRES callback_type='legacy' reports the preconditioned residual norm.
+                    say('    FEM: %s iteration %d/1500; preconditioned relative residual %.3e; elapsed %.1f s'
+                        % (krylov_method.upper(), current_iteration, float(xk),
+                           time.monotonic() - solve_started))
+                else:
+                    true_residual = fem_relative_residual(A, b, xk)
+                    say('    FEM: %s iteration %d/1500; true relative residual %.3e; elapsed %.1f s'
+                        % (krylov_method.upper(), current_iteration, true_residual,
+                           time.monotonic() - solve_started))
 
-        say('    FEM: starting %s solve (tol=%.0e, true residual gate=%.0e, maxiter=1500)' %
-            (krylov_method.upper(), AMG_KRYLOV_TOL, FEM_TRUE_RESIDUAL_TOL))
-        s1, solve_info = cache['ml'].solve(
-            b, tol=AMG_KRYLOV_TOL, accel=krylov_method, maxiter=1500, residuals=resid,
-            callback=report_krylov_progress, return_info=True)
+        # Keep the PyAMG hierarchy as the V-cycle preconditioner, but run the Krylov method
+        # through SciPy so its stopping test is ||b - A x|| / ||b||, not PyAMG's
+        # preconditioned GMRES residual history. The legacy callback mode preserves maxiter
+        # as an inner-iteration count instead of restart cycles.
+        iterative_solver = cg if krylov_method == 'cg' else gmres
+        solver_options = {'callback_type': 'legacy'} if krylov_method == 'gmres' else {}
+        say('    FEM: starting %s solve (rtol=%.0e, true residual gate=%.0e, maxiter=1500)' %
+            (krylov_method.upper(), FEM_TRUE_RESIDUAL_TOL, FEM_TRUE_RESIDUAL_TOL))
+        s1, solve_info = iterative_solver(
+            A, b, M=cache['ml'].aspreconditioner(cycle='V'),
+            rtol=FEM_TRUE_RESIDUAL_TOL, atol=0.0, maxiter=1500,
+            callback=report_krylov_progress, **solver_options)
         true_relative_residual = fem_relative_residual(A, b, s1)
-        history_ratio = (float(resid[-1]) / float(resid[0])
-                         if len(resid) > 1 and float(resid[0]) > 0 else float('inf'))
-        say('    FEM: %s solve returned (iterations=%d, info=%s, history ratio=%.3e, '
+        say('    FEM: %s solve returned (iterations=%d, info=%s, '
             'true relative residual=%.3e, required <= %.1e, elapsed %.1f s)'
-            % (krylov_method.upper(), iteration[0], solve_info, history_ratio, true_relative_residual,
+            % (krylov_method.upper(), iteration[0], solve_info, true_relative_residual,
                FEM_TRUE_RESIDUAL_TOL, time.monotonic() - solve_started))
-        if fem_solver_converged(solve_info, true_relative_residual):
-            sol = s1
-        else:
-            say('    FEM: rejecting AMG result; solver status or true-residual gate failed; '
-                'using direct fallback')
-    if sol is None:
+        if not fem_solver_converged(solve_info, true_relative_residual):
+            raise RuntimeError('FEM Krylov solve failed true relative residual gate or solver status '
+                               '(info=%s, residual=%.3e, required <= %.1e); refusing to compute '
+                               'displacement/stress from an unconverged solution' %
+                               (solve_info, true_relative_residual, FEM_TRUE_RESIDUAL_TOL))
+        sol = s1
+    else:
+        say('    FEM: PyAMG unavailable; using verified sparse direct solve')
         sol = spsolve(A.tocsc(), b)
         direct_true_relative_residual = fem_relative_residual(A, b, sol)
         say('    FEM: direct solver true relative residual %.3e (required <= %.1e)' %

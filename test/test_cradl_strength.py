@@ -359,6 +359,7 @@ def cantilever(t):
 # The production PyAMG callback must emit live iteration/residual diagnostics even when
 # a long solve is still running. Use a tiny deterministic fake hierarchy to keep this fast.
 import scipy.sparse as scipy_sparse  # noqa: E402
+import scipy.sparse.linalg as scipy_linalg  # noqa: E402
 import skfem  # noqa: E402
 
 # A disconnected pair of tetrahedra must expose six independent near-nullspace modes per body.
@@ -418,7 +419,7 @@ class _ProbeAMG:
         ]
 
     def aspreconditioner(self, cycle='V'):
-        return _ProbePreconditioner(np.eye(2))
+        return scipy_sparse.eye(2, format='csr')
 
     def solve(self, rhs, **kwargs):
         residuals = kwargs['residuals']
@@ -483,6 +484,8 @@ check('FEM solver acceptance requires a successful status and true relative resi
 _original_condense = skfem.condense
 _original_pyamg = sys.modules.get('pyamg')
 _original_say = cs.say
+_original_gmres = scipy_linalg.gmres
+_original_spsolve = scipy_linalg.spsolve
 _probe_matrix = scipy_sparse.csr_matrix([[2.0, 0.0], [0.0, 2.0]])
 _probe_rhs = np.array([1.0, 2.0])
 _progress_messages = []
@@ -502,12 +505,32 @@ try:
         scipy_sparse.eye(3, format='csr'), np.ones(3), np.array([1]),
         np.zeros(3), _ProbeBasis(), _probe_cache)
     _bad_progress_messages = []
+    _bad_solver_calls = []
+    _bad_direct_solver_calls = []
+    _probe_bad_solver_error = None
     sys.modules['pyamg'] = SimpleNamespace(
-        smoothed_aggregation_solver=lambda *args, **kwargs: _ProbeAMG([0.5, 0.9998]))
+        smoothed_aggregation_solver=lambda *args, **kwargs: _ProbeAMG())
     cs.say = lambda *words: _bad_progress_messages.append(' '.join(str(word) for word in words))
-    _probe_bad_solution = cs.solve_once(
-        scipy_sparse.eye(3, format='csr'), np.ones(3), np.array([0]),
-        np.zeros(3), _ProbeBasis(), {'near_nullspace': np.ones((3, 6), dtype=float)})
+
+    def misleading_gmres(matrix, rhs, **kwargs):
+        _bad_solver_calls.append(kwargs)
+        callback = kwargs.get('callback')
+        if callback is not None:
+            callback(1e-12)
+        return np.array([0.5, 0.9998]), 0
+
+    def forbidden_direct_solver(matrix, rhs):
+        _bad_direct_solver_calls.append((matrix.shape, rhs.shape))
+        raise AssertionError('direct fallback must not run after an unconverged Krylov result')
+
+    scipy_linalg.gmres = misleading_gmres
+    scipy_linalg.spsolve = forbidden_direct_solver
+    try:
+        cs.solve_once(
+            scipy_sparse.eye(3, format='csr'), np.ones(3), np.array([0]),
+            np.zeros(3), _ProbeBasis(), {'near_nullspace': np.ones((3, 6), dtype=float)})
+    except RuntimeError as error:
+        _probe_bad_solver_error = str(error)
 finally:
     skfem.condense = _original_condense
     if _original_pyamg is None:
@@ -515,19 +538,28 @@ finally:
     else:
         sys.modules['pyamg'] = _original_pyamg
     cs.say = _original_say
-check('CG solve callback reports the first iteration and true relative residual',
+    scipy_linalg.gmres = _original_gmres
+    scipy_linalg.spsolve = _original_spsolve
+check('Krylov callback reports live CG true residual and GMRES preconditioned residual',
       _probe_solution.shape == (3,) and _probe_solution_other_support.shape == (3,)
       and any(('CG iteration 1/1500' in line or 'GMRES iteration 1/1500' in line)
-              and 'true relative residual' in line for line in _progress_messages),
+              and ('true relative residual' in line or 'preconditioned relative residual' in line)
+              for line in _progress_messages),
       str(_progress_messages))
 check('AMG hierarchy is rebuilt when equal-count constrained DOF sets differ',
       len(_amg_builds) == 2,
       'hierarchy builds=%d for constrained sets [0] and [1]' % len(_amg_builds))
-check('AMG result with misleading history is rejected and direct fallback is verified',
-      np.allclose(_probe_bad_solution, [0.0, 0.5, 1.0], rtol=0.0, atol=1e-12)
-      and any('rejecting AMG result' in line for line in _bad_progress_messages)
-      and any('direct solver true relative residual' in line for line in _bad_progress_messages),
-      str({'solution': _probe_bad_solution, 'diagnostics': _bad_progress_messages}))
+check('SciPy GMRES result with a misleading success status is rejected without a costly direct fallback',
+      _probe_bad_solver_error is not None
+      and 'true relative residual gate' in _probe_bad_solver_error
+      and _bad_solver_calls and _bad_solver_calls[0].get('rtol') == cs.FEM_TRUE_RESIDUAL_TOL
+      and _bad_solver_calls[0].get('atol') == 0.0
+      and _bad_solver_calls[0].get('maxiter') == 1500
+      and _bad_solver_calls[0].get('callback_type') == 'legacy'
+      and not _bad_direct_solver_calls
+      and any('true relative residual' in line for line in _bad_progress_messages),
+      str({'error': _probe_bad_solver_error, 'solver_kwargs': _bad_solver_calls,
+           'direct_calls': _bad_direct_solver_calls, 'diagnostics': _bad_progress_messages}))
 
 check('AMG bounds the coarse grid and keeps symmetric CG smoothers',
       len(_amg_builds) == 2 and all(
