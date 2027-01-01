@@ -28,6 +28,16 @@ as JSON lines (for the KiCad plugin, `doc/PLUGIN.md`). The board is read from th
 file (`cradl_kicad.py`): no KiCad Python needed (`cradl_board.py`, the older pcbnew reader, stays
 for comparison). `cradl.sh` does the build's steps from a shell.
 
+**CI FEM profile versus desktop use:** GitHub Actions provisions its own `CRADL_FEM_PYTHON`
+virtual environment and runs a test-only cable-port simulation with a synthetic 1 N load, a fixed
+three-level mesh schedule and CI-specific subprocess/job timeouts. Those settings exercise the
+solver and geometry in a bounded, repeatable hosted-runner job; they are not recommended desktop
+defaults, project load assumptions, or a product design profile. Desktop use should be based on the
+actual board, `CRADL.json`, material and evidenced loads, with mesh controls and resources selected
+for that model and workstation. The CI schedule is defined in `test/test_cradl_cable_route.py`,
+not as a universal project configuration. The solver's numerical convergence gates in
+`cradl_strength.py`, however, are shared by CI and desktop invocations.
+
 Needs KiCad (10; its Python and kicad-cli), FreeCAD (its freecadcmd; OpenCASCADE), and for
 `cradl_strength.py` a Python with gmsh, scikit-fem, meshio, scipy, numpy and pyamg. Tests:
 `python3 test/test_cradl_strength.py`, `python3 test/test_cradl_calibrate.py`, `python3 test/test_cradl_kicad.py`, `python3 test/test_cradl_render.py`, `python3 test/test_cradl_plugin.py`, `python3 test/test_cradl_suggest.py`, `python3 test/test_cradl_window.py`, `python3 test/test_cradl_tabs.py`, `python3 test/test_cradl_assess.py`, `python3 test/test_cradl_auto.py`, `python3 test/test_cradl_package.py`, `python3 test/test_cradl_case_access.py` (a real build: kicad-cli and FreeCAD), `python3 test/test_cradl_verdict.py`; against a real KiCad, unattended (Xvfb, the plugin's Python): `python3 test/test_cradl_live.py BOARD.kicad_pcb [CRADL.json]` (its mesh checks skip without gmsh and scikit-fem);

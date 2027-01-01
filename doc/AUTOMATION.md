@@ -475,14 +475,36 @@ high-confidence classification remains separate from confidence in resulting geo
 - [ ] Expand the regression corpus with a copy of the GBAGate touch-carrier board/config and assert
   feature decisions, wall/rib fixed-point results and model-resolution outcomes against it.
 
-## Supporting CI
+## Supporting CI: hosted-runner simulation profile
 
 The workflow runs unit and mutation tests, the reproducible KiCad PCM package test, and live plugin
-checks against KiCad 9 and 10. The FreeCAD 26.3 / KiCad 10 real-geometry job now provisions a
-`CRADL_FEM_PYTHON` runtime (Gmsh, scikit-fem, meshio, SciPy, PyAMG), builds the synthetic case,
-probes its STEP geometry, and runs the test-only three-level cable-port FEM regression. Keep this
-infrastructure because the design automation must be tested against real geometry; do not let
-pipeline work displace the design-rule objective.
+checks against KiCad 9 and 10. The FreeCAD 26.3 / KiCad 10 real-geometry job provisions an isolated
+`CRADL_FEM_PYTHON` environment (Gmsh, scikit-fem, meshio, SciPy and PyAMG), builds the synthetic
+case, probes its STEP geometry, and runs the cable-port FEM regression.
+
+**The FEM fixture settings described here are for this CI regression on GitHub-hosted runners;
+they are not desktop-use defaults or a recommended product simulation profile.** In
+`test/test_cradl_cable_route.py`, the regression applies a test-only 1 N cable-pull load and runs
+three prescribed mesh levels: global size `1.6 * 0.8^level` mm, load-patch size
+`0.6 * 0.75^level` mm, and tunnel size `0.4 * 0.5^level` mm (levels 0, 1 and 2). Each solver
+subprocess has a 900-second timeout; the enclosing real-case Actions job has a 45-minute timeout.
+The workflow provisions its own FEM Python environment and FreeCAD/KiCad toolchain for repeatable
+CI execution. These fixture mesh schedules, synthetic load, runner timeouts and hosted-runner
+provisioning must not be copied into a user's project configuration as generic desktop settings.
+The 1 N load is a numerical regression input, not a connector/cable product load.
+
+For desktop runs, use the actual board, case configuration, material and evidenced design loads,
+then choose supported mesh controls and resource limits appropriate to that model and the
+workstation. Use `cradl tools` to inspect the local toolchain. The CI schedule is deliberately
+owned by the test harness rather than being a universal setting in a project's `CRADL.json`.
+
+This distinction applies to the fixture and resource profile, not to solver correctness policy:
+the Krylov target, independently checked true-residual acceptance threshold, correction behavior
+and iteration budget implemented in `cradl_strength.py` are shared by CI and ordinary CLI runs.
+Do not describe those code-level solver gates as CI-only settings.
+
+Keep this infrastructure because the design automation must be tested against real geometry; do
+not let pipeline work displace the design-rule objective.
 
 ## 2027-01-01 run #317: adaptive mesh feedback and true-residual gate
 
