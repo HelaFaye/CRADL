@@ -358,6 +358,41 @@ def cantilever(t):
     gmsh.finalize()
     m = cs.mesh_step(step, 1.0)
     os.unlink(step)
+    from skfem import Basis, ElementTetP2, ElementVector, asm
+    from skfem.models.elasticity import linear_elasticity, lame_parameters
+    vector_element = ElementVector(ElementTetP2())
+    reference_basis = Basis(m, vector_element)
+    batch_basis = Basis(m, vector_element, elements=np.array([0], dtype=np.int32))
+    lam_probe, mu_probe = lame_parameters(1.0, 0.38)
+    elasticity_form = linear_elasticity(lam_probe, mu_probe)
+    reference_matrix = asm(elasticity_form, reference_basis)
+    batch_matrix = cs.assemble_fem_stiffness(
+        elasticity_form, batch_basis, chunk_elements=128)
+    matrix_delta = (reference_matrix - batch_matrix).tocsr()
+    matrix_relative_error = (
+        np.linalg.norm(matrix_delta.data)
+        / max(np.linalg.norm(reference_matrix.data), np.finfo(float).tiny))
+    check('bounded P2 assembly matches the all-at-once global stiffness matrix',
+          batch_matrix.shape == reference_matrix.shape and matrix_relative_error <= 1e-12,
+          'relative matrix difference %.3e' % matrix_relative_error)
+    probe_displacement = np.random.default_rng(0x435241444C).standard_normal(batch_basis.N)
+    reference_gradient = reference_basis.interpolate(probe_displacement).grad
+    reference_strain = 0.5 * (reference_gradient + reference_gradient.transpose(1, 0, 2, 3))
+    reference_trace = reference_strain[0, 0] + reference_strain[1, 1] + reference_strain[2, 2]
+    reference_stress = 2 * mu_probe * reference_strain
+    for axis in range(3):
+        reference_stress[axis, axis] += lam_probe * reference_trace
+    reference_vm = np.sqrt(
+        0.5 * ((reference_stress[0, 0] - reference_stress[1, 1]) ** 2
+               + (reference_stress[1, 1] - reference_stress[2, 2]) ** 2
+               + (reference_stress[2, 2] - reference_stress[0, 0]) ** 2)
+        + 3 * (reference_stress[0, 1] ** 2
+               + reference_stress[1, 2] ** 2 + reference_stress[2, 0] ** 2))
+    batch_vm = cs.fem_von_mises_element_max(
+        batch_basis, probe_displacement, lam_probe, mu_probe, chunk_elements=128)
+    check('bounded P2 stress postprocessing matches the full-basis quadrature result',
+          np.allclose(batch_vm, reference_vm.max(axis=1), rtol=1e-12, atol=1e-12),
+          'peak error %.3e' % np.max(np.abs(batch_vm - reference_vm.max(axis=1))))
     bf = m.boundary_facets()
     c, n = cs.facet_geometry(m, bf)
     end = bf[np.abs(c[0] - L) < 1e-6]

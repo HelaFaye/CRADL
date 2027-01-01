@@ -747,7 +747,9 @@ def tetra_component_data(m, ib):
     element_component = labels[tets[0]]
     if not np.all(labels[tets] == element_component[np.newaxis, :]):
         raise ValueError('FEM mesh tetrahedra do not map cleanly to connected components')
-    element_dofs = np.asarray(ib.element_dofs, dtype=int)
+    # A solve may retain only a one-element basis to avoid storing quadrature fields for
+    # the entire mesh.  Dofs.element_dofs is always the global, full-mesh element map.
+    element_dofs = np.asarray(ib.dofs.element_dofs, dtype=int)
     if element_dofs.ndim != 2 or element_dofs.shape[1] != tets.shape[1]:
         raise ValueError('FEM vector element DOFs do not match the tetrahedral mesh')
     active_components = np.unique(element_component)
@@ -840,6 +842,81 @@ def elasticity_rigid_body_modes(m, ib, component_data=None):
             raise ValueError('FEM component %d does not span six independent rigid-body modes' % int(component))
     return modes
 
+FEM_ASSEMBLY_CHUNK_ELEMENTS = 8192
+FEM_STRESS_CHUNK_ELEMENTS = 8192
+
+
+def fem_element_basis(basis, elements):
+    """Create a bounded basis subset while retaining the original global DOF numbering."""
+    from skfem import Basis
+    return Basis(
+        basis.mesh,
+        basis.elem,
+        mapping=basis.mapping,
+        quadrature=basis.quadrature,
+        elements=np.asarray(elements, dtype=np.int32),
+        dofs=basis.dofs,
+        disable_doflocs=True,
+    )
+
+
+def assemble_fem_stiffness(form, basis, chunk_elements=FEM_ASSEMBLY_CHUNK_ELEMENTS):
+    """Assemble one global CSR stiffness matrix without all-element COO staging arrays.
+
+    scikit-fem's normal bilinear-form path materializes every element's local matrix and COO
+    coordinates together.  Restricting each temporary basis to a bounded set of elements keeps
+    those staging arrays bounded while every chunk still assembles into the same global DOF space.
+    """
+    if (not isinstance(chunk_elements, int) or isinstance(chunk_elements, bool)
+            or chunk_elements <= 0):
+        raise ValueError('FEM assembly chunk size must be a positive integer')
+    element_count = int(basis.mesh.nelements)
+    if element_count <= 0:
+        raise ValueError('FEM stiffness assembly requires at least one element')
+    chunk_count = (element_count + chunk_elements - 1) // chunk_elements
+    matrix = None
+    for chunk_index, start in enumerate(range(0, element_count, chunk_elements), 1):
+        stop = min(start + chunk_elements, element_count)
+        subset = fem_element_basis(basis, np.arange(start, stop, dtype=np.int32))
+        partial = form.assemble(subset)
+        matrix = partial if matrix is None else matrix + partial
+        if chunk_index == 1 or chunk_index % 20 == 0 or chunk_index == chunk_count:
+            say('    FEM: assembled stiffness chunk %d/%d (%d/%d elements)' %
+                (chunk_index, chunk_count, stop, element_count))
+        del partial, subset
+    if matrix is None or matrix.shape != (basis.N, basis.N):
+        raise RuntimeError('chunked FEM stiffness assembly returned an invalid global matrix')
+    return matrix
+
+
+def fem_von_mises_element_max(basis, displacement, lam, mu,
+                              chunk_elements=FEM_STRESS_CHUNK_ELEMENTS):
+    """Compute per-element peak von Mises stress using bounded quadrature batches."""
+    if (not isinstance(chunk_elements, int) or isinstance(chunk_elements, bool)
+            or chunk_elements <= 0):
+        raise ValueError('FEM stress chunk size must be a positive integer')
+    element_count = int(basis.mesh.nelements)
+    values = np.empty(element_count, dtype=float)
+    for start in range(0, element_count, chunk_elements):
+        stop = min(start + chunk_elements, element_count)
+        subset = fem_element_basis(basis, np.arange(start, stop, dtype=np.int32))
+        gradient = subset.interpolate(displacement).grad
+        strain = 0.5 * (gradient + gradient.transpose(1, 0, 2, 3))
+        trace = strain[0, 0] + strain[1, 1] + strain[2, 2]
+        stress = 2 * mu * strain
+        for axis in range(3):
+            stress[axis, axis] += lam * trace
+        von_mises = np.sqrt(
+            0.5 * ((stress[0, 0] - stress[1, 1]) ** 2
+                   + (stress[1, 1] - stress[2, 2]) ** 2
+                   + (stress[2, 2] - stress[0, 0]) ** 2)
+            + 3 * (stress[0, 1] ** 2 + stress[1, 2] ** 2 + stress[2, 0] ** 2)
+        )
+        values[start:stop] = von_mises.max(axis=1)
+        del gradient, strain, trace, stress, von_mises, subset
+    return values
+
+
 def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
     """loads: [(facets, direction vector, force)]; returns per load (u, basis, vm per element).
     stops: [(node mask over the mesh's vertices, axis, inward sign, gap)]: those nodes may move
@@ -848,11 +925,15 @@ def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
     from skfem.models.elasticity import linear_elasticity, lame_parameters
     from scipy.sparse.linalg import spsolve
     e = ElementVector(ElementTetP2())
-    ib = Basis(m, e)
+    if m.t.shape[1] == 0:
+        raise ValueError('FEM mesh contains no tetrahedra')
+    # Keep global DOF metadata and a minimal integration basis.  Quadrature basis arrays are
+    # instantiated only for bounded element batches in assembly and stress postprocessing.
+    ib = Basis(m, e, elements=np.array([0], dtype=np.int32))
     lam, mu = lame_parameters(modulus, poisson)           # E = 1: stresses hold for any E, u scales 1/E
-    say('  FEM: assembling P2 stiffness matrix for %d tetrahedra (%d DOFs)' %
-        (m.t.shape[1], ib.N))
-    K = asm(linear_elasticity(lam, mu), ib)
+    say('  FEM: assembling P2 stiffness matrix for %d tetrahedra (%d DOFs; batch=%d elements)' %
+        (m.t.shape[1], ib.N, FEM_ASSEMBLY_CHUNK_ELEMENTS))
+    K = assemble_fem_stiffness(linear_elasticity(lam, mu), ib)
     say('  FEM: assembled stiffness matrix (%d x %d, %d nonzeros)' %
         (K.shape[0], K.shape[1], K.nnz))
     bf = m.boundary_facets()
@@ -913,16 +994,8 @@ def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
                 break
             active = np.union1d(active, new)
             say('    contact: %d dofs resting' % len(active))
-        w = ib.interpolate(u)
-        G = w.grad
-        eps = 0.5 * (G + G.transpose(1, 0, 2, 3))
-        tr = eps[0, 0] + eps[1, 1] + eps[2, 2]
-        s = 2 * mu * eps
-        for i in range(3):
-            s[i, i] += lam * tr
-        vm = np.sqrt(0.5 * ((s[0, 0] - s[1, 1]) ** 2 + (s[1, 1] - s[2, 2]) ** 2 + (s[2, 2] - s[0, 0]) ** 2)
-                     + 3 * (s[0, 1] ** 2 + s[1, 2] ** 2 + s[2, 0] ** 2))
-        out.append((u, ib, vm.max(axis=1), area))
+        vm = fem_von_mises_element_max(ib, u, lam, mu)
+        out.append((u, ib, vm, area))
     return out, int(fixed.sum()), int(K.shape[0])
 
 

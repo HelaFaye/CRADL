@@ -618,6 +618,31 @@ The full existing mesh-edge, true-residual, half-ligament and three-level 10% st
 convergence gates still run after the three level reports are assembled. Reusing a level report
 does not bypass final convergence or \`cradl verify\`.
 
+## 2027-01-01 bounded P2 assembly and stress postprocessing
+
+Run #332 restored the previously successful tunnel sizing field and completed level 0:
+93,367 tetrahedra, a 0.374312 mm maximum tunnel edge against the 0.400000 mm target, a
+true solver residual of 9.938e-10, and an uploaded level-0 checkpoint. Level 1 met its
+0.200000 mm edge target with 828,162 tetrahedra (3,462,072 vector P2 DOFs), then the hosted
+runner emitted a shutdown signal during stiffness assembly. The log does not identify whether
+this was an OOM, an operator cancellation or a runner-service shutdown.
+
+The all-at-once scikit-fem bilinear-form path stages local matrices and COO coordinates for every
+element before CSR conversion. With 30 vector P2 local DOFs per tetrahedron, the staging payload
+for 828,162 tetrahedra is approximately 11.9 GB (30 x 30 entries per element, float64 data and two
+32-bit coordinates), before basis quadrature arrays, the sparse matrix and solver hierarchy. This
+makes peak assembly memory a plausible contributor, but the shutdown is not proof of OOM.
+
+The solver now retains global DOF metadata on a minimal basis and assembles the same global CSR
+stiffness operator in 8,192-element batches. Stress quadrature is also evaluated in bounded batches.
+The batches share the original global DOF map; they do not partition the structural problem, alter
+the P2 element, change loads or boundary conditions, or stitch independent displacement fields.
+A small-mesh regression compares the batched global matrix and per-element von Mises values with
+the original full-basis results. CI must still establish the memory/time effect and complete the
+three refinement levels; no performance improvement or end-to-end FEM pass is claimed yet.
+
+The level-0 checkpoint from run #332 is retained under that same workflow run for the failed-job
+retry. A retry must demonstrate checkpoint restoration before it can count as a recovery success.
 ## Working rules
 
 - Keep work on `automation`; do not modify `main` or rewrite unrelated branches.
