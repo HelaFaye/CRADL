@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Synthetic cgroup v1/v2 and /proc parser tests for CRADL FEM memory telemetry."""
 import os
+import sys
 import tempfile
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
 from cradl_fem_memory import memory_metrics
 
 
