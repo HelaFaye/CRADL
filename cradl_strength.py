@@ -85,6 +85,24 @@ import numpy as np
 AXES = {'x': 0, 'y': 1, 'z': 2}
 
 AMG_MAX_COARSE = 100
+AMG_KRYLOV_TOL = 1e-12
+FEM_TRUE_RESIDUAL_TOL = 1e-8
+
+
+def fem_relative_residual(matrix, rhs, solution):
+    """Return ||b - A x|| / ||b||, or infinity when the result is not finite."""
+    rhs_norm = float(np.linalg.norm(rhs))
+    denominator = rhs_norm if np.isfinite(rhs_norm) and rhs_norm > 0.0 else 1.0
+    residual_norm = float(np.linalg.norm(rhs - matrix @ np.asarray(solution)))
+    if not np.isfinite(residual_norm):
+        return float('inf')
+    return residual_norm / denominator
+
+
+def fem_solver_converged(solve_info, true_relative_residual):
+    """Require a successful Krylov status and the independently measured true residual."""
+    return (solve_info == 0 and np.isfinite(true_relative_residual)
+            and true_relative_residual <= FEM_TRUE_RESIDUAL_TOL)
 
 
 from cradl_resins import flat, lower, modulus_of, resins, snap_length, snap_strain, strength_of  # noqa: E402,F401  (moved; names kept here)
@@ -1045,9 +1063,6 @@ def solve_once(K, f, D, xfix, ib, cache):
             say('    FEM: selected %s based on candidate rank, coarse inertia and V-cycle probes' %
                 cache['krylov_method'].upper())
         resid = []
-        rhs_norm = float(np.linalg.norm(b))
-        if not np.isfinite(rhs_norm) or rhs_norm == 0.0:
-            rhs_norm = 1.0
         solve_started = time.monotonic()
         iteration = [0]
 
@@ -1057,28 +1072,36 @@ def solve_once(K, f, D, xfix, ib, cache):
             iteration[0] += 1
             current_iteration = iteration[0]
             if current_iteration == 1 or current_iteration % 10 == 0:
-                true_relative_residual = float(np.linalg.norm(b - A @ np.asarray(xk))) / rhs_norm
+                true_relative_residual = fem_relative_residual(A, b, xk)
                 say('    FEM: %s iteration %d/1500; true relative residual %.3e; elapsed %.1f s'
                     % (krylov_method.upper(), current_iteration, true_relative_residual,
                        time.monotonic() - solve_started))
 
-        say('    FEM: starting %s solve (tol=1e-8, maxiter=1500)' % krylov_method.upper())
+        say('    FEM: starting %s solve (tol=%.0e, true residual gate=%.0e, maxiter=1500)' %
+            (krylov_method.upper(), AMG_KRYLOV_TOL, FEM_TRUE_RESIDUAL_TOL))
         s1, solve_info = cache['ml'].solve(
-            b, tol=1e-8, accel=krylov_method, maxiter=1500, residuals=resid,
+            b, tol=AMG_KRYLOV_TOL, accel=krylov_method, maxiter=1500, residuals=resid,
             callback=report_krylov_progress, return_info=True)
-        true_relative_residual = float(np.linalg.norm(b - A @ s1)) / rhs_norm
+        true_relative_residual = fem_relative_residual(A, b, s1)
         history_ratio = (float(resid[-1]) / float(resid[0])
                          if len(resid) > 1 and float(resid[0]) > 0 else float('inf'))
         say('    FEM: %s solve returned (iterations=%d, info=%s, history ratio=%.3e, '
-            'true relative residual=%.3e, elapsed %.1f s)'
+            'true relative residual=%.3e, required <= %.1e, elapsed %.1f s)'
             % (krylov_method.upper(), iteration[0], solve_info, history_ratio, true_relative_residual,
-               time.monotonic() - solve_started))
-        if len(resid) > 1 and resid[0] > 0 and resid[-1] <= 1e-6 * resid[0]:
+               FEM_TRUE_RESIDUAL_TOL, time.monotonic() - solve_started))
+        if fem_solver_converged(solve_info, true_relative_residual):
             sol = s1
         else:
-            say('    multigrid stalled (%.1e): a direct solve' % history_ratio)
+            say('    FEM: rejecting AMG result; solver status or true-residual gate failed; '
+                'using direct fallback')
     if sol is None:
         sol = spsolve(A.tocsc(), b)
+        direct_true_relative_residual = fem_relative_residual(A, b, sol)
+        say('    FEM: direct solver true relative residual %.3e (required <= %.1e)' %
+            (direct_true_relative_residual, FEM_TRUE_RESIDUAL_TOL))
+        if not fem_solver_converged(0, direct_true_relative_residual):
+            raise RuntimeError('FEM direct solve failed true relative residual gate: %.3e > %.1e' %
+                               (direct_true_relative_residual, FEM_TRUE_RESIDUAL_TOL))
     u = x.copy()
     u[I] = sol
     return u

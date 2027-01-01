@@ -410,7 +410,8 @@ class _ProbePreconditioner:
 class _ProbeAMG:
     symmetric_smoothing = True
 
-    def __init__(self):
+    def __init__(self, solution=None):
+        self.solution = solution
         self.levels = [
             SimpleNamespace(A=_probe_matrix),
             SimpleNamespace(A=scipy_sparse.eye(2, format='csr')),
@@ -428,9 +429,10 @@ class _ProbeAMG:
         residuals.append(norm * 0.8)
         callback(first)
         exact = np.array([0.5, 1.0])
+        result = exact if self.solution is None else np.asarray(self.solution, dtype=float)
         residuals.append(0.0)
-        callback(exact)
-        return exact, 0
+        callback(result)
+        return result, 0
 
 
 _candidate_full = cs.amg_candidate_diagnostics(np.eye(4))
@@ -470,6 +472,14 @@ check('CG selection requires full-rank candidates and SPD coarse/V-cycle probes'
       and cs.select_amg_krylov_method(False, _candidate_full, _coarse_spd, _probe_spd) == 'gmres',
       'CG only for measured SPD-compatible preconditioner')
 
+check('FEM solver acceptance requires a successful status and true relative residual <= 1e-8',
+      cs.fem_solver_converged(0, 9e-9)
+      and not cs.fem_solver_converged(0, 7.743e-5)
+      and not cs.fem_solver_converged(1, 0.0)
+      and not cs.fem_solver_converged(0, float('nan'))
+      and not cs.fem_solver_converged(0, float('inf')),
+      'a small AMG history ratio cannot override the independently measured equation residual')
+
 _original_condense = skfem.condense
 _original_pyamg = sys.modules.get('pyamg')
 _original_say = cs.say
@@ -491,6 +501,13 @@ try:
     _probe_solution_other_support = cs.solve_once(
         scipy_sparse.eye(3, format='csr'), np.ones(3), np.array([1]),
         np.zeros(3), _ProbeBasis(), _probe_cache)
+    _bad_progress_messages = []
+    sys.modules['pyamg'] = SimpleNamespace(
+        smoothed_aggregation_solver=lambda *args, **kwargs: _ProbeAMG([0.5, 0.9998]))
+    cs.say = lambda *words: _bad_progress_messages.append(' '.join(str(word) for word in words))
+    _probe_bad_solution = cs.solve_once(
+        scipy_sparse.eye(3, format='csr'), np.ones(3), np.array([0]),
+        np.zeros(3), _ProbeBasis(), {'near_nullspace': np.ones((3, 6), dtype=float)})
 finally:
     skfem.condense = _original_condense
     if _original_pyamg is None:
@@ -506,6 +523,12 @@ check('CG solve callback reports the first iteration and true relative residual'
 check('AMG hierarchy is rebuilt when equal-count constrained DOF sets differ',
       len(_amg_builds) == 2,
       'hierarchy builds=%d for constrained sets [0] and [1]' % len(_amg_builds))
+check('AMG result with misleading history is rejected and direct fallback is verified',
+      np.allclose(_probe_bad_solution, [0.0, 0.5, 1.0], rtol=0.0, atol=1e-12)
+      and any('rejecting AMG result' in line for line in _bad_progress_messages)
+      and any('direct solver true relative residual' in line for line in _bad_progress_messages),
+      str({'solution': _probe_bad_solution, 'diagnostics': _bad_progress_messages}))
+
 check('AMG bounds the coarse grid and keeps symmetric CG smoothers',
       len(_amg_builds) == 2 and all(
           options.get('max_coarse') == cs.AMG_MAX_COARSE

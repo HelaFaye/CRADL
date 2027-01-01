@@ -484,6 +484,35 @@ probes its STEP geometry, and runs the test-only three-level cable-port FEM regr
 infrastructure because the design automation must be tested against real geometry; do not let
 pipeline work displace the design-rule objective.
 
+## 2027-01-01 run #317: adaptive mesh feedback and true-residual gate
+
+Run #317 (`53185212296`, head `c8375bed04dd5468910a00b6c691666795de53bf`) confirmed
+the adaptive tunnel mesh feedback at the first two FEM levels. Level 0 requested 0.400 mm and
+measured 0.374312 mm after one feedback remesh (93,367 tetrahedra). Level 1 requested 0.200 mm
+and met it after one feedback remesh, but the mesh grew to 828,146 tetrahedra / 3.462 million
+P2 DOFs. The real-case job was interrupted by a runner shutdown during level 1 stiffness assembly;
+the available Actions log does not establish who or what initiated the shutdown. Level 2 and the
+three-level structural convergence gate remain unvalidated. Do not relax mesh-edge, half-ligament,
+or 10% stress/deflection criteria to work around this resource limit.
+
+The completed level 0 log exposed a solver acceptance defect: PyAMG returned `info=0` with a
+residual-history ratio of `8.673e-09`, while the independently recomputed equation residual
+`||b - A x|| / ||b||` was `7.743e-05`, above the configured `1e-8` tolerance. The previous
+acceptance condition used the residual-history ratio alone. The solver now requests a tighter
+`1e-12` Krylov internal tolerance and accepts an AMG solution only when the solver status is
+successful and the independently recomputed true relative residual is finite and at most
+`1e-8`. The sparse direct fallback is subjected to the same true-residual gate; a bad direct
+result raises rather than producing a displacement/stress result. Regression coverage simulates
+a misleadingly small AMG history with an inaccurate solution and proves that it is rejected in
+favor of a verified fallback.
+
+These changes establish numerical fail-closed behavior, not FEM convergence. Re-run the exact
+real-geometry case to see whether the tighter Krylov target reaches the true residual gate without
+direct fallback. Then address the measured level-1 mesh growth as a separate performance issue,
+without reducing the target resolution. Keep the full three-level solve and existing 10% stress /
+deflection convergence test as acceptance requirements. The FreeCAD 26.3 AppImage cache was hit
+in #317, the download step was skipped, and FreeCAD extraction/version verification succeeded.
+
 ## Working rules
 
 - Keep work on `automation`; do not modify `main` or rewrite unrelated branches.
