@@ -479,7 +479,7 @@ check('FEM solver acceptance requires a successful status and true relative resi
       and not cs.fem_solver_converged(1, 0.0)
       and not cs.fem_solver_converged(0, float('nan'))
       and not cs.fem_solver_converged(0, float('inf')),
-      'a small AMG history ratio cannot override the independently measured equation residual')
+      'Krylov solves more tightly than the independent true-residual acceptance gate')
 
 _original_condense = skfem.condense
 _original_pyamg = sys.modules.get('pyamg')
@@ -552,7 +552,7 @@ check('AMG hierarchy is rebuilt when equal-count constrained DOF sets differ',
 check('SciPy GMRES result with a misleading success status is rejected without a costly direct fallback',
       _probe_bad_solver_error is not None
       and 'true relative residual gate' in _probe_bad_solver_error
-      and _bad_solver_calls and _bad_solver_calls[0].get('rtol') == cs.FEM_TRUE_RESIDUAL_TOL
+      and _bad_solver_calls and _bad_solver_calls[0].get('rtol') == cs.FEM_KRYLOV_RTOL
       and _bad_solver_calls[0].get('atol') == 0.0
       and _bad_solver_calls[0].get('maxiter') == 1500
       and _bad_solver_calls[0].get('callback_type') == 'legacy'

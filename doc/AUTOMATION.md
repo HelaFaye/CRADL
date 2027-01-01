@@ -500,9 +500,10 @@ residual-history ratio of `8.673e-09`, while the independently recomputed equati
 `||b - A x|| / ||b||` was `7.743e-05`, above the configured `1e-8` tolerance. The previous
 acceptance condition used the residual-history ratio alone. The solver now uses SciPy's CG/GMRES iteration with the PyAMG V-cycle exposed as its
 preconditioner. This avoids stopping on the PyAMG GMRES preconditioned-residual history: SciPy
-checks the actual equation residual `||b - A x|| / ||b||` against `1e-8`. The implementation
-still recomputes that true residual independently after the solve and rejects any result whose
-status or residual fails the gate. GMRES uses callback `legacy` mode so the existing 1,500 limit
+checks the actual equation residual `||b - A x|| / ||b||` against an internal `1e-9` target,
+while the independent post-solve acceptance gate remains `1e-8`. The tighter solve target gives
+headroom for the independently recomputed residual; any result whose status or residual fails
+the acceptance gate is rejected. GMRES uses callback `legacy` mode so the existing 1,500 limit
 continues to count inner iterations, not restart cycles. The sparse direct fallback is retained only when PyAMG is unavailable and is subjected
 to the same true-residual gate. A failed Krylov solve now stops with an explicit error instead of
 launching a potentially memory-prohibitive sparse LU fallback on the large refined systems.

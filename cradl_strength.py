@@ -86,6 +86,7 @@ AXES = {'x': 0, 'y': 1, 'z': 2}
 
 AMG_MAX_COARSE = 100
 FEM_TRUE_RESIDUAL_TOL = 1e-8
+FEM_KRYLOV_RTOL = 1e-9
 
 
 def fem_relative_residual(matrix, rhs, solution):
@@ -844,7 +845,7 @@ def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
     inward along axis by gap at most (contact with what is behind them), found by iteration"""
     from skfem import Basis, ElementTetP2, ElementVector, FacetBasis, asm, condense, LinearForm
     from skfem.models.elasticity import linear_elasticity, lame_parameters
-    from scipy.sparse.linalg import cg, gmres, spsolve
+    from scipy.sparse.linalg import spsolve
     e = ElementVector(ElementTetP2())
     ib = Basis(m, e)
     lam, mu = lame_parameters(modulus, poisson)           # E = 1: stresses hold for any E, u scales 1/E
@@ -1089,10 +1090,10 @@ def solve_once(K, f, D, xfix, ib, cache):
         iterative_solver = cg if krylov_method == 'cg' else gmres
         solver_options = {'callback_type': 'legacy'} if krylov_method == 'gmres' else {}
         say('    FEM: starting %s solve (rtol=%.0e, true residual gate=%.0e, maxiter=1500)' %
-            (krylov_method.upper(), FEM_TRUE_RESIDUAL_TOL, FEM_TRUE_RESIDUAL_TOL))
+            (krylov_method.upper(), FEM_KRYLOV_RTOL, FEM_TRUE_RESIDUAL_TOL))
         s1, solve_info = iterative_solver(
             A, b, M=cache['ml'].aspreconditioner(cycle='V'),
-            rtol=FEM_TRUE_RESIDUAL_TOL, atol=0.0, maxiter=1500,
+            rtol=FEM_KRYLOV_RTOL, atol=0.0, maxiter=1500,
             callback=report_krylov_progress, **solver_options)
         true_relative_residual = fem_relative_residual(A, b, s1)
         say('    FEM: %s solve returned (iterations=%d, info=%s, '
