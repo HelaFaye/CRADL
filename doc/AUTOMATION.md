@@ -142,6 +142,20 @@ indefiniteness or numerical conditioning without measuring it. The current branc
 explicitly pins `coarse_solver='pinv'` with the 100-variable cap. Run #311 is validating that
 exact configuration; its FEM result is pending.
 
+Run #312 on `61963aa` repeated the capped-100, default-pseudoinverse CG path. Its real
+builder, cable/plug gauges, STEP clearance, collision checks, wall sampling and bent-route regression
+passed, but the three-level FEM step timed out after 900 seconds. In the captured level-1 trace the
+true relative residual reached 1.432e-6 at iteration 360 (424.4 s), then rose to 1.149e-2 by
+iteration 630 and remained near 9.5e-3 at iteration 650 (765.7 s). The solve did not establish
+convergence. Run #312's ordinary unit-test step passed; the mutation stage was still active when
+last checked.
+
+The initial diagnostics implementation in `3e2780f` triggered run #313, whose unit-test step failed
+immediately with a syntax error in the preconditioner-probe return expression. The expression was
+corrected in `0be1777`; run #314 validates that corrected source. Run #314's KiCad 9 and KiCad 10
+jobs have passed, its real case geometry build/probe has passed and its cable-route/FEM stage is
+running. Its unit-test step is still running; no diagnostic FEM results are available yet.
+
 The follow-up adds direct diagnostics for the constrained near-nullspace Gram rank/condition,
 the small Galerkin coarse operator's symmetry defect and eigenvalue inertia, and two deterministic
 V-cycle symmetry/quadratic-form probes. It selects CG only when the candidate columns remain full
@@ -428,7 +442,7 @@ high-confidence classification remains separate from confidence in resulting geo
 - [ ] Add calibrated passage stress-concentration criteria and resin/process-specific ligament limits before promoting tunnel measurements into structural pass/fail gates.
 - [ ] Add a FreeCAD geometry regression that connects the orthogonal-detour planner to the production cable sweep: a synthetic 3D obstruction blocks the straight envelope, while the planner-generated rounded route produces a valid solid with no exact overlap. The 2 mm cable / 3 mm bend values are test geometry only, not a manufacturer profile or application design input.
 - [ ] Add a representative obstructed KiCad/STEP assembly regression through the full builder, including cable-profile provenance, structural-feature collision checks, final case cuts and exported-gauge re-import. The current J10 physical integration fixture still verifies a straight route.
-- [ ] Review run #313's candidate/coarse/V-cycle diagnostics. If the constrained space is rank-deficient or the V-cycle fails symmetry/positivity probes, improve the rigid-body candidate restriction/coarse hierarchy or proceed to symmetric overlapping additive Schwarz with element-adjacency halos and a global coarse correction. Keep the global Krylov solve and do not stitch independent subdomain displacements; validate interface equilibrium, true residual and the unchanged stress/deflection convergence gates.
+- [ ] Review run #314's candidate/coarse/V-cycle diagnostics. If the constrained space is rank-deficient or the V-cycle fails symmetry/positivity probes, improve the rigid-body candidate restriction/coarse hierarchy or proceed to symmetric overlapping additive Schwarz with element-adjacency halos and a global coarse correction. Keep the global Krylov solve and do not stitch independent subdomain displacements; validate interface equilibrium, true residual and the unchanged stress/deflection convergence gates.
 - [ ] Extract contact stops/ribs and contact pads from actual module-PCB geometry, with geometric checks against component keep-outs and service openings.
 - [ ] Extend the geometry verifier with full assembly/contact-path and insertion/removal kinematics around cable passages and direct mating apertures.
 - [ ] Expand the regression corpus with a copy of the GBAGate touch-carrier board/config and assert
