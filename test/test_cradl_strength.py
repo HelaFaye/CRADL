@@ -12,6 +12,7 @@ tetrahedra with about one element through the thickness should land within 10 % 
 import os
 import sys
 import tempfile
+import weakref
 from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -540,21 +541,31 @@ _progress_messages = []
 _amg_builds = []
 _probe_cache = {'near_nullspace': np.ones((3, 6), dtype=float)}
 _release_events = []
+_release_was_freed_before_amg = []
+_probe_stiffness_holder = [scipy_sparse.eye(3, format='csr')]
+_probe_stiffness_ref = weakref.ref(_probe_stiffness_holder[0])
 
 def _probe_condense(*args, **kwargs):
     _release_events.append('condense')
     return _probe_matrix, _probe_rhs, np.zeros(3), np.array([1, 2])
 
 skfem.condense = _probe_condense
-sys.modules['pyamg'] = SimpleNamespace(
-    smoothed_aggregation_solver=lambda *args, **kwargs: (
-        _release_events.append('amg') or _amg_builds.append(dict(kwargs)) or _ProbeAMG()))
+
+def _probe_amg_builder(*args, **kwargs):
+    _release_events.append('amg')
+    _release_was_freed_before_amg.append(_probe_stiffness_ref() is None)
+    _amg_builds.append(dict(kwargs))
+    return _ProbeAMG()
+
+sys.modules['pyamg'] = SimpleNamespace(smoothed_aggregation_solver=_probe_amg_builder)
 cs.say = lambda *words: _progress_messages.append(' '.join(str(word) for word in words))
 try:
     _probe_solution = cs.solve_once(
-        scipy_sparse.eye(3, format='csr'), np.ones(3), np.array([0]),
+        _probe_stiffness_holder[0], np.ones(3), np.array([0]),
         np.zeros(3), _ProbeBasis(), _probe_cache,
-        on_condensed=lambda: _release_events.append('released'))
+        on_condensed=lambda: (
+            _release_events.append('released'),
+            _probe_stiffness_holder.__setitem__(0, None)))
     _probe_solution_other_support = cs.solve_once(
         scipy_sparse.eye(3, format='csr'), np.ones(3), np.array([1]),
         np.zeros(3), _ProbeBasis(), _probe_cache)
@@ -600,9 +611,10 @@ check('Krylov callback reports live CG true residual and GMRES preconditioned re
               and ('true relative residual' in line or 'preconditioned relative residual' in line)
               for line in _progress_messages),
       str(_progress_messages))
-check('condensed global stiffness ownership can be released before AMG allocation',
-      _release_events[:3] == ['condense', 'released', 'amg'],
-      str(_release_events[:3]))
+check('condensed global stiffness matrix is freed before AMG allocation',
+      _release_events[:3] == ['condense', 'released', 'amg']
+      and _release_was_freed_before_amg == [True],
+      str({'events': _release_events[:3], 'freed_before_amg': _release_was_freed_before_amg}))
 
 check('AMG hierarchy is rebuilt when equal-count constrained DOF sets differ',
       len(_amg_builds) == 2,
