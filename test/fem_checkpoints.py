@@ -37,7 +37,7 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
-def runtime_signature(python_executable):
+def runtime_signature(python_executable, env=None):
     probe = r"""
 import importlib.metadata as metadata
 import json
@@ -52,7 +52,8 @@ print(json.dumps({
 }, sort_keys=True))
 """
     completed = subprocess.run(
-        [python_executable, '-c', probe], capture_output=True, text=True, timeout=60)
+        [python_executable, '-c', probe], capture_output=True, text=True, timeout=60,
+        env=env)
     if completed.returncode:
         raise RuntimeError('Could not identify FEM runtime: %s' % completed.stderr[-1000:])
     return json.loads(completed.stdout)

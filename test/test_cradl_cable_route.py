@@ -681,7 +681,11 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
         commit_sha = os.environ.get('GITHUB_SHA') or 'local'
         run_id = os.environ.get('GITHUB_RUN_ID') or ''
         attempt = int(os.environ.get('GITHUB_RUN_ATTEMPT', '1'))
-        runtime_signature = fem_checkpoints.runtime_signature(fem_python)
+        # Keep the short-lived Actions credentials out of solver/runtime child processes.
+        fem_solver_env = dict(os.environ)
+        for credential in ('GITHUB_TOKEN', 'ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RESULTS_URL'):
+            fem_solver_env.pop(credential, None)
+        runtime_signature = fem_checkpoints.runtime_signature(fem_python, env=fem_solver_env)
         input_fingerprint = fem_checkpoints.input_fingerprint(
             fem_out, fem_config_path,
             {
@@ -797,7 +801,7 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                 try:
                     # Inherit stdout/stderr so each 900-second FEM subprocess exposes Gmsh,
                     # adaptive tunnel remesh and Krylov progress in the Actions log immediately.
-                    solved = subprocess.run(args, timeout=900)
+                    solved = subprocess.run(args, timeout=900, env=fem_solver_env)
                 except subprocess.TimeoutExpired:
                     fem_failed = {
                         'level': level, 'timeout_seconds': 900, 'timed_out': True,
