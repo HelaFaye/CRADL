@@ -748,10 +748,20 @@ def elasticity_rigid_body_modes(m, ib, component_data=None):
     element_component = component_data['element_component']
     element_dofs = component_data['element_dofs']
     labels = component_data['vertex_labels']
-    all_dofs = ib.get_dofs()
+    # get_dofs() without a facet selector returns boundary DOFs only.  P2 volume
+    # elements also have interior edge DOFs, so classify the basis-wide entity DOF arrays.
     dof_axis = np.full(ib.N, -1, dtype=np.int8)
-    for axis, name in enumerate(('u^1', 'u^2', 'u^3')):
-        dof_axis[np.asarray(all_dofs.all(name), dtype=int)] = axis
+    for name in ('nodal_dofs', 'edge_dofs', 'facet_dofs', 'interior_dofs'):
+        entity_dofs = getattr(ib, name, None)
+        if entity_dofs is None:
+            continue
+        entity_dofs = np.asarray(entity_dofs, dtype=int)
+        if entity_dofs.size == 0:
+            continue
+        if entity_dofs.ndim != 2 or entity_dofs.shape[0] != 3:
+            raise ValueError('FEM vector basis %s do not expose three displacement-component rows' % name)
+        for axis in range(3):
+            dof_axis[entity_dofs[axis].ravel()] = axis
     if np.any(dof_axis < 0):
         raise ValueError('FEM vector basis contains DOFs without a displacement component label')
 

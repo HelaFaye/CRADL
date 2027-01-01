@@ -355,7 +355,7 @@ _component_probe_mesh = skfem.MeshTet(
     np.array([[0, 1, 0, 0, 10, 11, 10, 10],
               [0, 0, 1, 0, 0, 0, 1, 0],
               [0, 0, 0, 1, 0, 0, 0, 1]], dtype=float),
-    np.array([[0, 4], [1, 5], [2, 6], [3, 7]], dtype=int))
+    np.array([[0, 4], [1, 5], [2, 6], [3, 7]], dtype=int)).refined(1)
 _component_probe_basis = skfem.Basis(
     _component_probe_mesh,
     skfem.ElementVector(skfem.ElementTetP2()))
