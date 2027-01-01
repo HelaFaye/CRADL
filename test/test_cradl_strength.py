@@ -442,6 +442,7 @@ check('AMG hierarchy is rebuilt when equal-count constrained DOF sets differ',
 check('AMG bounds the coarse grid and keeps symmetric CG smoothers',
       len(_amg_builds) == 2 and all(
           options.get('max_coarse') == cs.AMG_MAX_COARSE
+          and options.get('coarse_solver') == 'cholesky'
           and options.get('symmetry') == 'symmetric'
           and options.get('strength') == 'symmetric'
           and options.get('presmoother') == ('block_gauss_seidel', {'sweep': 'symmetric'})

@@ -123,7 +123,14 @@ is inside the initial solve call rather than mesh generation, stiffness assembly
 construction. The current coarse-grid cap of 3,000 variables is the leading suspect for an expensive
 initial coarse solve. The next probe lowers that cap to 100, explicitly sets symmetric pre/post
 block-Gauss-Seidel sweeps for the CG preconditioner, and logs hierarchy construction time and every
-level's matrix size. This is a solver-cost experiment only: the 1e-8 tolerance, 1,500 iteration cap,
+level's matrix size. A source-level review of the current PyAMG implementation also confirmed that
+`MultilevelSolver` defaults to `coarse_solver='pinv'`; its coarse pseudoinverse is lazily formed as
+`pinv(A.toarray())` on first application. This is consistent with the long delay between entering
+`ml.solve()` and the first CG callback, though the timeout alone does not prove the internal call
+stack. The next commit therefore selects `coarse_solver='cholesky'` explicitly: the reduced 100
+variable cap bounds the dense factorization, and the SPD coarse solve is explicit for CG. Run #309
+will separately validate the 100-variable cap with the default coarse solver; the following run
+will validate the explicit Cholesky choice. This is a solver-cost experiment only: the 1e-8 tolerance, 1,500 iteration cap,
 10 percent convergence limit, half-sampled-ligament edge limit, component support checks and
 three-level acceptance criteria remain unchanged. Run #308 is not a passing FEM result.
 
@@ -397,7 +404,7 @@ high-confidence classification remains separate from confidence in resulting geo
 - [ ] Add calibrated passage stress-concentration criteria and resin/process-specific ligament limits before promoting tunnel measurements into structural pass/fail gates.
 - [ ] Add a FreeCAD geometry regression that connects the orthogonal-detour planner to the production cable sweep: a synthetic 3D obstruction blocks the straight envelope, while the planner-generated rounded route produces a valid solid with no exact overlap. The 2 mm cable / 3 mm bend values are test geometry only, not a manufacturer profile or application design input.
 - [ ] Add a representative obstructed KiCad/STEP assembly regression through the full builder, including cable-profile provenance, structural-feature collision checks, final case cuts and exported-gauge re-import. The current J10 physical integration fixture still verifies a straight route.
-- [ ] Validate the bounded 100-variable AMG coarse grid against the first-solve latency seen in run #308. If its initial V-cycle remains too expensive, prototype a symmetric overlapping additive-Schwarz preconditioner with explicit element-layer overlap and a coarse correction. Keep the global Krylov solve and do not stitch independent subdomain displacements; validate interface equilibrium, true residual and the unchanged stress/deflection convergence gates.
+- [ ] Validate the bounded 100-variable AMG coarse grid with the explicit Cholesky coarse solve against the first-solve latency seen in run #308. If its initial V-cycle remains too expensive, prototype a symmetric overlapping additive-Schwarz preconditioner with explicit element-layer overlap and a coarse correction. Keep the global Krylov solve and do not stitch independent subdomain displacements; validate interface equilibrium, true residual and the unchanged stress/deflection convergence gates.
 - [ ] Extract contact stops/ribs and contact pads from actual module-PCB geometry, with geometric checks against component keep-outs and service openings.
 - [ ] Extend the geometry verifier with full assembly/contact-path and insertion/removal kinematics around cable passages and direct mating apertures.
 - [ ] Expand the regression corpus with a copy of the GBAGate touch-carrier board/config and assert
