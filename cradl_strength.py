@@ -903,7 +903,7 @@ def solve_once(K, f, D, xfix, ib, cache):
             amg_started = time.monotonic()
             cache['ml'] = pyamg.smoothed_aggregation_solver(
                 A.tocsr(), B=B[I], symmetry='symmetric', strength='symmetric',
-                max_coarse=AMG_MAX_COARSE, coarse_solver='cholesky',
+                max_coarse=AMG_MAX_COARSE, coarse_solver='pinv',
                 presmoother=('block_gauss_seidel', {'sweep': 'symmetric'}),
                 postsmoother=('block_gauss_seidel', {'sweep': 'symmetric'}),
             )
