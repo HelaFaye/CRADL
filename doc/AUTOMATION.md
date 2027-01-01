@@ -185,6 +185,18 @@ remesh attempts, records the final effective mesh_field_vin_mm, and fails before
 solve if the requested realized edge target still cannot be met. The unit/mutation, geometry,
 half-ligament and 10% convergence requirements remain unchanged.
 
+Run #316 on `4f2d214` passed KiCad 9, KiCad 10, all unit tests, every mutation test and package
+generation. The FreeCAD cache restored successfully (download skipped), and the real geometry,
+cable-route, STEP-gauge and clearance probes passed. The real-case Actions job then received a
+runner shutdown signal and exited 143 during `test_cradl_cable_route.py`. That test had launched
+the first FEM level with `subprocess.run(capture_output=True)`, so child mesh/remesh/Krylov progress
+was buffered and unavailable when the runner stopped; the log does not establish whether adaptive
+remeshing began or whether the process was externally interrupted. The harness now inherits the
+solver's stdout/stderr, emits the global/patch/tunnel targets before each level, and records each
+completed level's realized tunnel edge and effective Box-field VIn. This is observability only;
+the next run must still prove the realized half-ligament target and 10% convergence without changing
+any acceptance threshold.
+
 Run #305 on `b23958d` passed KiCad 9, KiCad 10 and the full unit/mutation/package test
 job. The real integration completed the ordinary generic case-access builder and verifier (zero
 geometry blockers), and the straight J10 route, exact cable gauge, exported STEP clearance, and
@@ -457,6 +469,7 @@ high-confidence classification remains separate from confidence in resulting geo
 - [ ] Add a representative obstructed KiCad/STEP assembly regression through the full builder, including cable-profile provenance, structural-feature collision checks, final case cuts and exported-gauge re-import. The current J10 physical integration fixture still verifies a straight route.
 - [ ] Review run #314's candidate/coarse/V-cycle diagnostics. If the constrained space is rank-deficient or the V-cycle fails symmetry/positivity probes, improve the rigid-body candidate restriction/coarse hierarchy or proceed to symmetric overlapping additive Schwarz with element-adjacency halos and a global coarse correction. Keep the global Krylov solve and do not stitch independent subdomain displacements; validate interface equilibrium, true residual and the unchanged stress/deflection convergence gates.
 - [ ] Validate bounded tunnel-mesh feedback on the next exact-head run: the measured longest tetra edge in each tunnel resolution core must meet its requested local target after no more than three local remeshes, then all three FEM levels must solve and pass the existing half-ligament and 10% convergence gates.
+- [ ] Confirm run #316's interruption cause where possible and inspect live per-level Gmsh/remesh/Krylov telemetry from the streaming FEM harness; do not infer adaptive-mesh success from the prior runner shutdown.
 - [ ] Extract contact stops/ribs and contact pads from actual module-PCB geometry, with geometric checks against component keep-outs and service openings.
 - [ ] Extend the geometry verifier with full assembly/contact-path and insertion/removal kinematics around cable passages and direct mating apertures.
 - [ ] Expand the regression corpus with a copy of the GBAGate touch-carrier board/config and assert

@@ -695,25 +695,28 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                 '--size', str(global_size), '--fine', str(patch_size),
                 '--tunnel-fine', str(tunnel_size),
             ]
+            print('FEM level %d starting: global %.4f mm, patch %.4f mm, tunnel %.4f mm; '
+                  'solver subprocess output follows live.' %
+                  (level, global_size, patch_size, tunnel_size), flush=True)
             try:
-                solved = subprocess.run(args, capture_output=True, text=True, timeout=900)
-            except subprocess.TimeoutExpired as ex:
-                def timeout_tail(value):
-                    if value is None:
-                        return ''
-                    if isinstance(value, bytes):
-                        value = value.decode('utf-8', errors='replace')
-                    return str(value)[-6000:]
+                # Inherit stdout/stderr so the 900-second FEM subprocess exposes Gmsh,
+                # adaptive tunnel remesh and Krylov progress in the Actions log immediately.
+                solved = subprocess.run(args, timeout=900)
+            except subprocess.TimeoutExpired:
                 fem_failed = {
                     'level': level, 'timeout_seconds': 900, 'timed_out': True,
-                    'stdout': timeout_tail(ex.stdout), 'stderr': timeout_tail(ex.stderr),
+                    'output': 'solver output was streamed to the live Actions log',
                 }
+                print('FEM level %d timed out after 900 seconds.' % level, flush=True)
                 break
             if solved.returncode or not os.path.isfile(strength_path):
                 fem_failed = {
                     'level': level, 'returncode': solved.returncode,
-                    'stdout': solved.stdout[-1800:], 'stderr': solved.stderr[-1800:],
+                    'output': 'solver output was streamed to the live Actions log',
+                    'strength_report_written': os.path.isfile(strength_path),
                 }
+                print('FEM level %d failed with exit code %s.' %
+                      (level, solved.returncode), flush=True)
                 break
             strength_report = json.load(open(strength_path, encoding='utf-8'))
             try:
@@ -731,11 +734,18 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                 'patch_size_mm': patch_size, 'tunnel_size_mm': tunnel_size,
                 'metrics': metrics, 'tunnel_region': tunnel_result,
             })
+            print('FEM level %d complete: tunnel target %.6f mm, realized max edge %s mm, '
+                  'mesh-field VIn %s mm, corridor tets %s.' % (
+                      level, tunnel_size, tunnel_result.get('max_element_edge_mm'),
+                      tunnel_result.get('mesh_field_vin_mm'), tunnel_result.get('element_count')),
+                  flush=True)
             shutil.copy2(strength_path, os.path.join(fem_out, 'strength.level-%d.json' % level))
         if fem_failed is not None:
             check('test-only 1 N cable-pull FEM solve completes at all three mesh levels',
                   False, json.dumps(fem_failed, sort_keys=True)[-2500:])
         else:
+            print('All three FEM mesh levels completed; checking the unchanged convergence gates.',
+                  flush=True)
             comparisons = [
                 ca.compare_mesh_metrics(fem_levels[index - 1]['loads'],
                                         fem_levels[index]['loads'], 10.0)
