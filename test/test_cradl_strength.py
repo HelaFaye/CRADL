@@ -542,7 +542,7 @@ finally:
     scipy_linalg.spsolve = _original_spsolve
 check('Krylov callback reports live CG true residual and GMRES preconditioned residual',
       _probe_solution.shape == (3,) and _probe_solution_other_support.shape == (3,)
-      and any(('CG iteration 1/1500' in line or 'GMRES iteration 1/1500' in line)
+      and any(('initial iteration 1/1500' in line or 'residual-correction iteration 1/1500' in line)
               and ('true relative residual' in line or 'preconditioned relative residual' in line)
               for line in _progress_messages),
       str(_progress_messages))

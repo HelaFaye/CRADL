@@ -519,6 +519,25 @@ without reducing the target resolution. Keep the full three-level solve and exis
 deflection convergence test as acceptance requirements. The FreeCAD 26.3 AppImage cache was hit
 in #317, the download step was skipped, and FreeCAD extraction/version verification succeeded.
 
+## 2027-01-01 run #322: residual-correction regression
+
+Run #322 (`53189019076`, commit `4c431af040c54e3d5f16e9f31d28083b09604833`)
+validated the bounded residual-correction path on the cantilever FEM probe. The first solve
+returned `info=0` but its independently recomputed relative residual was `1.116e-08`, just
+above the unchanged `1e-8` acceptance gate. One correction solve, using the same CG method and
+AMG V-cycle preconditioner within the shared 1,500-iteration budget, reduced the true residual to
+`5.070e-09` (216 total iterations). A second load solved in 94 iterations with true residual
+`8.212e-10`. The beam checks passed: deflection `13.66 mm` against `14.22 mm` theory and
+root stress `21.0 MPa` against `22.8 MPa` theory, both within 10%.
+
+The strength-test script still exited nonzero because its progress assertion searched for the old
+`CG iteration` / `GMRES iteration` labels. The solver now identifies phases as
+`CG initial iteration` and `CG residual-correction iteration`; the assertion is updated to accept
+those phase labels. The log contained this one failed assertion; the subsequent cantilever physics,
+contact, support, and patch checks passed. The real-geometry job had not yet reached the cable FEM
+step at the time this handoff was written. Do not consider the full project FEM gate passed: the
+three real-geometry refinement levels and 10% stress/deflection convergence remain unvalidated.
+
 ## Working rules
 
 - Keep work on `automation`; do not modify `main` or rewrite unrelated branches.
