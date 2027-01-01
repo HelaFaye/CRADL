@@ -680,8 +680,8 @@ def rigid_body_support_rank(ib, dofs):
     return int(np.linalg.matrix_rank(normalized, tol=1e-10))
 
 
-def rigid_body_component_supports(m, ib, dofs):
-    """Check six rigid-body modes independently for every disconnected tetrahedral component."""
+def tetra_component_data(m, ib):
+    """Return connected tetrahedral components and their vector-element DOF maps."""
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
 
@@ -697,16 +697,29 @@ def rigid_body_component_supports(m, ib, dofs):
     element_component = labels[tets[0]]
     if not np.all(labels[tets] == element_component[np.newaxis, :]):
         raise ValueError('FEM mesh tetrahedra do not map cleanly to connected components')
-
     element_dofs = np.asarray(ib.element_dofs, dtype=int)
     if element_dofs.ndim != 2 or element_dofs.shape[1] != tets.shape[1]:
         raise ValueError('FEM vector element DOFs do not match the tetrahedral mesh')
+    active_components = np.unique(element_component)
+    return {
+        'vertex_labels': labels,
+        'element_component': element_component,
+        'element_dofs': element_dofs,
+        'active_components': active_components,
+        'component_count': int(active_components.size),
+    }
+
+
+def rigid_body_component_supports(m, ib, dofs, component_data=None):
+    """Check six rigid-body modes independently for every disconnected tetrahedral component."""
+    component_data = component_data or tetra_component_data(m, ib)
+    element_component = component_data['element_component']
+    element_dofs = component_data['element_dofs']
+    labels = component_data['vertex_labels']
     constrained_all = np.asarray(dofs, dtype=int)
     supports = []
-    for component in range(count):
+    for component in component_data['active_components']:
         elements = np.flatnonzero(element_component == component)
-        if not elements.size:
-            continue
         component_dofs = np.unique(element_dofs[:, elements])
         constrained = np.intersect1d(constrained_all, component_dofs)
         vertices = np.flatnonzero(labels == component)
@@ -723,6 +736,55 @@ def rigid_body_component_supports(m, ib, dofs):
         })
     return supports
 
+
+def elasticity_rigid_body_modes(m, ib, component_data=None):
+    """Build six independent rigid translations/rotations for each disconnected mesh component.
+
+    A single global six-vector basis is insufficient when the stiffness matrix has disconnected
+    components: each component can move rigidly relative to the others before its own supports
+    are applied. PyAMG needs those component-local modes in its near-nullspace.
+    """
+    component_data = component_data or tetra_component_data(m, ib)
+    element_component = component_data['element_component']
+    element_dofs = component_data['element_dofs']
+    labels = component_data['vertex_labels']
+    all_dofs = ib.get_dofs()
+    dof_axis = np.full(ib.N, -1, dtype=np.int8)
+    for axis, name in enumerate(('u^1', 'u^2', 'u^3')):
+        dof_axis[np.asarray(all_dofs.all(name), dtype=int)] = axis
+    if np.any(dof_axis < 0):
+        raise ValueError('FEM vector basis contains DOFs without a displacement component label')
+
+    xyz = np.asarray(ib.doflocs, dtype=float)
+    modes = np.zeros((ib.N, 6 * component_data['component_count']), dtype=float)
+    for ordinal, component in enumerate(component_data['active_components']):
+        elements = np.flatnonzero(element_component == component)
+        component_dofs = np.unique(element_dofs[:, elements])
+        vertices = np.flatnonzero(labels == component)
+        center = m.p[:, vertices].mean(axis=1)
+        x, y, z = xyz[:, component_dofs] - center[:, np.newaxis]
+        dof0 = component_dofs[dof_axis[component_dofs] == 0]
+        dof1 = component_dofs[dof_axis[component_dofs] == 1]
+        dof2 = component_dofs[dof_axis[component_dofs] == 2]
+        base = ordinal * 6
+        modes[dof0, base + 0] = 1.0
+        modes[dof1, base + 1] = 1.0
+        modes[dof2, base + 2] = 1.0
+        # Rotations about the component centroid: omega x (x - center).
+        modes[dof1, base + 3] = -z[dof_axis[component_dofs] == 1]
+        modes[dof2, base + 3] = y[dof_axis[component_dofs] == 2]
+        modes[dof0, base + 4] = z[dof_axis[component_dofs] == 0]
+        modes[dof2, base + 4] = -x[dof_axis[component_dofs] == 2]
+        modes[dof0, base + 5] = -y[dof_axis[component_dofs] == 0]
+        modes[dof1, base + 5] = x[dof_axis[component_dofs] == 1]
+        columns = slice(base, base + 6)
+        norms = np.linalg.norm(modes[:, columns], axis=0)
+        if np.any(norms <= 1e-12) or not np.all(np.isfinite(norms)):
+            raise ValueError('FEM component %d has an invalid rigid-body near-nullspace' % int(component))
+        modes[:, columns] /= norms
+        if np.linalg.matrix_rank(modes[component_dofs, columns], tol=1e-10) < 6:
+            raise ValueError('FEM component %d does not span six independent rigid-body modes' % int(component))
+    return modes
 
 def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
     """loads: [(facets, direction vector, force)]; returns per load (u, basis, vm per element).
@@ -748,7 +810,8 @@ def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
         if on.any():
             dofs.append(ib.get_dofs(bf[on]).all('u^3'))
     D = np.unique(np.concatenate(dofs)) if dofs else np.array([], dtype=int)
-    component_supports = rigid_body_component_supports(m, ib, D)
+    component_data = tetra_component_data(m, ib)
+    component_supports = rigid_body_component_supports(m, ib, D, component_data)
     support_summary = ', '.join('component %d: %d/6 (%d/%d constrained DOFs), bounds %s' %
                                 (item['component'], item['rigid_body_rank'],
                                  item['constrained_dofs'], item['dofs'],
@@ -763,7 +826,10 @@ def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
                          (len(unsupported), '; '.join(
                              'component %d has rank %d/6' %
                              (item['component'], item['rigid_body_rank']) for item in unsupported)))
-    cache = {}
+    near_nullspace = elasticity_rigid_body_modes(m, ib, component_data)
+    say('  FEM: prepared %d component-local rigid-body modes for %d disconnected component(s)' %
+        (near_nullspace.shape[1], component_data['component_count']))
+    cache = {'near_nullspace': near_nullspace}
     out = []
     for facets, direction, force in loads:
         fb = FacetBasis(m, e, facets=facets)
@@ -823,18 +889,11 @@ def solve_once(K, f, D, xfix, ib, cache):
         # Cache the hierarchy against the exact constrained index set, not just its cardinality.
         key = np.asarray(D, dtype=np.int64).tobytes()
         if cache.get('key') != key:
-            xyz = ib.doflocs
-            B = np.zeros((ib.N, 6))
-            d0 = np.zeros(ib.N, dtype=int)
-            for k, name in enumerate(('u^1', 'u^2', 'u^3')):
-                d0[ib.get_dofs().all(name)] = k
-            for k in range(3):
-                B[d0 == k, k] = 1.0
-            X, Y, Z = xyz
-            B[d0 == 1, 3] = -Z[d0 == 1]; B[d0 == 2, 3] = Y[d0 == 2]
-            B[d0 == 0, 4] = Z[d0 == 0];  B[d0 == 2, 4] = -X[d0 == 2]
-            B[d0 == 0, 5] = -Y[d0 == 0]; B[d0 == 1, 5] = X[d0 == 1]
-            say('    FEM: building algebraic multigrid hierarchy for %d free DOFs' % A.shape[0])
+            B = np.asarray(cache.get('near_nullspace'), dtype=float)
+            if B.ndim != 2 or B.shape[0] != ib.N or B.shape[1] < 6:
+                raise ValueError('FEM AMG requires component-local rigid-body near-nullspace modes')
+            say('    FEM: building algebraic multigrid hierarchy for %d free DOFs (%d near-nullspace modes)' %
+                (A.shape[0], B.shape[1]))
             cache['ml'] = pyamg.smoothed_aggregation_solver(A.tocsr(), B=B[I], symmetry='symmetric',
                                                             strength='symmetric', max_coarse=3000)
             cache['key'] = key

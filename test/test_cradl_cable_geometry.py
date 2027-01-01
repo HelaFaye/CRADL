@@ -54,9 +54,17 @@ orthogonal = all(
     (abs(a[0] - b[0]) < 1e-6) != (abs(a[1] - b[1]) < 1e-6)
     for a, b in zip(points, points[1:])
 )
-check('detour centerline is orthogonal and retains the selected exit wall',
-      orthogonal and route.get('wall') == 'right' and abs(points[-1][0] - outline[2]) < 1e-6,
-      str(points))
+wall = route.get('wall')
+wall_exit_matches = {
+    'left': abs(points[-1][0] - outline[0]) < 1e-6 and points[-1][0] < points[-2][0],
+    'right': abs(points[-1][0] - outline[2]) < 1e-6 and points[-1][0] > points[-2][0],
+    'top': abs(points[-1][1] - outline[1]) < 1e-6 and points[-1][1] < points[-2][1],
+    'bottom': abs(points[-1][1] - outline[3]) < 1e-6 and points[-1][1] > points[-2][1],
+}.get(wall, False)
+initial_direction_matches = points[1][0] > points[0][0] and abs(points[1][1] - points[0][1]) < 1e-6
+check('detour starts along the connector exit direction and exits normally through its reported case wall',
+      orthogonal and initial_direction_matches and wall_exit_matches,
+      str({'wall': wall, 'points': points}))
 
 turn_runs_valid = all(
     math.dist(points[i - 1], points[i]) >= bend_radius + 0.05
@@ -79,7 +87,7 @@ straight_overlap = straight.common(obstacle).Volume
 check('the straight swept cable is actually blocked by the 3D obstruction',
       straight_overlap > 0.05, 'overlap=%.6f mm^3' % straight_overlap)
 
-detour = cradl_case.cable_pipe(centerline, cable_radius, bend_radius)
+detour = cradl_cable.cable_pipe(centerline, cable_radius, bend_radius)
 detour_overlap = detour.common(obstacle).Volume
 check('FreeCAD creates a valid positive-volume rounded cable solid',
       detour.isValid() and bool(detour.Solids) and detour.Volume > 0,

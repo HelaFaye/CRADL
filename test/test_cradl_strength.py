@@ -350,6 +350,33 @@ def cantilever(t):
 import scipy.sparse as scipy_sparse  # noqa: E402
 import skfem  # noqa: E402
 
+# A disconnected pair of tetrahedra must expose six independent near-nullspace modes per body.
+_component_probe_mesh = skfem.MeshTet(
+    np.array([[0, 1, 0, 0, 10, 11, 10, 10],
+              [0, 0, 1, 0, 0, 0, 1, 0],
+              [0, 0, 0, 1, 0, 0, 0, 1]], dtype=float),
+    np.array([[0, 4], [1, 5], [2, 6], [3, 7]], dtype=int))
+_component_probe_basis = skfem.Basis(
+    _component_probe_mesh,
+    skfem.ElementVector(skfem.ElementTetP2()))
+_component_probe_data = cs.tetra_component_data(_component_probe_mesh, _component_probe_basis)
+_component_probe_modes = cs.elasticity_rigid_body_modes(
+    _component_probe_mesh, _component_probe_basis, _component_probe_data)
+_component_probe_ids = _component_probe_data['active_components']
+_component_probe_dofs = [
+    np.unique(_component_probe_data['element_dofs'][:, _component_probe_data['element_component'] == c])
+    for c in _component_probe_ids
+]
+check('AMG near-nullspace includes six independent rigid-body modes per disconnected component',
+      _component_probe_data['component_count'] == 2
+      and _component_probe_modes.shape == (_component_probe_basis.N, 12)
+      and np.linalg.matrix_rank(_component_probe_modes[_component_probe_dofs[0], :6], tol=1e-10) == 6
+      and np.linalg.matrix_rank(_component_probe_modes[_component_probe_dofs[1], 6:12], tol=1e-10) == 6
+      and not np.any(_component_probe_modes[_component_probe_dofs[0], 6:12])
+      and not np.any(_component_probe_modes[_component_probe_dofs[1], :6]),
+      'components=%d modes=%s' % (_component_probe_data['component_count'],
+                                 _component_probe_modes.shape))
+
 class _ProbeBasis:
     N = 3
     doflocs = np.zeros((3, 3))
@@ -383,7 +410,7 @@ _probe_matrix = scipy_sparse.csr_matrix([[2.0, 0.0], [0.0, 2.0]])
 _probe_rhs = np.array([1.0, 2.0])
 _progress_messages = []
 _amg_builds = []
-_probe_cache = {}
+_probe_cache = {'near_nullspace': np.ones((3, 6), dtype=float)}
 skfem.condense = lambda *args, **kwargs: (
     _probe_matrix, _probe_rhs, np.zeros(3), np.array([1, 2]))
 sys.modules['pyamg'] = SimpleNamespace(

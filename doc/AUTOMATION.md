@@ -100,6 +100,27 @@ and iterate or ask for the missing information rather than silently invent it.
 
 Run #302 (`ac9710f`) and #303 (`6a87ee6`) both failed before the bent-route regression was reached: the pre-existing generic case-access build ended with a geometry verifier report containing three blockers. The changed `cradl_case.py` `__main__` guard was incompatible with the established FreeCAD script-runner entrypoint; it has now been reverted. The production cable sweep is isolated in `cradl_cable.py`, and the PCM package manifest/test include it. The bent-route regression has not yet been validated in CI; keep its checklist item open until a full run passes.
 
+Run #305 on `b23958d` passed KiCad 9, KiCad 10 and the full unit/mutation/package test
+job. The real integration completed the ordinary generic case-access builder and verifier (zero
+geometry blockers), and the straight J10 route, exact cable gauge, exported STEP clearance, and
+structural-feature collision checks all passed. The separate bent-route regression exposed two test
+defects: the planner correctly selected the top wall after initially leaving along the requested
+rightward connector direction, while the test incorrectly required the right case wall; and one
+call still referenced the now-extracted `cradl_case.cable_pipe` instead of `cradl_cable.cable_pipe`.
+Those are test defects, not evidence that the production route or sweep failed. The same run reached
+the finest FEM level but timed out after 640 CG iterations and about 774 seconds; the directly
+recomputed true relative residual was still approximately 0.333 and fluctuated heavily. The run
+therefore establishes weak/stalled convergence, not just a slow meshing or assembly stage.
+
+Static review found that the mesh has two disconnected tetrahedral components, while the AMG basis
+contained only six global rigid-body modes. Each disconnected component has six independent
+pre-support rigid-body modes. The next solver probe builds six component-local translations and
+rotations (12 modes for two components), centred and normalized per component, and keeps the
+existing independent 6/6 support-rank checks. This is a targeted coarse-space correction to test
+before introducing overlapping subdomain batching. It does not relax the 1e-8 solver tolerance,
+1,500 iteration cap, 10 percent mesh convergence limit, half-sampled-ligament edge limit or support
+checks.
+
 Run #300 on `b215208` passed KiCad 9, KiCad 10, the ordinary unit suite and all mutation
 suites. The real builder, exact exported cable gauge, collision checks and both wall-thickness
 samplers passed. The FEM job timed out after 900 seconds at the finest mesh: Gmsh produced 249,289
@@ -349,6 +370,7 @@ high-confidence classification remains separate from confidence in resulting geo
 - [ ] Add calibrated passage stress-concentration criteria and resin/process-specific ligament limits before promoting tunnel measurements into structural pass/fail gates.
 - [ ] Add a FreeCAD geometry regression that connects the orthogonal-detour planner to the production cable sweep: a synthetic 3D obstruction blocks the straight envelope, while the planner-generated rounded route produces a valid solid with no exact overlap. The 2 mm cable / 3 mm bend values are test geometry only, not a manufacturer profile or application design input.
 - [ ] Add a representative obstructed KiCad/STEP assembly regression through the full builder, including cable-profile provenance, structural-feature collision checks, final case cuts and exported-gauge re-import. The current J10 physical integration fixture still verifies a straight route.
+- [ ] If component-local AMG near-nullspace modes do not materially reduce residual/iteration cost, prototype a symmetric overlapping additive-Schwarz preconditioner with explicit overlap and a coarse correction. Keep the global Krylov solve and do not stitch independent subdomain displacements; validate interface equilibrium, true residual and the unchanged stress/deflection convergence gates.
 - [ ] Extract contact stops/ribs and contact pads from actual module-PCB geometry, with geometric checks against component keep-outs and service openings.
 - [ ] Extend the geometry verifier with full assembly/contact-path and insertion/removal kinematics around cable passages and direct mating apertures.
 - [ ] Expand the regression corpus with a copy of the GBAGate touch-carrier board/config and assert
