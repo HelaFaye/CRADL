@@ -668,7 +668,7 @@ interpolation/coarse operators and work arrays. Do not label this OOM without te
 change AMG coarsening, near-nullspace modes, boundary conditions or Krylov acceptance to guess
 around it.
 
-The next CI revision adds process RSS/HWM and cgroup current/peak/limit/event snapshots after
+Commit ea9f8a8 adds process RSS/HWM and cgroup current/peak/limit/event snapshots after
 assembly and around condensation, plus a 10-second monitor during AMG hierarchy construction.
 The parent harness also records job-cgroup memory and OOM-event deltas before and after each FEM
 subprocess, so an OOM-killed child can still leave evidence in the surviving harness. This is

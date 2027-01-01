@@ -35,12 +35,12 @@ with tempfile.TemporaryDirectory() as memory_dir:
     cgroup_dir = os.path.join(memory_dir, 'cgroup')
     os.makedirs(cgroup_dir)
     with open(status_path, 'w', encoding='ascii') as stream:
-        stream.write('Name:\\tpython\\nVmRSS:\\t4096 kB\\nVmHWM:\\t8192 kB\\n')
+        stream.write('Name:\tpython\nVmRSS:\t4096 kB\nVmHWM:\t8192 kB\n')
     for name, value in (
             ('memory.current', '1048576'),
             ('memory.peak', '2097152'),
             ('memory.max', '4194304'),
-            ('memory.events', 'low 0\\nhigh 1\\nmax 2\\noom 3\\noom_kill 4\\n')):
+            ('memory.events', 'low 0\nhigh 1\nmax 2\noom 3\noom_kill 4\n')):
         with open(os.path.join(cgroup_dir, name), 'w', encoding='ascii') as stream:
             stream.write(value)
     memory_metrics = cs.fem_memory_metrics(status_path, cgroup_dir)
