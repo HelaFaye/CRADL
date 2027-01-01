@@ -1643,9 +1643,10 @@ def main():
              len(spec['windows']), len(spec['openings']), len(spec['holes'])))
 
 
-try:
-    main()
-except SystemExit as ex:                                   # FreeCAD does not show why a script stopped: say it
-    if ex.code not in (None, 0):
-        print(ex.code if isinstance(ex.code, str) else 'cradl_case.py: stopped (%s)' % ex.code, flush=True)
-    raise
+if __name__ == '__main__':
+    try:
+        main()
+    except SystemExit as ex:                               # FreeCAD does not show why a script stopped: say it
+        if ex.code not in (None, 0):
+            print(ex.code if isinstance(ex.code, str) else 'cradl_case.py: stopped (%s)' % ex.code, flush=True)
+        raise

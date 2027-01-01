@@ -83,6 +83,14 @@ try:
     if not os.path.isfile(model_path):
         sys.exit(1)
 
+    # Exercise the planner-to-FreeCAD solid-sweep path independently of the J10 FEM fixture.
+    bent_test = subprocess.run(
+        fc + [os.path.join(HERE, 'test_cradl_cable_geometry.py')],
+        capture_output=True, text=True, timeout=300,
+    )
+    check('FreeCAD routes a cable around a 3D obstruction with true-radius bends',
+          bent_test.returncode == 0, (bent_test.stdout + bent_test.stderr)[-2200:])
+
     edge_access_fields = (
         '    (property "CRADL_ACCESS_INTENT" "external" (at 0 0) (layer "F.Fab") (hide yes))\n'
         '    (property "CRADL_CABLE_EXIT" "right" (at 0 0) (layer "F.Fab") (hide yes))\n'
