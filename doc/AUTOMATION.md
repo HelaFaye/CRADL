@@ -96,6 +96,10 @@ and iterate or ask for the missing information rather than silently invent it.
   emits mesh-generation, stiffness-assembly and AMG stage markers. Acceptance remains pending until
   an exact-head CI run completes all three levels, demonstrates 10 percent stress/deflection
   convergence, meets the half-sampled-ligament edge limit, and passes the mutation gate.
+
+
+Run #302 (`ac9710f`) and #303 (`6a87ee6`) both failed before the bent-route regression was reached: the pre-existing generic case-access build ended with a geometry verifier report containing three blockers. The changed `cradl_case.py` `__main__` guard was incompatible with the established FreeCAD script-runner entrypoint; it has now been reverted. The production cable sweep is isolated in `cradl_cable.py`, and the PCM package manifest/test include it. The bent-route regression has not yet been validated in CI; keep its checklist item open until a full run passes.
+
 Run #300 on `b215208` passed KiCad 9, KiCad 10, the ordinary unit suite and all mutation
 suites. The real builder, exact exported cable gauge, collision checks and both wall-thickness
 samplers passed. The FEM job timed out after 900 seconds at the finest mesh: Gmsh produced 249,289
@@ -343,7 +347,7 @@ high-confidence classification remains separate from confidence in resulting geo
 - [x] Refine the selected cable-exit wall corridor from exact verified gauge bounds; record local peak stress, tetra count and maximum tetra edge per port load. Include tunnel stress in automatic mesh convergence and halve the local target at each level; cable-port cases require two refinements after the sizing baseline.
 - [x] Independently verify tunnel gauge identity, case-STEP analysis frame, exit-wall clipping, piece bounds, sampled ligament, tetra-edge size and three-level tunnel-stress convergence. Coarse edge/sample ratios are review-only; they are not material-strength thresholds.
 - [ ] Add calibrated passage stress-concentration criteria and resin/process-specific ligament limits before promoting tunnel measurements into structural pass/fail gates.
-- [x] Add a FreeCAD geometry regression that connects the orthogonal-detour planner to the production cable sweep: a synthetic 3D obstruction blocks the straight envelope, while the planner-generated rounded route produces a valid solid with no exact overlap. The 2 mm cable / 3 mm bend values are test geometry only, not a manufacturer profile or application design input.
+- [ ] Add a FreeCAD geometry regression that connects the orthogonal-detour planner to the production cable sweep: a synthetic 3D obstruction blocks the straight envelope, while the planner-generated rounded route produces a valid solid with no exact overlap. The 2 mm cable / 3 mm bend values are test geometry only, not a manufacturer profile or application design input.
 - [ ] Add a representative obstructed KiCad/STEP assembly regression through the full builder, including cable-profile provenance, structural-feature collision checks, final case cuts and exported-gauge re-import. The current J10 physical integration fixture still verifies a straight route.
 - [ ] Extract contact stops/ribs and contact pads from actual module-PCB geometry, with geometric checks against component keep-outs and service openings.
 - [ ] Extend the geometry verifier with full assembly/contact-path and insertion/removal kinematics around cable passages and direct mating apertures.

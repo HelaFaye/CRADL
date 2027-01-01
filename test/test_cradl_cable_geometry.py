@@ -17,7 +17,7 @@ import FreeCAD as App
 import Part
 
 import cradl_access
-import cradl_case
+import cradl_cable
 
 fails = 0
 
@@ -71,7 +71,7 @@ obstacle = Part.makeBox(
     obstacle_box[2] - obstacle_box[0], obstacle_box[3] - obstacle_box[1], 4.0,
     App.Vector(obstacle_box[0], obstacle_box[1], 0.0),
 )
-straight = cradl_case.cable_pipe(
+straight = cradl_cable.cable_pipe(
     [[start[0], start[1], 2.0], [outline[2], start[1], 2.0]],
     cable_radius, bend_radius,
 )

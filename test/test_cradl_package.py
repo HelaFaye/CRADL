@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory() as d:
     plugin = json.loads(z.read('plugins/plugin.json'))
     check("the package's identifier is the plugin's", meta['identifier'] == plugin['identifier'] == package.IDENTIFIER)
     want = {'plugins/plugin.json', 'plugins/cradl_action.py', 'plugins/cradl_bridge.py', 'plugins/cradl_tabs.py',
-            'plugins/requirements.txt', 'plugins/cradl', 'plugins/cradl_case.py', 'plugins/cradl_kicad.py',
+            'plugins/requirements.txt', 'plugins/cradl', 'plugins/cradl_case.py', 'plugins/cradl_cable.py', 'plugins/cradl_kicad.py',
             'plugins/cradl_strength.py', 'plugins/cradl_resins.py', 'plugins/cradl_rules.py', 'plugins/cradl_access.py', 'plugins/cradl_assess.py', 'plugins/cradl_auto.py', 'plugins/cradl_verify.py', 'plugins/materials/resins.json', 'plugins/LICENSE',
             'resources/icon.png', 'metadata.json'}
     check('the plugin and CRADL side by side, the icon, the metadata', want <= set(names), str(sorted(want - set(names))))
