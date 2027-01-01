@@ -878,6 +878,75 @@ def solve_piece(m, fixed_fn, planes, loads, poisson, modulus=1.0, stops=()):
     return out, int(fixed.sum()), int(K.shape[0])
 
 
+def amg_candidate_diagnostics(B):
+    """Measure the rank and conditioning of candidate modes after Dirichlet elimination."""
+    values = np.asarray(B, dtype=float)
+    if values.ndim != 2 or not np.all(np.isfinite(values)):
+        raise ValueError('AMG near-nullspace candidates must be a finite matrix')
+    gram = values.T @ values
+    gram = 0.5 * (gram + gram.T)
+    eigenvalues = np.linalg.eigvalsh(gram)
+    largest = float(max(eigenvalues[-1], 0.0)) if eigenvalues.size else 0.0
+    tolerance = np.finfo(float).eps * max(values.shape, default=1) * largest
+    positive = eigenvalues[eigenvalues > tolerance]
+    rank = int(positive.size)
+    condition = float(np.sqrt(largest / positive[0])) if rank and largest > 0 else float('inf')
+    return {'rows': int(values.shape[0]), 'columns': int(values.shape[1]), 'rank': rank,
+            'smallest_gram_eigenvalue': float(eigenvalues[0]) if eigenvalues.size else 0.0,
+            'largest_gram_eigenvalue': largest, 'condition': condition}
+
+
+def amg_coarse_diagnostics(matrix):
+    """Measure symmetry and inertia of a small Galerkin coarse operator."""
+    dense = np.asarray(matrix.toarray() if hasattr(matrix, 'toarray') else matrix, dtype=float)
+    if dense.ndim != 2 or dense.shape[0] != dense.shape[1] or not np.all(np.isfinite(dense)):
+        raise ValueError('AMG coarse operator must be a finite square matrix')
+    norm = float(np.linalg.norm(dense))
+    symmetry_defect = float(np.linalg.norm(dense - dense.T) /
+                            max(norm, np.finfo(float).tiny))
+    eigenvalues = np.linalg.eigvalsh(0.5 * (dense + dense.T))
+    scale = float(np.max(np.abs(eigenvalues))) if eigenvalues.size else 0.0
+    tolerance = np.finfo(float).eps * max(dense.shape[0], 1) * scale
+    positive = int(np.count_nonzero(eigenvalues > tolerance))
+    negative = int(np.count_nonzero(eigenvalues < -tolerance))
+    zero = int(eigenvalues.size - positive - negative)
+    return {'size': int(dense.shape[0]), 'symmetry_defect': symmetry_defect,
+            'minimum_eigenvalue': float(eigenvalues[0]) if eigenvalues.size else 0.0,
+            'maximum_eigenvalue': float(eigenvalues[-1]) if eigenvalues.size else 0.0,
+            'positive_eigenvalues': positive, 'negative_eigenvalues': negative,
+            'near_zero_eigenvalues': zero, 'positive_definite': positive == dense.shape[0]}
+
+
+def amg_preconditioner_diagnostics(ml, size):
+    """Probe the actual V-cycle for symmetry and positive quadratic forms."""
+    preconditioner = ml.aspreconditioner(cycle='V')
+    rng = np.random.default_rng(0x435241444C)
+    first = rng.standard_normal(size)
+    second = rng.standard_normal(size)
+    first_image = np.asarray(preconditioner @ first, dtype=float)
+    second_image = np.asarray(preconditioner @ second, dtype=float)
+    first_cross = float(first @ second_image)
+    second_cross = float(second @ first_image)
+    denominator = max(abs(first_cross), abs(second_cross), np.finfo(float).tiny)
+    first_quadratic = float(first @ first_image / (first @ first))
+    second_quadratic = float(second @ second_image / (second @ second))
+    return {'symmetry_defect': float(abs(first_cross - second_cross) / denominator),
+            'minimum_rayleigh_quotient': float(min(first_quadratic, second_quadratic)),
+            'finite': bool(np.all(np.isfinite(first_image)) and np.all(np.isfinite(second_image))}
+
+
+def select_amg_krylov_method(symmetric_smoothing, candidates, coarse, probe):
+    """Select CG only when measured AMG data support its SPD preconditioner requirements."""
+    return 'cg' if (
+        bool(symmetric_smoothing)
+        and candidates['rank'] == candidates['columns']
+        and coarse is not None and coarse['positive_definite']
+        and coarse['symmetry_defect'] <= 1e-10
+        and probe['finite'] and probe['symmetry_defect'] <= 1e-8
+        and probe['minimum_rayleigh_quotient'] > 0.0
+    ) else 'gmres'
+
+
 def solve_once(K, f, D, xfix, ib, cache):
     """K u = f with u[D] = xfix[D]: algebraic multigrid (pyamg, with elasticity's rigid-body modes
     as its near-nullspace; built once per set of fixed dofs) else a direct solve"""
@@ -912,6 +981,40 @@ def solve_once(K, f, D, xfix, ib, cache):
                            for level in getattr(cache['ml'], 'levels', ())]
             say('    FEM: multigrid hierarchy ready (%.1f s; level sizes=%s; max_coarse=%d)' %
                 (time.monotonic() - amg_started, level_sizes, AMG_MAX_COARSE))
+            cache['candidates'] = amg_candidate_diagnostics(B[I])
+            say('    FEM: constrained AMG candidates rank=%d/%d; Gram eigenvalues %.3e..%.3e; '
+                'condition=%.3e' % (
+                    cache['candidates']['rank'], cache['candidates']['columns'],
+                    cache['candidates']['smallest_gram_eigenvalue'],
+                    cache['candidates']['largest_gram_eigenvalue'],
+                    cache['candidates']['condition']))
+            coarse_matrix = cache['ml'].levels[-1].A
+            cache['coarse'] = (amg_coarse_diagnostics(coarse_matrix)
+                               if coarse_matrix.shape[0] <= AMG_MAX_COARSE else None)
+            if cache['coarse'] is not None:
+                say('    FEM: coarse operator n=%d; symmetry defect=%.3e; eigenvalue range '
+                    '[%.3e, %.3e]; inertia +%d/-%d/0=%d' % (
+                        cache['coarse']['size'], cache['coarse']['symmetry_defect'],
+                        cache['coarse']['minimum_eigenvalue'],
+                        cache['coarse']['maximum_eigenvalue'],
+                        cache['coarse']['positive_eigenvalues'],
+                        cache['coarse']['negative_eigenvalues'],
+                        cache['coarse']['near_zero_eigenvalues']))
+            cache['symmetric_smoothing'] = bool(
+                getattr(cache['ml'], 'symmetric_smoothing', False))
+            probe_started = time.monotonic()
+            cache['preconditioner_probe'] = amg_preconditioner_diagnostics(cache['ml'], A.shape[0])
+            say('    FEM: V-cycle probe %.1f s; symmetric_smoothing=%s; symmetry defect=%.3e; '
+                'minimum Rayleigh quotient=%.3e; finite=%s' % (
+                    time.monotonic() - probe_started, cache['symmetric_smoothing'],
+                    cache['preconditioner_probe']['symmetry_defect'],
+                    cache['preconditioner_probe']['minimum_rayleigh_quotient'],
+                    cache['preconditioner_probe']['finite']))
+            cache['krylov_method'] = select_amg_krylov_method(
+                cache['symmetric_smoothing'], cache['candidates'],
+                cache['coarse'], cache['preconditioner_probe'])
+            say('    FEM: selected %s based on candidate rank, coarse inertia and V-cycle probes' %
+                cache['krylov_method'].upper())
         resid = []
         rhs_norm = float(np.linalg.norm(b))
         if not np.isfinite(rhs_norm) or rhs_norm == 0.0:
@@ -919,25 +1022,27 @@ def solve_once(K, f, D, xfix, ib, cache):
         solve_started = time.monotonic()
         iteration = [0]
 
-        def report_cg_progress(xk):
+        krylov_method = cache.get('krylov_method', 'cg')
+
+        def report_krylov_progress(xk):
             iteration[0] += 1
             current_iteration = iteration[0]
             if current_iteration == 1 or current_iteration % 10 == 0:
                 true_relative_residual = float(np.linalg.norm(b - A @ np.asarray(xk))) / rhs_norm
-                say('    FEM: CG iteration %d/1500; true relative residual %.3e; elapsed %.1f s'
-                    % (current_iteration, true_relative_residual,
+                say('    FEM: %s iteration %d/1500; true relative residual %.3e; elapsed %.1f s'
+                    % (krylov_method.upper(), current_iteration, true_relative_residual,
                        time.monotonic() - solve_started))
 
-        say('    FEM: starting CG solve (tol=1e-8, maxiter=1500)')
+        say('    FEM: starting %s solve (tol=1e-8, maxiter=1500)' % krylov_method.upper())
         s1, solve_info = cache['ml'].solve(
-            b, tol=1e-8, accel='cg', maxiter=1500, residuals=resid,
-            callback=report_cg_progress, return_info=True)
+            b, tol=1e-8, accel=krylov_method, maxiter=1500, residuals=resid,
+            callback=report_krylov_progress, return_info=True)
         true_relative_residual = float(np.linalg.norm(b - A @ s1)) / rhs_norm
         history_ratio = (float(resid[-1]) / float(resid[0])
                          if len(resid) > 1 and float(resid[0]) > 0 else float('inf'))
-        say('    FEM: CG solve returned (iterations=%d, info=%s, history ratio=%.3e, '
+        say('    FEM: %s solve returned (iterations=%d, info=%s, history ratio=%.3e, '
             'true relative residual=%.3e, elapsed %.1f s)'
-            % (iteration[0], solve_info, history_ratio, true_relative_residual,
+            % (krylov_method.upper(), iteration[0], solve_info, history_ratio, true_relative_residual,
                time.monotonic() - solve_started))
         if len(resid) > 1 and resid[0] > 0 and resid[-1] <= 1e-6 * resid[0]:
             sol = s1

@@ -12,6 +12,7 @@ tetrahedra with about one element through the thickness should land within 10 % 
 import os
 import sys
 import tempfile
+from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
@@ -388,7 +389,26 @@ class _ProbeBasis:
         return {'u^1': np.array([0]), 'u^2': np.array([1]), 'u^3': np.array([2])}[name]
 
 
+class _ProbePreconditioner:
+    def __init__(self, matrix):
+        self.matrix = np.asarray(matrix, dtype=float)
+
+    def __matmul__(self, vector):
+        return self.matrix @ vector
+
+
 class _ProbeAMG:
+    symmetric_smoothing = True
+
+    def __init__(self):
+        self.levels = [
+            SimpleNamespace(A=_probe_matrix),
+            SimpleNamespace(A=scipy_sparse.eye(2, format='csr')),
+        ]
+
+    def aspreconditioner(self, cycle='V'):
+        return _ProbePreconditioner(np.eye(2))
+
     def solve(self, rhs, **kwargs):
         residuals = kwargs['residuals']
         callback = kwargs['callback']
@@ -402,6 +422,43 @@ class _ProbeAMG:
         callback(exact)
         return exact, 0
 
+
+_candidate_full = cs.amg_candidate_diagnostics(np.eye(4))
+_candidate_rank_deficient = cs.amg_candidate_diagnostics(np.array([[1.0, 1.0], [0.0, 0.0]]))
+_coarse_spd = cs.amg_coarse_diagnostics(np.diag([1.0, 2.0, 3.0]))
+_coarse_indefinite = cs.amg_coarse_diagnostics(np.diag([1.0, -2.0, 3.0]))
+_probe_spd = cs.amg_preconditioner_diagnostics(
+    SimpleNamespace(aspreconditioner=lambda cycle='V': _ProbePreconditioner(np.diag([1.0, 2.0]))),
+    2)
+_probe_indefinite = cs.amg_preconditioner_diagnostics(
+    SimpleNamespace(aspreconditioner=lambda cycle='V': _ProbePreconditioner(np.diag([1.0, -2.0]))),
+    2)
+check('constrained near-nullspace diagnostic recognizes independent columns',
+      _candidate_full['rank'] == 4 and _candidate_full['columns'] == 4,
+      str(_candidate_full))
+check('constrained near-nullspace diagnostic detects dependent columns',
+      _candidate_rank_deficient['rank'] == 1,
+      str(_candidate_rank_deficient))
+check('coarse-operator diagnostic recognizes symmetric positive definiteness',
+      _coarse_spd['positive_definite'] and _coarse_spd['symmetry_defect'] == 0.0,
+      str(_coarse_spd))
+check('coarse-operator diagnostic detects indefiniteness',
+      not _coarse_indefinite['positive_definite']
+      and _coarse_indefinite['negative_eigenvalues'] == 1,
+      str(_coarse_indefinite))
+check('V-cycle probe recognizes a symmetric positive preconditioner',
+      _probe_spd['finite'] and _probe_spd['symmetry_defect'] < 1e-12
+      and _probe_spd['minimum_rayleigh_quotient'] > 0,
+      str(_probe_spd))
+check('V-cycle probe detects a negative preconditioner quadratic form',
+      _probe_indefinite['minimum_rayleigh_quotient'] < 0,
+      str(_probe_indefinite))
+check('CG selection requires full-rank candidates and SPD coarse/V-cycle probes',
+      cs.select_amg_krylov_method(True, _candidate_full, _coarse_spd, _probe_spd) == 'cg'
+      and cs.select_amg_krylov_method(True, _candidate_rank_deficient, _coarse_spd, _probe_spd) == 'gmres'
+      and cs.select_amg_krylov_method(True, _candidate_full, _coarse_indefinite, _probe_spd) == 'gmres'
+      and cs.select_amg_krylov_method(False, _candidate_full, _coarse_spd, _probe_spd) == 'gmres',
+      'CG only for measured SPD-compatible preconditioner')
 
 _original_condense = skfem.condense
 _original_pyamg = sys.modules.get('pyamg')
@@ -433,8 +490,8 @@ finally:
     cs.say = _original_say
 check('CG solve callback reports the first iteration and true relative residual',
       _probe_solution.shape == (3,) and _probe_solution_other_support.shape == (3,)
-      and any('CG iteration 1/1500' in line and 'true relative residual' in line
-              for line in _progress_messages),
+      and any(('CG iteration 1/1500' in line or 'GMRES iteration 1/1500' in line)
+              and 'true relative residual' in line for line in _progress_messages),
       str(_progress_messages))
 check('AMG hierarchy is rebuilt when equal-count constrained DOF sets differ',
       len(_amg_builds) == 2,
@@ -449,7 +506,8 @@ check('AMG bounds the coarse grid and keeps symmetric CG smoothers',
           and options.get('postsmoother') == ('block_gauss_seidel', {'sweep': 'symmetric'})
           for options in _amg_builds)
       and any('level sizes=' in line and 'max_coarse=100' in line
-              for line in _progress_messages),
+              for line in _progress_messages)
+      and any('selected GMRES' in line for line in _progress_messages),
       repr(_amg_builds) + '; ' + repr(_progress_messages))
 
 

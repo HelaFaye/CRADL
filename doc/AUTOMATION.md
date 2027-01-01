@@ -142,13 +142,17 @@ indefiniteness or numerical conditioning without measuring it. The current branc
 explicitly pins `coarse_solver='pinv'` with the 100-variable cap. Run #311 is validating that
 exact configuration; its FEM result is pending.
 
-The residual failure in #309 means the next solver investigation must cover preconditioner
-symmetry/positive-definiteness and coarse-space quality, not just factorization latency. Inspect
-the constrained near-nullspace rank, coarse-operator spectrum/conditioning and representative
-preconditioner quadratic forms. If a stable symmetric AMG path cannot be demonstrated, prototype a
-symmetric overlapping additive-Schwarz preconditioner with element-adjacency halos and a global
-coarse correction; keep the global Krylov solve and do not stitch independent subdomain
-displacements. This is a solver experiment only: the 1e-8 tolerance, 1,500 iteration cap,
+The follow-up adds direct diagnostics for the constrained near-nullspace Gram rank/condition,
+the small Galerkin coarse operator's symmetry defect and eigenvalue inertia, and two deterministic
+V-cycle symmetry/quadratic-form probes. It selects CG only when the candidate columns remain full
+rank, the coarse operator is numerically symmetric positive definite, PyAMG reports symmetric
+smoothing, and the sampled V-cycle is finite, symmetric and positive on both probe vectors.
+Otherwise it selects GMRES while retaining the single global matrix and solve. These finite probes
+are screening evidence, not a mathematical proof that the complete preconditioner is SPD; the true
+linear residual and all mechanical convergence checks remain decisive. If the diagnostic run
+continues to show a poor coarse space or unstable convergence, prototype symmetric overlapping
+additive Schwarz with element-adjacency halos and a global coarse correction; do not stitch
+independent subdomain displacements. This is a solver experiment only: the 1e-8 tolerance, 1,500 iteration cap,
 10 percent global/tunnel stress and deflection convergence limit, half-sampled-ligament local
 tetra-edge limit, six-of-six rigid-body support requirement for every component, three mesh levels,
 and geometry and mutation gates remain unchanged. The 1 N force remains a test-only numerical input,
@@ -424,7 +428,7 @@ high-confidence classification remains separate from confidence in resulting geo
 - [ ] Add calibrated passage stress-concentration criteria and resin/process-specific ligament limits before promoting tunnel measurements into structural pass/fail gates.
 - [ ] Add a FreeCAD geometry regression that connects the orthogonal-detour planner to the production cable sweep: a synthetic 3D obstruction blocks the straight envelope, while the planner-generated rounded route produces a valid solid with no exact overlap. The 2 mm cable / 3 mm bend values are test geometry only, not a manufacturer profile or application design input.
 - [ ] Add a representative obstructed KiCad/STEP assembly regression through the full builder, including cable-profile provenance, structural-feature collision checks, final case cuts and exported-gauge re-import. The current J10 physical integration fixture still verifies a straight route.
-- [ ] Diagnose the bounded AMG V-cycle's residual divergence and verify symmetry/positive-definiteness, constrained near-nullspace rank and coarse-operator conditioning. If a stable symmetric AMG path cannot be demonstrated, prototype a symmetric overlapping additive-Schwarz preconditioner with element-adjacency halos and a global coarse correction. Keep the global Krylov solve and do not stitch independent subdomain displacements; validate interface equilibrium, true residual and the unchanged stress/deflection convergence gates.
+- [ ] Review run #313's candidate/coarse/V-cycle diagnostics. If the constrained space is rank-deficient or the V-cycle fails symmetry/positivity probes, improve the rigid-body candidate restriction/coarse hierarchy or proceed to symmetric overlapping additive Schwarz with element-adjacency halos and a global coarse correction. Keep the global Krylov solve and do not stitch independent subdomain displacements; validate interface equilibrium, true residual and the unchanged stress/deflection convergence gates.
 - [ ] Extract contact stops/ribs and contact pads from actual module-PCB geometry, with geometric checks against component keep-outs and service openings.
 - [ ] Extend the geometry verifier with full assembly/contact-path and insertion/removal kinematics around cable passages and direct mating apertures.
 - [ ] Expand the regression corpus with a copy of the GBAGate touch-carrier board/config and assert
