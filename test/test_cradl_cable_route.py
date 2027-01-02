@@ -718,6 +718,9 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
         for credential in ('GITHUB_TOKEN', 'ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RESULTS_URL'):
             fem_solver_env.pop(credential, None)
         runtime_signature = fem_checkpoints.runtime_signature(fem_python, env=fem_solver_env)
+        artifact_modules = os.environ.get('CRADL_ACTIONS_ARTIFACT_NODE_MODULES')
+        artifact_script = os.path.join(ROOT, 'tools', 'cradl_fem_artifacts.cjs')
+        node = shutil.which('node')
         input_fingerprint = fem_checkpoints.input_fingerprint(
             fem_out, fem_config_path,
             {
@@ -731,9 +734,6 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                 'tools/cradl_fem_artifacts.cjs': artifact_script,
             },
             commit_sha, runtime_signature)
-        artifact_modules = os.environ.get('CRADL_ACTIONS_ARTIFACT_NODE_MODULES')
-        artifact_script = os.path.join(ROOT, 'tools', 'cradl_fem_artifacts.cjs')
-        node = shutil.which('node')
         artifact_enabled = bool(
             run_id and os.environ.get('GITHUB_REPOSITORY')
             and os.environ.get('GITHUB_TOKEN') and artifact_modules

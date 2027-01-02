@@ -26,6 +26,7 @@ def sha256_file(path):
 
 
 def _digest_array(digest, label, values):
+    import numpy as np
     array = np.asarray(values)
     if not array.flags.c_contiguous:
         array = np.ascontiguousarray(array)
