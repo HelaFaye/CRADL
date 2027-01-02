@@ -594,8 +594,13 @@ half-ligament, true-residual, or three-level 10% stress/deflection gates.
 The real-case cable FEM regression publishes a separate immutable GitHub Actions artifact after
 each **complete and validated** mesh level. The checkpoint contains the level's \`strength.level-N.json\`
 and a manifest recording the workflow run ID, commit SHA, level, exact CI mesh profile, input
-fingerprint and report SHA-256. The fingerprint covers the regenerated case fixture, FEM config,
-solver/verifier/test source files and FEM Python/runtime package versions.
+fingerprint and report SHA-256. The version-2 identity fingerprint covers the regenerated case
+fixture, FEM config, solver/verifier/test source files and FEM Python/runtime package versions.
+It keeps each raw input SHA-256 for audit while canonicalizing only the current temporary-workspace
+prefix in fixture JSON/STEP files and the ISO timestamp in STEP FILE_NAME headers. JSON keys are
+sorted for canonical serialization; values and STEP entity content remain part of the identity.
+The previous version-1 raw aggregate is retained as raw_fingerprint. Version-1 checkpoint artifacts
+are not eligible for version-2 restore.
 
 The harness uploads each checkpoint immediately from the live test process through the Actions
 artifact service. It does not wait for an end-of-job artifact step. On a rerun of the same workflow
@@ -619,7 +624,8 @@ convergence gates still run after the three level reports are assembled. Reusing
 does not bypass final convergence or \`cradl verify\`.
 
 For an expensive LGMRES solve, the cable-route harness also writes an **iterate checkpoint** at
-completed outer-iteration boundaries (first at cycle 5, then every 10 cycles). The callback writes
+completed outer-iteration boundaries (the first five cycles and then every fifth; after a restore,
+the first two new cycles and then every fifth). The callback writes
 a cycle-specific NumPy payload and atomically switches a checksum-bearing manifest only after the
 payload is durable. The parent test process watches that directory and uploads each completed
 snapshot immediately to an immutable, attempt-scoped Actions artifact; the numerical solver never
