@@ -823,6 +823,53 @@ mode, and tests check option validation and that `strength=None` reaches PyAMG. 
 establish whether AMG setup completes, record hierarchy level sizes and memory peak, and then
 verify level-1 solve residual/stress. This remains an experiment, not a default change.
 
+## 2027-01-02 run #345: no-strength AMG completes; level-1 LGMRES stalls before an outer cycle
+
+Run #345 (53249641453, commit `a957a3a1791c994f823a78ecb6d3a45f2eeca16e`) passed the
+KiCad 9 and KiCad 10 live-plugin jobs. Its Python test job failed on a stale mock assertion:
+the fixture explicitly sets `FEM_AMG_STRENGTH=None`, but the test still demanded
+`strength='symmetric'`. The observed PyAMG calls contain `strength=None`; the separate
+configuration test continues to assert that the ordinary application default is
+`'symmetric'`. This is a test-expectation defect, not evidence of a production-default change.
+Mutation and package steps were skipped because the test step failed.
+
+The real cable-route builder and geometry preflight passed. Level 0 completed with LGMRES after
+17 outer cycles (at most 510 of the shared 1,500 inner iterations), 247.1 seconds and an
+independently recomputed true relative residual of `5.641e-10`. The realized tunnel maximum
+edge was 0.374312 mm against the 0.400 mm target. This establishes the level-0 numerical solve,
+not three-level mesh/structural convergence.
+
+Level 1 completed mesh feedback, all 102 bounded stiffness-assembly chunks, and Dirichlet
+condensation for 3,454,264 free DOFs and 291,279,068 stiffness nonzeros. The no-strength-copy
+PyAMG hierarchy completed in 132.7 seconds with sizes
+`[3454264, 127584, 1224, 48]`. Process peak RSS was 13,265.7 MiB, process swap remained
+0 MiB during AMG, system-available memory after hierarchy construction was 5,952.4 MiB, and
+the service cgroup peak was 14,635.4 MiB. This is a material improvement over run #344's
+incomplete hierarchy (14,484 MiB process peak and roughly 2.1-2.5 GiB swap), although runner
+conditions differ. The coarse operator symmetry defect was 1.314e-15, with 24 positive and
+24 near-zero eigenvalues; the 8.1-second V-cycle probe had symmetry defect 2.433e-14 and
+minimum sampled Rayleigh quotient 7.999. The conservative selector therefore used LGMRES,
+not CG.
+
+The level-1 LGMRES solve emitted its initial outer-cycle callback at 0/50, but no callback for a
+completed outer cycle before the test harness's 900-second per-level timeout. Since SciPy calls
+the LGMRES callback at the start of each outer cycle, the first 30-inner-iteration cycle did
+not complete within the remaining level budget. The job ended without an OOM/OOM-kill event
+and without a level-1 checkpoint. Level 2 and final three-level convergence remain unverified.
+The time budget includes mesh generation, assembly, condensation and AMG; it must not be
+reported as 900 seconds spent solely inside LGMRES.
+
+The follow-up adds a 10-second memory monitor around initial and residual-correction LGMRES
+calls. It reports whether the process is inside an `A` sparse matvec, an AMG V-cycle, or
+SciPy's inner GMRES/orthogonalization work. Lightweight per-call timing counters report the
+first and every fifth completed operator application, including cumulative, mean and maximum
+time. The instrumentation is confined to the configured LGMRES path and does not change
+operator values, Krylov parameters, the production-default solver, the 1e-9 internal target
+or independent 1e-8 true-residual acceptance gate. The stale mock assertion is corrected to
+expect `strength=None` for this CI fixture while the separate default-mode assertion remains
+in place. The next exact-head run should establish which operation consumes the first outer
+cycle's time before any solver, mesh or acceptance policy is changed.
+
 ## Working rules
 
 - Keep work on `automation`; do not modify `main` or rewrite unrelated branches.

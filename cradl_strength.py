@@ -467,8 +467,8 @@ def fem_memory_snapshot(label):
     return metrics
 
 
-def run_fem_memory_monitored(label, operation, interval_seconds=10.0):
-    """Run a long FEM stage while emitting periodic RSS and cgroup memory/OOM snapshots."""
+def run_fem_memory_monitored(label, operation, interval_seconds=10.0, activity=None):
+    """Run a long FEM stage while emitting periodic RSS/cgroup snapshots and active work."""
     import threading
 
     if not callable(operation):
@@ -476,12 +476,17 @@ def run_fem_memory_monitored(label, operation, interval_seconds=10.0):
     if (isinstance(interval_seconds, bool) or not isinstance(interval_seconds, (int, float))
             or not np.isfinite(float(interval_seconds)) or interval_seconds <= 0):
         raise ValueError('memory monitor interval must be positive and finite')
+    if activity is not None and not callable(activity) and not isinstance(activity, str):
+        raise TypeError('memory monitor activity must be a string or callable')
     stop = threading.Event()
     started = time.monotonic()
 
     def report():
         while not stop.wait(float(interval_seconds)):
-            fem_memory_snapshot('%s running for %.0f s' % (label, time.monotonic() - started))
+            detail = activity() if callable(activity) else activity
+            suffix = ' [%s]' % detail if detail else ''
+            fem_memory_snapshot('%s%s running for %.0f s' %
+                                (label, suffix, time.monotonic() - started))
 
     worker = threading.Thread(target=report, name='cradl-fem-memory-monitor', daemon=True)
     fem_memory_snapshot('%s starting' % label)
@@ -492,6 +497,52 @@ def run_fem_memory_monitored(label, operation, interval_seconds=10.0):
         stop.set()
         worker.join(timeout=max(1.0, float(interval_seconds) + 1.0))
         fem_memory_snapshot('%s finished after %.1f s' % (label, time.monotonic() - started))
+
+
+def fem_traced_linear_operator(operator, label, trace, log_interval=5):
+    """Wrap a sparse/LinearOperator matvec with low-volume LGMRES timing telemetry."""
+    from scipy.sparse.linalg import LinearOperator
+
+    if not isinstance(label, str) or not label.strip():
+        raise ValueError('traced FEM operator label must be non-empty')
+    if not isinstance(trace, dict):
+        raise TypeError('traced FEM operator state must be a dictionary')
+    if (isinstance(log_interval, bool) or not isinstance(log_interval, int)
+            or log_interval <= 0):
+        raise ValueError('FEM operator trace interval must be a positive integer')
+    if not hasattr(operator, 'shape') or len(operator.shape) != 2:
+        raise ValueError('traced FEM operator must have a two-dimensional shape')
+    dtype = getattr(operator, 'dtype', None)
+    if dtype is None:
+        dtype = np.float64
+    operators = trace.setdefault('operators', {})
+    if not isinstance(operators, dict):
+        raise ValueError('traced FEM operator state has an invalid operators map')
+    stats = operators.setdefault(label, {
+        'calls': 0, 'total_seconds': 0.0, 'last_seconds': 0.0, 'max_seconds': 0.0,
+    })
+
+    def matvec(vector):
+        call_number = int(stats['calls']) + 1
+        started = time.monotonic()
+        previous = trace.get('active')
+        trace['active'] = {'label': label, 'call': call_number, 'started': started}
+        try:
+            return operator @ vector
+        finally:
+            elapsed = time.monotonic() - started
+            stats['calls'] = call_number
+            stats['total_seconds'] += elapsed
+            stats['last_seconds'] = elapsed
+            stats['max_seconds'] = max(stats['max_seconds'], elapsed)
+            trace['active'] = previous
+            if call_number == 1 or call_number % log_interval == 0:
+                say('    FEM: LGMRES %s call %d took %.1f s; total %.1f s; '
+                    'mean %.1f s; max %.1f s' %
+                    (label, call_number, elapsed, stats['total_seconds'],
+                     stats['total_seconds'] / call_number, stats['max_seconds']))
+
+    return LinearOperator(operator.shape, matvec=matvec, dtype=dtype)
 
 
 
@@ -1293,17 +1344,32 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
 
         preconditioner = cache['ml'].aspreconditioner(cycle='V')
         if krylov_method == 'lgmres':
+            lgmres_trace = {'operators': {}, 'active': None}
+
+            def lgmres_activity():
+                active = lgmres_trace.get('active')
+                if active:
+                    return '%s call %d active %.1f s' % (
+                        active['label'], active['call'], time.monotonic() - active['started'])
+                return 'SciPy inner GMRES / orthogonalization'
+
+            lgmres_matrix = fem_traced_linear_operator(A, 'A matvec', lgmres_trace)
+            lgmres_preconditioner = fem_traced_linear_operator(
+                preconditioner, 'AMG V-cycle', lgmres_trace)
             say('    FEM: starting LGMRES (rtol=%.0e, true residual gate=%.0e, '
                 'inner budget=%d, inner_m=%d, outer cycles=%d, outer_k=%d)' %
                 (FEM_KRYLOV_RTOL, FEM_TRUE_RESIDUAL_TOL,
                  FEM_KRYLOV_MAX_ITERATIONS, FEM_LGMRES_INNER_M,
                  FEM_LGMRES_MAX_OUTER, FEM_LGMRES_OUTER_K))
-            s1, solve_info = lgmres(
-                A, b, x0=None, M=preconditioner,
-                rtol=FEM_KRYLOV_RTOL, atol=0.0,
-                maxiter=FEM_LGMRES_MAX_OUTER,
-                inner_m=FEM_LGMRES_INNER_M, outer_k=FEM_LGMRES_OUTER_K,
-                outer_v=lgmres_outer_v, callback=report_krylov_progress)
+            s1, solve_info = run_fem_memory_monitored(
+                'LGMRES initial solve',
+                lambda: lgmres(
+                    lgmres_matrix, b, x0=None, M=lgmres_preconditioner,
+                    rtol=FEM_KRYLOV_RTOL, atol=0.0,
+                    maxiter=FEM_LGMRES_MAX_OUTER,
+                    inner_m=FEM_LGMRES_INNER_M, outer_k=FEM_LGMRES_OUTER_K,
+                    outer_v=lgmres_outer_v, callback=report_krylov_progress),
+                activity=lgmres_activity)
             iterations_used = fem_krylov_iterations_used(
                 'lgmres', solve_info, phase_iteration[0])
             say('    FEM: LGMRES initial solve returned (outer cycles=%d, inner Krylov work <= %d/%d, '
@@ -1311,6 +1377,11 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
                 (iterations_used // FEM_LGMRES_INNER_M, iterations_used,
                  FEM_KRYLOV_MAX_ITERATIONS, solve_info, fem_relative_residual(A, b, s1),
                  FEM_TRUE_RESIDUAL_TOL, time.monotonic() - solve_started))
+            for label, stats in lgmres_trace['operators'].items():
+                if stats['calls']:
+                    say('    FEM: LGMRES %s summary: %d calls; %.1f s total; %.1f s mean; %.1f s max' %
+                        (label, stats['calls'], stats['total_seconds'],
+                         stats['total_seconds'] / stats['calls'], stats['max_seconds']))
         else:
             iterative_solver = cg if krylov_method == 'cg' else gmres
             solver_options = ({'callback_type': 'legacy', 'restart': FEM_GMRES_RESTART}
@@ -1349,12 +1420,15 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
                 remaining_outer = remaining_iterations // FEM_LGMRES_INNER_M
                 if remaining_outer:
                     lgmres_phase_max_outer[0] = remaining_outer
-                    correction, correction_info = lgmres(
-                        A, b, x0=s1, M=preconditioner,
-                        rtol=FEM_CORRECTION_RTOL, atol=0.0,
-                        maxiter=remaining_outer,
-                        inner_m=FEM_LGMRES_INNER_M, outer_k=FEM_LGMRES_OUTER_K,
-                        outer_v=lgmres_outer_v, callback=report_krylov_progress)
+                    correction, correction_info = run_fem_memory_monitored(
+                        'LGMRES residual correction',
+                        lambda: lgmres(
+                            lgmres_matrix, b, x0=s1, M=lgmres_preconditioner,
+                            rtol=FEM_CORRECTION_RTOL, atol=0.0,
+                            maxiter=remaining_outer,
+                            inner_m=FEM_LGMRES_INNER_M, outer_k=FEM_LGMRES_OUTER_K,
+                            outer_v=lgmres_outer_v, callback=report_krylov_progress),
+                        activity=lgmres_activity)
                     correction_iterations = fem_krylov_iterations_used(
                         'lgmres', correction_info, phase_iteration[0])
                     s1 = correction

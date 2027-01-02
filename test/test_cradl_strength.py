@@ -552,6 +552,34 @@ check('FEM solver acceptance requires a successful status and true relative resi
       and not cs.fem_solver_converged(0, float('inf')),
       'Krylov solves more tightly than the independent true-residual acceptance gate')
 
+_lgmres_trace_messages = []
+_lgmres_trace_state = {'operators': {}, 'active': None}
+_lgmres_trace_result = None
+_lgmres_trace_error = None
+_lgmres_trace_say = cs.say
+try:
+    cs.say = lambda *words: _lgmres_trace_messages.append(' '.join(str(word) for word in words))
+    _lgmres_trace_operator = cs.fem_traced_linear_operator(
+        scipy_sparse.diags([2.0, 3.0], format='csr'), 'A matvec',
+        _lgmres_trace_state, log_interval=1)
+    _lgmres_trace_result = _lgmres_trace_operator @ np.array([2.0, 1.0])
+except Exception as error:
+    _lgmres_trace_error = str(error)
+finally:
+    cs.say = _lgmres_trace_say
+_lgmres_trace_stats = _lgmres_trace_state['operators'].get('A matvec', {})
+check('LGMRES operator tracer preserves matvec results and records per-call timing',
+      _lgmres_trace_error is None and _lgmres_trace_result is not None
+      and np.allclose(_lgmres_trace_result, [4.0, 3.0])
+      and _lgmres_trace_stats.get('calls') == 1
+      and _lgmres_trace_stats.get('total_seconds', -1.0) >= 0.0
+      and _lgmres_trace_stats.get('max_seconds', -1.0) >= 0.0
+      and _lgmres_trace_state.get('active') is None
+      and any('A matvec call 1 took' in line for line in _lgmres_trace_messages),
+      str({'error': _lgmres_trace_error,
+           'result': None if _lgmres_trace_result is None else _lgmres_trace_result.tolist(),
+           'stats': _lgmres_trace_stats, 'messages': _lgmres_trace_messages}))
+
 _original_condense = skfem.condense
 _original_pyamg = sys.modules.get('pyamg')
 _original_say = cs.say
@@ -728,12 +756,12 @@ check('SciPy GMRES result with a misleading success status is rejected without a
       str({'error': _probe_bad_solver_error, 'solver_kwargs': _bad_solver_calls,
            'direct_calls': _bad_direct_solver_calls, 'diagnostics': _bad_progress_messages}))
 
-check('AMG bounds the coarse grid and keeps symmetric CG smoothers',
+check('AMG bounds the coarse grid, disables the CI strength copy, and keeps symmetric smoothers',
       len(_amg_builds) == 2 and all(
           options.get('max_coarse') == cs.AMG_MAX_COARSE
           and options.get('coarse_solver') == 'pinv'
           and options.get('symmetry') == 'symmetric'
-          and options.get('strength') == 'symmetric'
+          and options.get('strength') is None
           and options.get('presmoother') == ('block_gauss_seidel', {'sweep': 'symmetric'})
           and options.get('postsmoother') == ('block_gauss_seidel', {'sweep': 'symmetric'})
           for options in _amg_builds)
