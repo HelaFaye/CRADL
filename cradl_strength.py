@@ -601,6 +601,91 @@ def fem_traced_amg_smoothers(ml, trace, log_interval=10):
     return trace
 
 
+def fem_traced_amg_cycle_operations(ml, trace, log_interval=10):
+    """Time AMG restriction, prolongation and coarsest solve without changing their action."""
+    from scipy.sparse.linalg import LinearOperator
+
+    if not isinstance(trace, dict):
+        raise TypeError('AMG cycle trace state must be a dictionary')
+    if (isinstance(log_interval, bool) or not isinstance(log_interval, int)
+            or log_interval <= 0):
+        raise ValueError('AMG cycle trace interval must be a positive integer')
+    levels = getattr(ml, 'levels', None)
+    if levels is None:
+        raise ValueError('AMG cycle tracing requires a hierarchy with levels')
+    operations = trace.setdefault('amg_cycle_operations', {})
+    wrapped = trace.setdefault('amg_cycle_operations_wrapped', set())
+    if not isinstance(operations, dict) or not isinstance(wrapped, set):
+        raise ValueError('AMG cycle trace state has an invalid registry')
+
+    def record(label, stats, started, call_number, previous_active):
+        elapsed = time.monotonic() - started
+        stats['calls'] = call_number
+        stats['total_seconds'] += elapsed
+        stats['last_seconds'] = elapsed
+        stats['max_seconds'] = max(stats['max_seconds'], elapsed)
+        trace['active'] = previous_active
+        if call_number == 1 or call_number % log_interval == 0:
+            say('    FEM: %s call %d took %.1f s; total %.1f s; '
+                'mean %.1f s; max %.1f s' %
+                (label, call_number, elapsed, stats['total_seconds'],
+                 stats['total_seconds'] / call_number, stats['max_seconds']))
+
+    for level_index, level in enumerate(levels[:-1]):
+        for attribute, phase in (('R', 'restriction'), ('P', 'prolongation')):
+            original = getattr(level, attribute, None)
+            if original is None:
+                continue
+            marker = (id(level), attribute)
+            if marker in wrapped:
+                continue
+            if (not hasattr(original, 'shape') or len(original.shape) != 2
+                    or not callable(getattr(original, '__matmul__', None))):
+                raise ValueError('AMG level %d %s operator is not a two-dimensional matrix' %
+                                 (level_index, phase))
+            label = 'AMG level %d %s' % (level_index, phase)
+            stats = operations.setdefault(label, {
+                'calls': 0, 'total_seconds': 0.0, 'last_seconds': 0.0, 'max_seconds': 0.0,
+            })
+            dtype = getattr(original, 'dtype', None)
+            if dtype is None:
+                dtype = np.float64
+
+            def timed_matvec(vector, _original=original, _label=label, _stats=stats):
+                call_number = int(_stats['calls']) + 1
+                started = time.monotonic()
+                previous_active = trace.get('active')
+                trace['active'] = {'label': _label, 'call': call_number, 'started': started}
+                try:
+                    return _original @ vector
+                finally:
+                    record(_label, _stats, started, call_number, previous_active)
+
+            setattr(level, attribute, LinearOperator(original.shape, matvec=timed_matvec, dtype=dtype))
+            wrapped.add(marker)
+
+    coarse_solver = getattr(ml, 'coarse_solver', None)
+    if callable(coarse_solver) and not trace.get('amg_coarse_solver_wrapped', False):
+        label = 'AMG coarse solver'
+        stats = operations.setdefault(label, {
+            'calls': 0, 'total_seconds': 0.0, 'last_seconds': 0.0, 'max_seconds': 0.0,
+        })
+
+        def timed_coarse_solver(A, b, _original=coarse_solver, _label=label, _stats=stats):
+            call_number = int(_stats['calls']) + 1
+            started = time.monotonic()
+            previous_active = trace.get('active')
+            trace['active'] = {'label': _label, 'call': call_number, 'started': started}
+            try:
+                return _original(A, b)
+            finally:
+                record(_label, _stats, started, call_number, previous_active)
+
+        setattr(ml, 'coarse_solver', timed_coarse_solver)
+        trace['amg_coarse_solver_wrapped'] = True
+    return trace
+
+
 def fem_vector_free_dof_profile(free_indices, basis):
     """Count intact and partially constrained 3-component vector DOF groups."""
     split = getattr(basis, 'split_indices', None)
@@ -1446,7 +1531,11 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
         if krylov_method == 'lgmres':
             lgmres_trace = cache.get('lgmres_trace')
             if lgmres_trace is None:
-                lgmres_trace = {'operators': {}, 'smoothers': {}, 'wrapped': set(), 'active': None}
+                lgmres_trace = {
+                    'operators': {}, 'smoothers': {}, 'wrapped': set(),
+                    'amg_cycle_operations': {}, 'amg_cycle_operations_wrapped': set(),
+                    'active': None,
+                }
                 cache['lgmres_trace'] = lgmres_trace
             else:
                 lgmres_trace['operators'] = {}
@@ -1454,7 +1543,11 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
                 for stats in lgmres_trace['smoothers'].values():
                     stats.update({'calls': 0, 'total_seconds': 0.0,
                                   'last_seconds': 0.0, 'max_seconds': 0.0})
+                for stats in lgmres_trace.setdefault('amg_cycle_operations', {}).values():
+                    stats.update({'calls': 0, 'total_seconds': 0.0,
+                                  'last_seconds': 0.0, 'max_seconds': 0.0})
             fem_traced_amg_smoothers(cache['ml'], lgmres_trace)
+            fem_traced_amg_cycle_operations(cache['ml'], lgmres_trace)
 
             def lgmres_activity():
                 active = lgmres_trace.get('active')
@@ -1493,6 +1586,11 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
                         (label, stats['calls'], stats['total_seconds'],
                          stats['total_seconds'] / stats['calls'], stats['max_seconds']))
             for label, stats in lgmres_trace['smoothers'].items():
+                if stats['calls']:
+                    say('    FEM: %s summary: %d calls; %.1f s total; %.1f s mean; %.1f s max' %
+                        (label, stats['calls'], stats['total_seconds'],
+                         stats['total_seconds'] / stats['calls'], stats['max_seconds']))
+            for label, stats in lgmres_trace['amg_cycle_operations'].items():
                 if stats['calls']:
                     say('    FEM: %s summary: %d calls; %.1f s total; %.1f s mean; %.1f s max' %
                         (label, stats['calls'], stats['total_seconds'],

@@ -674,6 +674,72 @@ check('AMG smoother tracer tolerates lightweight hierarchy levels without smooth
       and _missing_smoother_trace.get('wrapped') == set(),
       str({'error': _missing_smoother_error, 'trace': _missing_smoother_trace}))
 
+_cycle_trace_messages = []
+_cycle_trace_state = {'operators': {}, 'active': None}
+_cycle_restriction = scipy_sparse.csr_matrix([[1.0, 2.0, 0.0],
+                                                [0.0, 1.0, 1.0]])
+_cycle_prolongation = scipy_sparse.csr_matrix([[1.0, 0.0],
+                                                 [0.5, 0.5],
+                                                 [0.0, 1.0]])
+_cycle_coarse_calls = []
+
+
+def _probe_coarse_solver(A, b):
+    _cycle_coarse_calls.append((A, b.copy()))
+    return 2.0 * b
+
+
+_cycle_hierarchy = SimpleNamespace(
+    levels=[SimpleNamespace(R=_cycle_restriction.copy(),
+                             P=_cycle_prolongation.copy()),
+            SimpleNamespace(A=scipy_sparse.eye(2, format='csr'))],
+    coarse_solver=_probe_coarse_solver)
+_cycle_r_input = np.array([2.0, 3.0, 4.0])
+_cycle_p_input = np.array([5.0, 7.0])
+_cycle_coarse_input = np.array([11.0, 13.0])
+_cycle_expected_r = _cycle_restriction @ _cycle_r_input
+_cycle_expected_p = _cycle_prolongation @ _cycle_p_input
+_cycle_trace_say = cs.say
+_cycle_wrappers_stable = False
+try:
+    cs.say = lambda *words: _cycle_trace_messages.append(' '.join(str(word) for word in words))
+    cs.fem_traced_amg_cycle_operations(_cycle_hierarchy, _cycle_trace_state, log_interval=1)
+    _cycle_r_wrapper = _cycle_hierarchy.levels[0].R
+    _cycle_p_wrapper = _cycle_hierarchy.levels[0].P
+    _cycle_coarse_wrapper = _cycle_hierarchy.coarse_solver
+    _cycle_r_actual = _cycle_r_wrapper @ _cycle_r_input
+    _cycle_p_actual = _cycle_p_wrapper @ _cycle_p_input
+    _cycle_coarse_actual = _cycle_hierarchy.coarse_solver(None, _cycle_coarse_input)
+    cs.fem_traced_amg_cycle_operations(_cycle_hierarchy, _cycle_trace_state, log_interval=1)
+    _cycle_wrappers_stable = (
+        _cycle_hierarchy.levels[0].R is _cycle_r_wrapper
+        and _cycle_hierarchy.levels[0].P is _cycle_p_wrapper
+        and _cycle_hierarchy.coarse_solver is _cycle_coarse_wrapper)
+except Exception as error:
+    _cycle_trace_error = str(error)
+else:
+    _cycle_trace_error = None
+finally:
+    cs.say = _cycle_trace_say
+_cycle_operation_stats = _cycle_trace_state.get('amg_cycle_operations', {})
+check('AMG cycle tracer preserves restriction/prolongation/coarse actions and avoids nested wrapping',
+      _cycle_trace_error is None
+      and np.allclose(_cycle_r_actual, _cycle_expected_r)
+      and np.allclose(_cycle_p_actual, _cycle_expected_p)
+      and np.allclose(_cycle_coarse_actual, 2.0 * _cycle_coarse_input)
+      and len(_cycle_coarse_calls) == 1
+      and _cycle_wrappers_stable
+      and _cycle_operation_stats.get('AMG level 0 restriction', {}).get('calls') == 1
+      and _cycle_operation_stats.get('AMG level 0 prolongation', {}).get('calls') == 1
+      and _cycle_operation_stats.get('AMG coarse solver', {}).get('calls') == 1
+      and _cycle_trace_state.get('active') is None
+      and any('AMG level 0 restriction call 1 took' in line for line in _cycle_trace_messages)
+      and any('AMG level 0 prolongation call 1 took' in line for line in _cycle_trace_messages)
+      and any('AMG coarse solver call 1 took' in line for line in _cycle_trace_messages),
+      str({'error': _cycle_trace_error, 'stats': _cycle_operation_stats,
+           'messages': _cycle_trace_messages, 'wrappers_stable': _cycle_wrappers_stable}))
+
+
 
 _original_condense = skfem.condense
 _original_pyamg = sys.modules.get('pyamg')

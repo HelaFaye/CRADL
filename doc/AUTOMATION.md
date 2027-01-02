@@ -916,6 +916,50 @@ mesh, load or acceptance setting is changed by this diagnostic. PyAMG implementa
 https://github.com/pyamg/pyamg/blob/main/pyamg/relaxation/smoothing.py
 
 
+## 2027-01-02 run #350: AMG smoother breakdown; level-1 cycle remains too expensive
+
+Run #350 (53260877086, commit `98f86108d208596b40db980bff47043cec6a28fc`) passed the
+Python suite, all planted mutation checks, package creation, and KiCad 9/10 live-plugin jobs.
+The real cable-route/FEM job passed geometry preflight and the level-0 FEM solve, then timed
+out in level 1. The run produced only the level-0 checkpoint; level 1, level 2, and three-level
+stress/deflection convergence remain unverified.
+
+Level 0 used 439,310 free DOFs and an AMG hierarchy of sizes
+`[439310, 21624, 408]`, built in 15.5 seconds. LGMRES converged in 19 outer cycles
+(570 upper-bound inner iterations) in 261.2 seconds with `info=0` and independently
+recomputed true relative residual `9.814e-10`, below the unchanged `1e-8` gate.
+Its 448 V-cycles took 213.9 seconds total; fine-level pre/post smoothing accounted for
+97.0 seconds, and level-1 pre/post smoothing for 18.5 seconds. The 0.400 mm tunnel target
+realized a 0.374312 mm maximum edge.
+
+The level-1 mesh had 3,454,264 free DOFs and its hierarchy
+`[3454264, 127584, 1224, 48]` completed in 132.4 seconds. The condensed DOF profile
+contained 1,149,070 complete three-component groups, 3,527 two-component groups, no
+one-component groups, and 1,427 fully constrained groups. This describes component
+availability but does not establish a safe block ordering or justify changing smoothers.
+
+During the available 366 seconds of the level-1 LGMRES phase, 80 V-cycle applications
+completed; their cumulative duration was 321.8 seconds (about 4.0 seconds each). The 80
+completed outer stiffness-operator matvecs took 32.3 seconds total. The hierarchy smoother
+totals were 72.9 seconds pre + 71.9 seconds post on level 0, 16.9 seconds pre +
+16.9 seconds post on level 1, and approximately 0.1 seconds on level 2. Thus the smoother
+timings explain about 178.7 seconds of the 321.8-second V-cycle cost; roughly 143 seconds
+remain attributable to residual products, restriction/prolongation, coarse solve, and
+associated cycle work. No completed five-cycle progress callback or final true residual was
+reported for level 1. The whole-level 900-second timeout includes mesh, assembly,
+condensation, hierarchy construction, and solve time; it is not a 900-second Krylov timeout.
+The final memory report showed no cgroup OOM or OOM-kill events, and swap remained zero.
+
+The next diagnostic wraps only the multigrid restriction and prolongation operators and
+coarsest solver with timing-preserving `LinearOperator`/callable adapters. It records their
+per-level call counts and elapsed time without changing the underlying numerical actions.
+The true-residual acceptance gate, solver choices, pre/post smoothers, iteration budgets,
+mesh targets, loads, and boundary conditions remain unchanged. The next run should attribute
+the missing V-cycle time before any transfer, coarse-solver, or smoother strategy is changed.
+
+PyAMG 5.4.1 cycle implementation reference:
+https://github.com/pyamg/pyamg/blob/v5.4.1/pyamg/multilevel.py
+
 ## Working rules
 
 - Keep work on `automation`; do not modify `main` or rewrite unrelated branches.
