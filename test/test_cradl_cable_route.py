@@ -905,14 +905,14 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                 while not stopped.is_set():
                     try:
                         upload_latest()
-                    except (OSError, RuntimeError, ValueError, TypeError, KeyError) as error:
+                    except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
                         print('FEM level %d LGMRES snapshot upload will retry: %s' %
                               (level, error), flush=True)
                     stopped.wait(5.0)
                 # Flush a snapshot that may have appeared just before the solver timeout.
                 try:
                     upload_latest()
-                except (OSError, RuntimeError, ValueError, TypeError, KeyError) as error:
+                except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
                     print('FEM level %d final LGMRES snapshot upload failed: %s' %
                           (level, error), flush=True)
 

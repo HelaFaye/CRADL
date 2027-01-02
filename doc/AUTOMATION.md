@@ -983,6 +983,46 @@ the missing V-cycle time before any transfer, coarse-solver, or smoother strateg
 PyAMG 5.4.1 cycle implementation reference:
 https://github.com/pyamg/pyamg/blob/v5.4.1/pyamg/multilevel.py
 
+## 2027-01-02 run #3: level-1 solve reaches only two outer cycles before the whole-level timeout
+
+Run #3 (`53269876679`, commit `1f45efefec999bc09557b498a69bdf51c127de00`) passed the
+complete Python suite, all planted mutation checks, the PCM package build, and both KiCad 9/10
+jobs. The cable-route/FEM job completed level 0, then timed out in level 1. The run produced two
+level-0 iterate artifacts (outer cycles 5 and 10) and the completed level-0 strength checkpoint;
+no level-1 iterate or level-1 strength report was produced.
+
+Level 0 completed with the 0.400 mm corridor target realized at 0.374312 mm maximum edge and
+73,880 corridor tetrahedra. Its immutable completed-level report was uploaded after validation.
+The two intermediate iterate payloads were separately downloaded and checked against their
+manifest SHA-256 digests; their solution and three augmentation vectors were finite and had the
+expected vector size. The cycle-10 snapshot recorded a true relative residual of
+`1.73e-8`, which is a resumable intermediate state and not a converged FEM acceptance.
+
+Level 1 built 828,162 tetrahedra, assembled a 3,462,072-DOF P2 matrix with 291,279,068
+nonzeros, condensed to 3,454,264 free DOFs, and built the AMG hierarchy. The 900-second
+whole-level timeout started before meshing and therefore left roughly five minutes for the
+LGMRES phase. In that solve, the trace recorded 70 AMG V-cycle applications (260.1 seconds
+cumulative, 3.7 seconds mean, 3.8 seconds maximum) and 70 fine-operator matvecs
+(26.7 seconds cumulative, 0.4 seconds mean). The finest-level pre/post smoother totals were
+about 62.1/61.1 seconds; the next level's were about 13.0/12.9 seconds. Process RSS was
+about 10.5 GiB, peak RSS 13.3 GiB, service-cgroup peak 14.86 GiB, swap 0, and host-available
+memory about 4.54 GiB. No cgroup OOM or OOM-kill event occurred.
+
+The timeout reported that the latest uploaded iterate was still outer cycle 0. This was a
+checkpoint-cadence defect, not a missing solver callback: SciPy invokes the LGMRES callback at
+the start of every outer cycle, while the implementation only logged cycle 0 and every fifth
+completed cycle and only saved at cycles 5, 10, etc. With `inner_m=30`, 70 preconditioner
+applications represent only about two completed outer cycles. The refined solve therefore
+timed out before the previous save threshold could fire.
+
+The cadence now reports the first five completed outer cycles and two new cycles after each
+restore, then reports every fifth cycle. It checkpoints those same early-cycle boundaries, then
+every fifth cycle. The test suite exercises the actual SciPy callback boundary and the fresh/
+resumed cadence policy. This keeps a usable level-1 snapshot inside the observed whole-level
+budget without changing `rtol=1e-9`, the independent `1e-8` true-residual gate, the shared
+1,500-inner-iteration budget, mesh sizes, loads, or physical acceptance criteria. The uploader
+also treats subprocess timeouts as retryable upload errors.
+
 ## Working rules
 
 - Keep work on `automation`; do not modify `main` or rewrite unrelated branches.

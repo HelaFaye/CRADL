@@ -1575,7 +1575,10 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
                 else:
                     completed_cycles = max(0, current_iteration - 1)
                     displayed_limit = lgmres_phase_max_outer[0]
-                if current_iteration == 1 or completed_cycles % 5 == 0:
+                report_resume_cycles = (
+                    lgmres_resume_cycles if solver_phase[0] == 'initial' else 0)
+                if cradl_fem_iterate.should_report_outer_cycle(
+                        completed_cycles, report_resume_cycles):
                     work = min(FEM_KRYLOV_MAX_ITERATIONS,
                                completed_cycles * FEM_LGMRES_INNER_M)
                     true_residual = fem_relative_residual(A, b, np.asarray(xk))
@@ -1590,7 +1593,8 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
                     if (solver_phase[0] == 'initial' and iterate_checkpoint_dir
                             and iterate_metadata and completed_cycles > lgmres_resume_cycles
                             and completed_cycles < FEM_LGMRES_MAX_OUTER
-                            and (completed_cycles == 5 or completed_cycles % 10 == 0)
+                            and cradl_fem_iterate.should_checkpoint_outer_cycle(
+                                completed_cycles, lgmres_resume_cycles)
                             and np.isfinite(true_residual)
                             and true_residual > FEM_KRYLOV_RTOL):
                         try:

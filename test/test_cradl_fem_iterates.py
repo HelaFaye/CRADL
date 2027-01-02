@@ -114,6 +114,32 @@ with tempfile.TemporaryDirectory(prefix='cradl-fem-iterate-test-') as temporary:
         checksum_rejected = True
     check('truncated or modified iterate payload is rejected', checksum_rejected)
 
+# Exercise the exact production snapshot cadence, including retries after only one
+# or two new cycles. A fresh level is checkpointed before its fifth cycle; every
+# retry advances the saved state even if it times out after two more cycles.
+cadence_checks = [
+    (0, 0, True, False),
+    (1, 0, True, True),
+    (2, 0, True, True),
+    (5, 0, True, True),
+    (6, 0, False, False),
+    (10, 0, True, True),
+    (5, 5, True, False),
+    (6, 5, True, True),
+    (7, 5, True, True),
+    (8, 5, False, False),
+    (10, 5, True, True),
+    (7, 7, True, False),
+    (8, 7, True, True),
+    (9, 7, True, True),
+    (10, 7, True, True),
+]
+for completed, resumed, report_expected, save_expected in cadence_checks:
+    check('LGMRES cadence report=%d save=%d for completed=%d resumed=%d' % (
+        report_expected, save_expected, completed, resumed),
+        iterate.should_report_outer_cycle(completed, resumed) == report_expected
+        and iterate.should_checkpoint_outer_cycle(completed, resumed) == save_expected)
+
 # Exercise SciPy LGMRES's actual x0 + outer_v restart interface.
 n = 80
 diagonal = np.full(n, 4.0)
@@ -125,9 +151,16 @@ full_solution, full_info = lgmres(
     system, load, rtol=1e-12, atol=0.0, maxiter=50,
     inner_m=8, outer_k=3)
 partial_outer = []
+partial_callback_solutions = []
 partial_solution, partial_info = lgmres(
     system, load, rtol=1e-12, atol=0.0, maxiter=2,
-    inner_m=8, outer_k=3, outer_v=partial_outer)
+    inner_m=8, outer_k=3, outer_v=partial_outer,
+    callback=lambda current: partial_callback_solutions.append(np.array(current, copy=True)))
+check('SciPy LGMRES callback marks each outer-cycle boundary',
+      len(partial_callback_solutions) == 2
+      and np.array_equal(partial_callback_solutions[0], np.zeros_like(load))
+      and np.linalg.norm(partial_callback_solutions[1]) > 0.0,
+      'callback_count=%d' % len(partial_callback_solutions))
 check('partial LGMRES run leaves outstanding work at the simulated interruption',
       partial_info > 0, 'info=%s' % partial_info)
 restart_dir = tempfile.mkdtemp(prefix='cradl-lgmres-restart-')

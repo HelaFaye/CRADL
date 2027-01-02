@@ -17,6 +17,26 @@ MANIFEST_FILE = 'checkpoint.json'
 PAYLOAD_PATTERN = re.compile(r'^iterate-cycle-([0-9]{6})[.]npz$')
 
 
+def should_report_outer_cycle(completed_outer_cycles, resumed_outer_cycles):
+    """Keep early LGMRES progress visible, then report each fifth completed cycle."""
+    for label, value in (('completed', completed_outer_cycles), ('resumed', resumed_outer_cycles)):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError('LGMRES %s outer-cycle count is invalid' % label)
+    return (completed_outer_cycles <= 5
+            or completed_outer_cycles <= resumed_outer_cycles + 2
+            or completed_outer_cycles % 5 == 0)
+
+
+def should_checkpoint_outer_cycle(completed_outer_cycles, resumed_outer_cycles):
+    """Persist the first five cycles, two new cycles after each restore, then every fifth."""
+    if (isinstance(completed_outer_cycles, bool) or not isinstance(completed_outer_cycles, int)
+            or isinstance(resumed_outer_cycles, bool) or not isinstance(resumed_outer_cycles, int)
+            or completed_outer_cycles < 0 or resumed_outer_cycles < 0):
+        raise ValueError('LGMRES outer-cycle counts are invalid')
+    return (completed_outer_cycles > resumed_outer_cycles
+            and should_report_outer_cycle(completed_outer_cycles, resumed_outer_cycles))
+
+
 def sha256_file(path):
     digest = hashlib.sha256()
     with open(path, 'rb') as stream:
