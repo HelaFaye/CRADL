@@ -75,7 +75,7 @@ def input_inventory(case_dir, config_path, source_paths, commit_sha, runtime):
     for root, dirs, files in os.walk(case_dir):
         dirs[:] = sorted(name for name in dirs if name not in ('.git', '__pycache__'))
         for name in sorted(files):
-            if name in EXCLUDED_OUTPUTS or re.fullmatch(r'strength\\.level-\\d+\\.json', name):
+            if name in EXCLUDED_OUTPUTS or re.fullmatch(r'strength\.level-\d+\.json', name):
                 continue
             path = os.path.join(root, name)
             if os.path.islink(path) or not os.path.isfile(path):

@@ -38,6 +38,11 @@ with tempfile.TemporaryDirectory(prefix='cradl-fem-checkpoint-test-') as tempora
     os.makedirs(checkpoint_dir)
     with open(os.path.join(fixture, 'case.step'), 'wb') as stream:
         stream.write(b'case geometry')
+    # These generated reports were excluded by the original version-1 fingerprint.
+    with open(os.path.join(fixture, 'strength.json'), 'w', encoding='utf-8') as stream:
+        stream.write('{}')
+    with open(os.path.join(fixture, 'strength.level-2.json'), 'w', encoding='utf-8') as stream:
+        stream.write('{}')
     config = os.path.join(temporary, 'cable.cradl.json')
     with open(config, 'w', encoding='utf-8') as stream:
         json.dump({'loads': [{'force': 1.0}]}, stream)
@@ -65,6 +70,9 @@ with tempfile.TemporaryDirectory(prefix='cradl-fem-checkpoint-test-') as tempora
           and set(inventory_by_path) == {
               'fixture/case.step', 'fem-config/cable.cradl.json',
               'source/cradl_strength.py'})
+    check('diagnostic inventory preserves the original generated-report exclusions',
+          'fixture/strength.json' not in inventory_by_path
+          and 'fixture/strength.level-2.json' not in inventory_by_path)
     check('per-file inventory records exact byte sizes and SHA-256 digests',
           inventory_by_path['fixture/case.step']['size_bytes'] == len(b'case geometry')
           and inventory_by_path['fixture/case.step']['sha256']
