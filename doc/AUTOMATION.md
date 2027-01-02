@@ -696,6 +696,45 @@ solver iteration budget, true-residual threshold and three-level 10% convergence
 unchanged. The new commit's level-0 checkpoint is independent; earlier run artifacts are not
 cross-imported across workflow runs.
 
+## 2027-01-01 runs #338 and #340: matrix release, AMG memory and restarted GMRES
+
+Run #338 (53213126130, commit 65e0974) and Run #340 (53213278073, commit dccaab2)
+passed the Python test suite and both KiCad 9/10 jobs. The latest Run #340 also passed the
+weak-reference regression proving the original global sparse stiffness matrix is freed before
+AMG construction.
+
+The released-matrix measurement is concrete: Run #338 level 1 fell from 8,369.2 MiB RSS
+immediately after condensation to 5,035.4 MiB after releasing the original matrix (3,333.8 MiB
+lower). Run #340 measured 8,319.2 MiB to 4,985.3 MiB (3,333.9 MiB lower). This reduces the
+overlap between the full and condensed stiffness operators, but it does not remove the AMG peak.
+
+In Run #340 level 1, AMG completed in 180.9 seconds for 3,454,192 free DOFs, with hierarchy
+sizes [3,454,192, 127,476, 1,224, 48]. Process RSS peaked at 14,768.7 MiB; the runner service
+cgroup peaked at 15,249.6 MiB. Host MemAvailable fell to 168.1 MiB, and process swap peaked at
+about 1.8 GiB during setup. The discovered service cgroup exposed no finite memory.max and all
+observed oom/oom_kill counters remained zero. This establishes severe host memory pressure and
+swapping, not a recorded kernel/cgroup OOM kill.
+
+The coarse operator was symmetric to 1.154e-15 and had 24 positive, 24 near-zero and no negative
+eigenvalues (minimum -6.262e-19, within the numerical zero tolerance). The tested V-cycle had
+symmetry defect 1.206e-13 and minimum sampled Rayleigh quotient 8.014. The selector conservatively
+kept GMRES because the coarse matrix was not strictly positive definite. Do not switch to CG merely
+from these sampled V-cycle probes.
+
+The 900-second level-1 timeout was a solver-budget failure, not an AMG hang: after AMG and its
+diagnostics completed, GMRES had only reached 50 inner iterations in 270.6 seconds, with
+preconditioned relative residual 1.875e+01. Level 0 completed in the same run after 953 iterations
+and 504.6 seconds, with independently recomputed true relative residual 9.321e-10. The default
+SciPy GMRES restart was 20, causing frequent short restarted Krylov cycles on this poorly
+preconditioned large system.
+
+The next measured experiment sets an explicit GMRES restart of 100 while retaining the same
+1,500 total inner-iteration budget, solver tolerances, true-residual acceptance gate, AMG
+hierarchy, smoothing, near-nullspace and boundary conditions. This trades a bounded larger
+Krylov basis for fewer restart losses; the solver must still return a successful status and pass
+the independent true-residual check. CI will compare iteration progress, wall time and peak RSS.
+No convergence or memory improvement is claimed until the real level-1 run demonstrates it.
+
 ## Working rules
 
 - Keep work on `automation`; do not modify `main` or rewrite unrelated branches.

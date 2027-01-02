@@ -89,6 +89,7 @@ AMG_MAX_COARSE = 100
 FEM_TRUE_RESIDUAL_TOL = 1e-8
 FEM_KRYLOV_RTOL = 1e-9
 FEM_CORRECTION_RTOL = 1e-2
+FEM_GMRES_RESTART = 100
 
 
 def fem_relative_residual(matrix, rhs, solution):
@@ -1236,10 +1237,13 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
         # preconditioned GMRES residual history. The legacy callback mode preserves maxiter
         # as an inner-iteration count instead of restart cycles.
         iterative_solver = cg if krylov_method == 'cg' else gmres
-        solver_options = {'callback_type': 'legacy'} if krylov_method == 'gmres' else {}
+        solver_options = ({'callback_type': 'legacy', 'restart': FEM_GMRES_RESTART}
+                         if krylov_method == 'gmres' else {})
         preconditioner = cache['ml'].aspreconditioner(cycle='V')
-        say('    FEM: starting %s solve (rtol=%.0e, true residual gate=%.0e, maxiter=1500)' %
-            (krylov_method.upper(), FEM_KRYLOV_RTOL, FEM_TRUE_RESIDUAL_TOL))
+        say('    FEM: starting %s solve (rtol=%.0e, true residual gate=%.0e, '
+            'maxiter=1500, restart=%s)' %
+            (krylov_method.upper(), FEM_KRYLOV_RTOL, FEM_TRUE_RESIDUAL_TOL,
+             FEM_GMRES_RESTART if krylov_method == 'gmres' else 'n/a'))
         s1, solve_info = iterative_solver(
             A, b, M=preconditioner, rtol=FEM_KRYLOV_RTOL, atol=0.0, maxiter=1500,
             callback=report_krylov_progress, **solver_options)

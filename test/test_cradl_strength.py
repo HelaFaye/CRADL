@@ -629,6 +629,8 @@ check('SciPy GMRES result with a misleading success status is rejected without a
        and _bad_solver_calls[1].get('rtol') == cs.FEM_CORRECTION_RTOL
        and _bad_solver_calls[1].get('maxiter') == 1499
       and _bad_solver_calls[0].get('callback_type') == 'legacy'
+      and _bad_solver_calls[0].get('restart') == cs.FEM_GMRES_RESTART
+      and _bad_solver_calls[1].get('restart') == cs.FEM_GMRES_RESTART
       and not _bad_direct_solver_calls
       and any('true relative residual' in line for line in _bad_progress_messages),
       str({'error': _probe_bad_solver_error, 'solver_kwargs': _bad_solver_calls,
