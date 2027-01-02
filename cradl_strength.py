@@ -1236,6 +1236,7 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
         resid = []
         solve_started = time.monotonic()
         phase_iteration = [0]
+        lgmres_phase_max_outer = [FEM_LGMRES_MAX_OUTER]
         progress_base = np.zeros_like(b)
         solver_phase = ['initial']
 
@@ -1255,9 +1256,12 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
                     true_residual = fem_relative_residual(A, b, np.asarray(xk))
                     say('    FEM: LGMRES %s outer cycles %d/%d; inner Krylov work <= %d/%d; '
                         'true relative residual %.3e; elapsed %.1f s' %
-                        (solver_phase[0], completed_cycles, FEM_LGMRES_MAX_OUTER,
+                        (solver_phase[0], completed_cycles, lgmres_phase_max_outer[0],
                          work, FEM_KRYLOV_MAX_ITERATIONS, true_residual,
                          time.monotonic() - solve_started))
+                    fem_memory_snapshot(
+                        'LGMRES %s outer cycles %d/%d' %
+                        (solver_phase[0], completed_cycles, lgmres_phase_max_outer[0]))
             elif current_iteration == 1 or current_iteration % 10 == 0:
                 if np.isscalar(xk):
                     # SciPy GMRES callback_type='legacy' reports the preconditioned residual norm.
@@ -1329,6 +1333,7 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
             if krylov_method == 'lgmres':
                 remaining_outer = remaining_iterations // FEM_LGMRES_INNER_M
                 if remaining_outer:
+                    lgmres_phase_max_outer[0] = remaining_outer
                     correction, correction_info = lgmres(
                         A, b, x0=s1, M=preconditioner,
                         rtol=FEM_CORRECTION_RTOL, atol=0.0,

@@ -768,6 +768,32 @@ real level-1 case completes and reports its residual and peak memory.
 
 SciPy API reference: https://docs.scipy.org/doc/scipy/reference/generated/scipy.sparse.linalg.lgmres.html
 
+
+## 2027-01-02 run #343: LGMRES level-0 result and level-1 runner shutdown
+
+Run #343 (53232790931, commit e554c04) passed the Python test job, including mutation tests,
+and both KiCad 9 and KiCad 10 jobs. The real cable-pull FEM job completed level 0 and uploaded
+its checkpoint. The selected LGMRES solve used 17 outer cycles (at most 510 of the shared
+1,500 inner iterations), took 240.4 seconds, and passed the independent true-residual gate at
+9.573e-10. The requested 0.400 mm tunnel target realized a 0.374312 mm maximum element edge.
+The run does not establish that LGMRES is faster than GMRES: run #341's corresponding level-0
+GMRES solve took 164.2 seconds / 341 iterations with residual 6.576e-10.
+
+Level 1 began at a 0.200 mm tunnel target and completed stiffness assembly and Dirichlet
+condensation. Releasing the original stiffness matrix reduced process RSS from 8,284.8 MiB to
+4,951.1 MiB before AMG allocation. AMG hierarchy construction was still running when the
+hosted runner sent a shutdown signal. The last sample recorded process RSS 13,346.0 MiB, process
+peak RSS 14,464.6 MiB, process swap 2,666.9 MiB, system available memory 137.9 MiB, and cgroup
+peak 14,944.8 MiB. All visible cgroup OOM and OOM-kill counters remained zero. The job was
+cancelled before level-1 Krylov iteration began; the log does not establish whether the shutdown
+was caused by host pressure or an external cancellation. Level 1 convergence and level 2 remain
+unverified.
+
+The follow-up adds process/host/cgroup memory snapshots to LGMRES progress callbacks at cycle
+0 and every five outer cycles, including residual-correction phases. The displayed phase budget
+now uses the actual remaining outer-cycle allowance rather than the original 50-cycle maximum.
+This is diagnostic only: it does not alter solver settings, iteration limits, or acceptance gates.
+
 ## Working rules
 
 - Keep work on `automation`; do not modify `main` or rewrite unrelated branches.
