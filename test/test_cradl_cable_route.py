@@ -753,7 +753,7 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
             temporary_inventory_path = inventory_path + '.tmp'
             with open(temporary_inventory_path, 'w', encoding='utf-8') as stream:
                 json.dump(inventory_payload, stream, indent=2, sort_keys=True)
-                stream.write('\\n')
+                stream.write('\n')
             os.replace(temporary_inventory_path, inventory_path)
             inventory_artifact = (
                 'cradl-fem-input-inventory-v1-%s-attempt-%d' % (commit_sha, attempt))
