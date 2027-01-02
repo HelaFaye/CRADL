@@ -57,12 +57,12 @@ with tempfile.TemporaryDirectory(prefix='cradl-fem-checkpoint-test-') as tempora
     fingerprint_again = checkpoints.input_fingerprint(
         fixture, config, source_paths, 'abc123', runtime)
     check('input fingerprint is deterministic', fingerprint == fingerprint_again)
-    legacy_entries = [
+    legacy_entries = sorted([
         {'path': 'fixture/case.step',
          'sha256': checkpoints.sha256_file(os.path.join(fixture, 'case.step'))},
         {'path': 'fem-config/cable.cradl.json', 'sha256': checkpoints.sha256_file(config)},
         {'path': 'source/cradl_strength.py', 'sha256': checkpoints.sha256_file(source)},
-    ]
+    ], key=lambda item: item['path'])
     legacy_payload = {
         'schema_version': checkpoints.SCHEMA_VERSION,
         'commit_sha': 'abc123',

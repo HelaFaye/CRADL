@@ -1073,6 +1073,22 @@ compared. Do not alter mesh generation, solver policy, timeouts, Krylov budgets 
 acceptance gates on this evidence alone.
 
 
+## 2027-01-02 run #359: fingerprint compatibility test oracle
+
+The exact-head run `53281747096` passed the KiCad 9.0 and 10.0 jobs, but the Python
+job stopped in `test_cradl_fem_checkpoints.py` at the new legacy-fingerprint equivalence
+assertion. The inventory helper sorts every path/SHA-256 entry before hashing, matching
+the original version-1 implementation's `sorted(entries, key=lambda item: item['path'])`.
+The test's separately constructed legacy reference list was still in fixture/config/source
+insertion order, so its expected payload was not canonical. The test now sorts its reference
+entries by path before hashing. This changes only the test oracle; checkpoint inputs, version-1
+fingerprint construction, restore identity checks and numerical acceptance gates are unchanged.
+
+The real cable-route/FEM job is evaluated independently. Do not infer a checkpoint-resume or
+three-level FEM pass from this test correction; compare the attempt-scoped input-inventory
+artifacts and retain the existing strict identity checks.
+
+
 ## Working rules
 
 - Keep work on `automation`; do not modify `main` or rewrite unrelated branches.
