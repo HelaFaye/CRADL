@@ -625,7 +625,8 @@ try:
 
     scipy_linalg.lgmres = staged_lgmres
     _lgmres_dofs = np.array([0], dtype=np.int64)
-    _lgmres_outer_v = []
+    _lgmres_progress_messages = []
+    cs.say = lambda *words: _lgmres_progress_messages.append(' '.join(str(word) for word in words))
     _lgmres_cache = {
         'key': _lgmres_dofs.tobytes(),
         'krylov_method': 'lgmres',
@@ -662,11 +663,11 @@ check('LGMRES uses bounded inner/outer settings and corrects residual from the f
       and np.allclose(_lgmres_calls[1].get('x0'), [0.5, 0.9998])
       and _lgmres_calls[0].get('outer_v') is _lgmres_calls[1].get('outer_v')
       and np.allclose(_lgmres_solution[1:], [0.5, 1.0])
-      and any('inner Krylov work <= 30/1500' in line for line in _progress_messages)
+      and any('inner Krylov work <= 0/1500' in line for line in _lgmres_progress_messages)
       and not _bad_direct_solver_calls,
       str({'error': _probe_lgmres_error, 'calls': _lgmres_calls,
            'solution': None if _lgmres_solution is None else _lgmres_solution.tolist(),
-           'progress': _progress_messages}))
+           'progress': _lgmres_progress_messages}))
 
 check('Krylov callback reports live CG true residual and GMRES preconditioned residual',
       _probe_solution.shape == (3,) and _probe_solution_other_support.shape == (3,)

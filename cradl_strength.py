@@ -1235,7 +1235,6 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
                 cache['krylov_method'].upper())
         resid = []
         solve_started = time.monotonic()
-        iteration = [0]
         phase_iteration = [0]
         progress_base = np.zeros_like(b)
         solver_phase = ['initial']
@@ -1244,7 +1243,6 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
         lgmres_outer_v = []
 
         def report_krylov_progress(xk):
-            iteration[0] += 1
             phase_iteration[0] += 1
             current_iteration = phase_iteration[0]
             if krylov_method == 'lgmres':
