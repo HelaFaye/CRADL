@@ -735,6 +735,39 @@ Krylov basis for fewer restart losses; the solver must still return a successful
 the independent true-residual check. CI will compare iteration progress, wall time and peak RSS.
 No convergence or memory improvement is claimed until the real level-1 run demonstrates it.
 
+## 2027-01-02 run #341: GMRES restart experiment and LGMRES follow-up
+
+Run #341 (53228192503, commit feaedb4) passed the Python suite and both KiCad jobs. Level 0
+improved from 953 GMRES iterations / 504.6 seconds at restart 20 (run #340) to 341 iterations /
+164.2 seconds at restart 100, with true relative residual 6.576e-10. Level 1 still timed out:
+after AMG setup, GMRES had completed only 50 iterations in 230.8 seconds and its preconditioned
+residual was 9.47. The level-1 hierarchy used 3,454,192 free DOFs, and the runner cgroup peak
+was about 15.3 GiB with host memory pressure and swapping. The larger restarted basis improved
+the small level but did not solve the large case within the per-level timeout.
+
+The next experiment is an explicit SciPy LGMRES fallback, enabled only for the real-case CI
+step by `CRADL_FEM_KRYLOV_METHOD=lgmres`. The application default remains GMRES unless an
+operator sets this environment variable. The strict CG path remains available only when the
+existing measured SPD criteria all pass; no sampled V-cycle result overrides the coarse-operator
+positive-definiteness check.
+
+SciPy's LGMRES callback runs once per outer cycle and receives the current full solution vector.
+Each outer cycle contains up to `inner_m=30` inner GMRES iterations; the experiment uses
+`outer_k=3` augmentation vectors and at most 50 outer cycles. That bounds inner GMRES work to
+1,500 iterations without allocating GMRES's 100-vector restart basis. The outer-cycle callback
+and `info` semantics are accounted for separately from inner iterations. Any residual correction
+reuses the original RHS, supplies the current full solution as `x0`, and carries the same
+augmentation-vector bank, while sharing the remaining 1,500-inner-iteration budget.
+
+The PyAMG hierarchy, smoothing, component-local near-nullspace, matrix-release boundary
+conditions, force/load inputs, mesh targets, and 900-second level timeout are unchanged. The
+SciPy true-residual check and independent `1e-8` acceptance gate remain mandatory. The
+unit regression checks LGMRES configuration, outer-to-inner budget accounting, and correction
+from the full solution. No LGMRES convergence, speed or memory improvement is claimed until the
+real level-1 case completes and reports its residual and peak memory.
+
+SciPy API reference: https://docs.scipy.org/doc/scipy/reference/generated/scipy.sparse.linalg.lgmres.html
+
 ## Working rules
 
 - Keep work on `automation`; do not modify `main` or rewrite unrelated branches.

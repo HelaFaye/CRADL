@@ -167,6 +167,7 @@ jobs:
             core.setOutput('results_url', process.env.ACTIONS_RESULTS_URL)
       - name: Route a real connector cable through the conformal case
         env:
+          CRADL_FEM_KRYLOV_METHOD: lgmres
           GITHUB_TOKEN: ${{ github.token }}
           ACTIONS_RUNTIME_TOKEN: ${{ steps.fem-artifact-runtime.outputs.runtime_token }}
           ACTIONS_RESULTS_URL: ${{ steps.fem-artifact-runtime.outputs.results_url }}

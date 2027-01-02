@@ -519,8 +519,17 @@ check('CG selection requires full-rank candidates and SPD coarse/V-cycle probes'
       cs.select_amg_krylov_method(True, _candidate_full, _coarse_spd, _probe_spd) == 'cg'
       and cs.select_amg_krylov_method(True, _candidate_rank_deficient, _coarse_spd, _probe_spd) == 'gmres'
       and cs.select_amg_krylov_method(True, _candidate_full, _coarse_indefinite, _probe_spd) == 'gmres'
-      and cs.select_amg_krylov_method(False, _candidate_full, _coarse_spd, _probe_spd) == 'gmres',
-      'CG only for measured SPD-compatible preconditioner')
+      and cs.select_amg_krylov_method(False, _candidate_full, _coarse_spd, _probe_spd) == 'gmres'
+      and cs.select_amg_krylov_method(False, _candidate_full, _coarse_spd, _probe_spd,
+                                       fallback_method='lgmres') == 'lgmres',
+      'CG only for measured SPD-compatible preconditioner; configurable GMRES/LGMRES fallback')
+
+check('LGMRES outer-cycle accounting never exceeds the shared inner iteration budget',
+      cs.fem_krylov_iterations_used('lgmres', 0, 1) == 0
+      and cs.fem_krylov_iterations_used('lgmres', 0, 4) == 90
+      and cs.fem_krylov_iterations_used('lgmres', 50, 50) == 1500
+      and cs.fem_krylov_iterations_used('gmres', 0, 341) == 341,
+      '50 outer cycles x 30 inner steps = 1500 maximum inner steps')
 
 check('FEM solver acceptance requires a successful status and true relative residual <= 1e-8',
       cs.fem_solver_converged(0, 9e-9)
@@ -534,6 +543,7 @@ _original_condense = skfem.condense
 _original_pyamg = sys.modules.get('pyamg')
 _original_say = cs.say
 _original_gmres = scipy_linalg.gmres
+_original_lgmres = scipy_linalg.lgmres
 _original_spsolve = scipy_linalg.spsolve
 _probe_matrix = scipy_sparse.csr_matrix([[2.0, 0.0], [0.0, 2.0]])
 _probe_rhs = np.array([1.0, 2.0])
@@ -573,6 +583,9 @@ try:
     _bad_solver_calls = []
     _bad_direct_solver_calls = []
     _probe_bad_solver_error = None
+    _lgmres_calls = []
+    _lgmres_solution = None
+    _probe_lgmres_error = None
     sys.modules['pyamg'] = SimpleNamespace(
         smoothed_aggregation_solver=lambda *args, **kwargs: _ProbeAMG())
     cs.say = lambda *words: _bad_progress_messages.append(' '.join(str(word) for word in words))
@@ -596,6 +609,34 @@ try:
             np.zeros(3), _ProbeBasis(), {'near_nullspace': np.ones((3, 6), dtype=float)})
     except RuntimeError as error:
         _probe_bad_solver_error = str(error)
+
+    def staged_lgmres(matrix, rhs, **kwargs):
+        _lgmres_calls.append(dict(kwargs))
+        callback = kwargs.get('callback')
+        if kwargs.get('x0') is None:
+            if callback is not None:
+                callback(np.zeros_like(rhs))
+                callback(np.array([0.5, 0.9998]))
+            return np.array([0.5, 0.9998]), 0
+        if callback is not None:
+            callback(np.asarray(kwargs['x0']))
+            callback(np.array([0.5, 1.0]))
+        return np.array([0.5, 1.0]), 0
+
+    scipy_linalg.lgmres = staged_lgmres
+    _lgmres_dofs = np.array([0], dtype=np.int64)
+    _lgmres_outer_v = []
+    _lgmres_cache = {
+        'key': _lgmres_dofs.tobytes(),
+        'krylov_method': 'lgmres',
+        'ml': _ProbeAMG(),
+    }
+    try:
+        _lgmres_solution = cs.solve_once(
+            scipy_sparse.eye(3, format='csr'), np.ones(3), _lgmres_dofs,
+            np.zeros(3), _ProbeBasis(), _lgmres_cache)
+    except RuntimeError as error:
+        _probe_lgmres_error = str(error)
 finally:
     skfem.condense = _original_condense
     if _original_pyamg is None:
@@ -604,7 +645,29 @@ finally:
         sys.modules['pyamg'] = _original_pyamg
     cs.say = _original_say
     scipy_linalg.gmres = _original_gmres
+    scipy_linalg.lgmres = _original_lgmres
     scipy_linalg.spsolve = _original_spsolve
+check('LGMRES uses bounded inner/outer settings and corrects residual from the full solution',
+      _probe_lgmres_error is None and _lgmres_solution is not None
+      and _lgmres_solution.shape == (3,)
+      and len(_lgmres_calls) == 2
+      and _lgmres_calls[0].get('x0') is None
+      and _lgmres_calls[0].get('maxiter') == cs.FEM_LGMRES_MAX_OUTER
+      and _lgmres_calls[0].get('inner_m') == cs.FEM_LGMRES_INNER_M
+      and _lgmres_calls[0].get('outer_k') == cs.FEM_LGMRES_OUTER_K
+      and _lgmres_calls[0].get('rtol') == cs.FEM_KRYLOV_RTOL
+      and _lgmres_calls[0].get('atol') == 0.0
+      and _lgmres_calls[1].get('maxiter') == cs.FEM_LGMRES_MAX_OUTER - 1
+      and _lgmres_calls[1].get('rtol') == cs.FEM_CORRECTION_RTOL
+      and np.allclose(_lgmres_calls[1].get('x0'), [0.5, 0.9998])
+      and _lgmres_calls[0].get('outer_v') is _lgmres_calls[1].get('outer_v')
+      and np.allclose(_lgmres_solution[1:], [0.5, 1.0])
+      and any('inner Krylov work <= 30/1500' in line for line in _progress_messages)
+      and not _bad_direct_solver_calls,
+      str({'error': _probe_lgmres_error, 'calls': _lgmres_calls,
+           'solution': None if _lgmres_solution is None else _lgmres_solution.tolist(),
+           'progress': _progress_messages}))
+
 check('Krylov callback reports live CG true residual and GMRES preconditioned residual',
       _probe_solution.shape == (3,) and _probe_solution_other_support.shape == (3,)
       and any(('initial iteration 1/1500' in line or 'residual-correction iteration 1/1500' in line)

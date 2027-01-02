@@ -89,7 +89,16 @@ AMG_MAX_COARSE = 100
 FEM_TRUE_RESIDUAL_TOL = 1e-8
 FEM_KRYLOV_RTOL = 1e-9
 FEM_CORRECTION_RTOL = 1e-2
+FEM_KRYLOV_MAX_ITERATIONS = 1500
 FEM_GMRES_RESTART = 100
+FEM_LGMRES_INNER_M = 30
+FEM_LGMRES_OUTER_K = 3
+if FEM_KRYLOV_MAX_ITERATIONS % FEM_LGMRES_INNER_M:
+    raise ValueError('FEM LGMRES inner_m must divide the shared inner-iteration budget')
+FEM_LGMRES_MAX_OUTER = FEM_KRYLOV_MAX_ITERATIONS // FEM_LGMRES_INNER_M
+FEM_KRYLOV_FALLBACK_METHOD = os.environ.get('CRADL_FEM_KRYLOV_METHOD', 'gmres').strip().lower()
+if FEM_KRYLOV_FALLBACK_METHOD not in ('gmres', 'lgmres'):
+    raise ValueError('CRADL_FEM_KRYLOV_METHOD must be gmres or lgmres')
 
 
 def fem_relative_residual(matrix, rhs, solution):
@@ -106,6 +115,18 @@ def fem_solver_converged(solve_info, true_relative_residual):
     """Require a successful Krylov status and the independently measured true residual."""
     return (solve_info == 0 and np.isfinite(true_relative_residual)
             and true_relative_residual <= FEM_TRUE_RESIDUAL_TOL)
+
+
+def fem_krylov_iterations_used(method, solve_info, callback_count):
+    """Conservatively account for inner Krylov work under the shared iteration budget."""
+    callbacks = max(0, int(callback_count))
+    if method == 'lgmres':
+        # SciPy calls back at the start of each outer cycle. A successful exit therefore
+        # has one final callback for the residual check after its last completed cycle.
+        outer_cycles = int(solve_info) if int(solve_info) > 0 else max(0, callbacks - 1)
+        return min(FEM_KRYLOV_MAX_ITERATIONS,
+                   max(0, outer_cycles) * FEM_LGMRES_INNER_M)
+    return min(FEM_KRYLOV_MAX_ITERATIONS, callbacks)
 
 
 from cradl_resins import flat, lower, modulus_of, resins, snap_length, snap_strain, strength_of  # noqa: E402,F401  (moved; names kept here)
@@ -1121,8 +1142,11 @@ def amg_preconditioner_diagnostics(ml, size):
             'finite': bool(np.all(np.isfinite(first_image)) and np.all(np.isfinite(second_image)))}
 
 
-def select_amg_krylov_method(symmetric_smoothing, candidates, coarse, probe):
-    """Select CG only when measured AMG data support its SPD preconditioner requirements."""
+def select_amg_krylov_method(symmetric_smoothing, candidates, coarse, probe,
+                             fallback_method=FEM_KRYLOV_FALLBACK_METHOD):
+    """Select CG only for measured SPD compatibility; otherwise use the configured GMRES variant."""
+    if fallback_method not in ('gmres', 'lgmres'):
+        raise ValueError('FEM Krylov fallback must be gmres or lgmres')
     return 'cg' if (
         bool(symmetric_smoothing)
         and candidates['rank'] == candidates['columns']
@@ -1130,14 +1154,14 @@ def select_amg_krylov_method(symmetric_smoothing, candidates, coarse, probe):
         and coarse['symmetry_defect'] <= 1e-10
         and probe['finite'] and probe['symmetry_defect'] <= 1e-8
         and probe['minimum_rayleigh_quotient'] > 0.0
-    ) else 'gmres'
+    ) else fallback_method
 
 
 def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
     """K u = f with u[D] = xfix[D]: algebraic multigrid (pyamg, with elasticity's rigid-body modes
     as its near-nullspace; built once per set of fixed dofs) else a direct solve"""
     from skfem import condense
-    from scipy.sparse.linalg import cg, gmres, spsolve
+    from scipy.sparse.linalg import cg, gmres, lgmres, spsolve
     try:
         import pyamg
     except ImportError:
@@ -1212,72 +1236,130 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
         resid = []
         solve_started = time.monotonic()
         iteration = [0]
+        phase_iteration = [0]
         progress_base = np.zeros_like(b)
         solver_phase = ['initial']
 
         krylov_method = cache.get('krylov_method', 'cg')
+        lgmres_outer_v = []
 
         def report_krylov_progress(xk):
             iteration[0] += 1
-            current_iteration = iteration[0]
-            if current_iteration == 1 or current_iteration % 10 == 0:
+            phase_iteration[0] += 1
+            current_iteration = phase_iteration[0]
+            if krylov_method == 'lgmres':
+                # SciPy invokes this callback before each outer cycle, not after each
+                # inner GMRES step. xk is the complete current solution (including x0).
+                completed_cycles = max(0, current_iteration - 1)
+                if current_iteration == 1 or completed_cycles % 5 == 0:
+                    work = min(FEM_KRYLOV_MAX_ITERATIONS,
+                               completed_cycles * FEM_LGMRES_INNER_M)
+                    true_residual = fem_relative_residual(A, b, np.asarray(xk))
+                    say('    FEM: LGMRES %s outer cycles %d/%d; inner Krylov work <= %d/%d; '
+                        'true relative residual %.3e; elapsed %.1f s' %
+                        (solver_phase[0], completed_cycles, FEM_LGMRES_MAX_OUTER,
+                         work, FEM_KRYLOV_MAX_ITERATIONS, true_residual,
+                         time.monotonic() - solve_started))
+            elif current_iteration == 1 or current_iteration % 10 == 0:
                 if np.isscalar(xk):
                     # SciPy GMRES callback_type='legacy' reports the preconditioned residual norm.
-                    say('    FEM: %s %s iteration %d/1500; preconditioned relative residual %.3e; elapsed %.1f s'
-                        % (krylov_method.upper(), solver_phase[0], current_iteration, float(xk),
+                    say('    FEM: %s %s iteration %d/%d; preconditioned relative residual %.3e; elapsed %.1f s'
+                        % (krylov_method.upper(), solver_phase[0], current_iteration,
+                           FEM_KRYLOV_MAX_ITERATIONS, float(xk),
                            time.monotonic() - solve_started))
                 else:
                     true_residual = fem_relative_residual(A, b, progress_base + np.asarray(xk))
-                    say('    FEM: %s %s iteration %d/1500; true relative residual %.3e; elapsed %.1f s'
-                        % (krylov_method.upper(), solver_phase[0], current_iteration, true_residual,
+                    say('    FEM: %s %s iteration %d/%d; true relative residual %.3e; elapsed %.1f s'
+                        % (krylov_method.upper(), solver_phase[0], current_iteration,
+                           FEM_KRYLOV_MAX_ITERATIONS, true_residual,
                            time.monotonic() - solve_started))
 
-        # Keep the PyAMG hierarchy as the V-cycle preconditioner, but run the Krylov method
-        # through SciPy so its stopping test is ||b - A x|| / ||b||, not PyAMG's
-        # preconditioned GMRES residual history. The legacy callback mode preserves maxiter
-        # as an inner-iteration count instead of restart cycles.
-        iterative_solver = cg if krylov_method == 'cg' else gmres
-        solver_options = ({'callback_type': 'legacy', 'restart': FEM_GMRES_RESTART}
-                         if krylov_method == 'gmres' else {})
         preconditioner = cache['ml'].aspreconditioner(cycle='V')
-        say('    FEM: starting %s solve (rtol=%.0e, true residual gate=%.0e, '
-            'maxiter=1500, restart=%s)' %
-            (krylov_method.upper(), FEM_KRYLOV_RTOL, FEM_TRUE_RESIDUAL_TOL,
-             FEM_GMRES_RESTART if krylov_method == 'gmres' else 'n/a'))
-        s1, solve_info = iterative_solver(
-            A, b, M=preconditioner, rtol=FEM_KRYLOV_RTOL, atol=0.0, maxiter=1500,
-            callback=report_krylov_progress, **solver_options)
+        if krylov_method == 'lgmres':
+            say('    FEM: starting LGMRES (rtol=%.0e, true residual gate=%.0e, '
+                'inner budget=%d, inner_m=%d, outer cycles=%d, outer_k=%d)' %
+                (FEM_KRYLOV_RTOL, FEM_TRUE_RESIDUAL_TOL,
+                 FEM_KRYLOV_MAX_ITERATIONS, FEM_LGMRES_INNER_M,
+                 FEM_LGMRES_MAX_OUTER, FEM_LGMRES_OUTER_K))
+            s1, solve_info = lgmres(
+                A, b, x0=None, M=preconditioner,
+                rtol=FEM_KRYLOV_RTOL, atol=0.0,
+                maxiter=FEM_LGMRES_MAX_OUTER,
+                inner_m=FEM_LGMRES_INNER_M, outer_k=FEM_LGMRES_OUTER_K,
+                outer_v=lgmres_outer_v, callback=report_krylov_progress)
+            iterations_used = fem_krylov_iterations_used(
+                'lgmres', solve_info, phase_iteration[0])
+            say('    FEM: LGMRES initial solve returned (outer cycles=%d, inner Krylov work <= %d/%d, '
+                'info=%s, true relative residual=%.3e, required <= %.1e, elapsed %.1f s)' %
+                (iterations_used // FEM_LGMRES_INNER_M, iterations_used,
+                 FEM_KRYLOV_MAX_ITERATIONS, solve_info, fem_relative_residual(A, b, s1),
+                 FEM_TRUE_RESIDUAL_TOL, time.monotonic() - solve_started))
+        else:
+            iterative_solver = cg if krylov_method == 'cg' else gmres
+            solver_options = ({'callback_type': 'legacy', 'restart': FEM_GMRES_RESTART}
+                             if krylov_method == 'gmres' else {})
+            say('    FEM: starting %s solve (rtol=%.0e, true residual gate=%.0e, '
+                'maxiter=%d, restart=%s)' %
+                (krylov_method.upper(), FEM_KRYLOV_RTOL, FEM_TRUE_RESIDUAL_TOL,
+                 FEM_KRYLOV_MAX_ITERATIONS,
+                 FEM_GMRES_RESTART if krylov_method == 'gmres' else 'n/a'))
+            s1, solve_info = iterative_solver(
+                A, b, M=preconditioner, rtol=FEM_KRYLOV_RTOL, atol=0.0,
+                maxiter=FEM_KRYLOV_MAX_ITERATIONS,
+                callback=report_krylov_progress, **solver_options)
+            iterations_used = fem_krylov_iterations_used(
+                krylov_method, solve_info, phase_iteration[0])
+            say('    FEM: %s initial solve returned (iterations=%d, info=%s, '
+                'true relative residual=%.3e, required <= %.1e, elapsed %.1f s)' %
+                (krylov_method.upper(), iterations_used, solve_info,
+                 fem_relative_residual(A, b, s1), FEM_TRUE_RESIDUAL_TOL,
+                 time.monotonic() - solve_started))
         true_relative_residual = fem_relative_residual(A, b, s1)
-        say('    FEM: %s initial solve returned (iterations=%d, info=%s, '
-            'true relative residual=%.3e, required <= %.1e, elapsed %.1f s)'
-            % (krylov_method.upper(), iteration[0], solve_info, true_relative_residual,
-               FEM_TRUE_RESIDUAL_TOL, time.monotonic() - solve_started))
 
         # Krylov recurrences can drift slightly from a freshly recomputed b - A x.
-        # Correct that residual with the same operator/preconditioner and account for every
-        # correction iteration against the original 1,500-iteration budget.
+        # A correction always shares the original global inner-iteration budget.
         if solve_info == 0 and np.isfinite(true_relative_residual) and (
-                true_relative_residual > FEM_TRUE_RESIDUAL_TOL and iteration[0] < 1500):
-            residual_rhs = b - A @ s1
-            remaining_iterations = 1500 - iteration[0]
-            progress_base = np.asarray(s1, dtype=float)
+                true_relative_residual > FEM_TRUE_RESIDUAL_TOL
+                and iterations_used < FEM_KRYLOV_MAX_ITERATIONS):
+            remaining_iterations = FEM_KRYLOV_MAX_ITERATIONS - iterations_used
+            phase_iteration[0] = 0
             solver_phase[0] = 'residual-correction'
             say('    FEM: true residual %.3e remains above %.1e; solving residual correction '
-                '(rtol=%.0e, remaining iteration budget=%d)' %
+                '(rtol=%.0e, remaining inner-iteration budget=%d)' %
                 (true_relative_residual, FEM_TRUE_RESIDUAL_TOL,
                  FEM_CORRECTION_RTOL, remaining_iterations))
-            correction, correction_info = iterative_solver(
-                A, residual_rhs, M=preconditioner, rtol=FEM_CORRECTION_RTOL, atol=0.0,
-                maxiter=remaining_iterations, callback=report_krylov_progress,
-                **solver_options)
-            s1 = s1 + correction
-            solve_info = correction_info
+            if krylov_method == 'lgmres':
+                remaining_outer = remaining_iterations // FEM_LGMRES_INNER_M
+                if remaining_outer:
+                    correction, correction_info = lgmres(
+                        A, b, x0=s1, M=preconditioner,
+                        rtol=FEM_CORRECTION_RTOL, atol=0.0,
+                        maxiter=remaining_outer,
+                        inner_m=FEM_LGMRES_INNER_M, outer_k=FEM_LGMRES_OUTER_K,
+                        outer_v=lgmres_outer_v, callback=report_krylov_progress)
+                    correction_iterations = fem_krylov_iterations_used(
+                        'lgmres', correction_info, phase_iteration[0])
+                    s1 = correction
+                    iterations_used += correction_iterations
+                    solve_info = correction_info
+            else:
+                residual_rhs = b - A @ s1
+                progress_base = np.asarray(s1, dtype=float)
+                correction, correction_info = iterative_solver(
+                    A, residual_rhs, M=preconditioner, rtol=FEM_CORRECTION_RTOL, atol=0.0,
+                    maxiter=remaining_iterations, callback=report_krylov_progress,
+                    **solver_options)
+                correction_iterations = fem_krylov_iterations_used(
+                    krylov_method, correction_info, phase_iteration[0])
+                s1 = s1 + correction
+                iterations_used += correction_iterations
+                solve_info = correction_info
             true_relative_residual = fem_relative_residual(A, b, s1)
-            say('    FEM: %s residual correction returned (total iterations=%d, info=%s, '
-                'true relative residual=%.3e, required <= %.1e, elapsed %.1f s)'
-                % (krylov_method.upper(), iteration[0], correction_info,
-                   true_relative_residual, FEM_TRUE_RESIDUAL_TOL,
-                   time.monotonic() - solve_started))
+            say('    FEM: %s residual correction returned (total inner iterations=%d, info=%s, '
+                'true relative residual=%.3e, required <= %.1e, elapsed %.1f s)' %
+                (krylov_method.upper(), iterations_used, solve_info,
+                 true_relative_residual, FEM_TRUE_RESIDUAL_TOL,
+                 time.monotonic() - solve_started))
 
         if not fem_solver_converged(solve_info, true_relative_residual):
             raise RuntimeError('FEM Krylov solve failed true relative residual gate or solver status '
