@@ -658,6 +658,23 @@ check('AMG smoother tracer preserves callbacks, times pre/post phases and avoids
            'calls': _smoother_trace_calls, 'stats': _smoother_stats,
            'messages': _smoother_trace_messages}))
 
+
+_missing_smoother_trace = {'operators': {}, 'active': None}
+_missing_smoother_error = None
+try:
+    cs.fem_traced_amg_smoothers(
+        SimpleNamespace(levels=[SimpleNamespace(A=scipy_sparse.eye(1)),
+                                SimpleNamespace(A=scipy_sparse.eye(1))]),
+        _missing_smoother_trace)
+except Exception as error:
+    _missing_smoother_error = str(error)
+check('AMG smoother tracer tolerates lightweight hierarchy levels without smoother hooks',
+      _missing_smoother_error is None
+      and _missing_smoother_trace.get('smoothers') == {}
+      and _missing_smoother_trace.get('wrapped') == set(),
+      str({'error': _missing_smoother_error, 'trace': _missing_smoother_trace}))
+
+
 _original_condense = skfem.condense
 _original_pyamg = sys.modules.get('pyamg')
 _original_say = cs.say

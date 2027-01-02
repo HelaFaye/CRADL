@@ -565,7 +565,8 @@ def fem_traced_amg_smoothers(ml, trace, log_interval=10):
             marker = (id(level), phase)
             original = getattr(level, phase, None)
             if not callable(original):
-                raise ValueError('AMG level %d has no callable %s' % (level_index, phase))
+                # Lightweight solver doubles need not expose PyAMG's level smoother hooks.
+                continue
             if marker in wrapped:
                 continue
             stats = smoothers.setdefault(label, {
