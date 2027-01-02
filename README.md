@@ -35,6 +35,18 @@ own case's numbers in `hw/carrier-touch/cradl.json`. Licensed GPL-3.0, as gbagat
 
 A KiCad plugin and window for CRADL are planned: `doc/PLUGIN.md`.
 
+## Shared engineering foundation (planned)
+
+The shared, domain-neutral engineering foundation being explored for CRADL and GOSMR has **CIVOR** as its preferred provisional name. **Crossbrace** remains the temporary internal codename while naming and namespace review continues. This is an architectural planning label, not a public product commitment: no shared runtime, package namespace, or standalone repository has been established.
+
+The proposed common layer is limited to reusable geometry and topology primitives, units and coordinate frames, transforms, tolerance and constraint primitives, computational operations, validation, provenance, and neutral CAD/board interchange. **CRADL owns** enclosure synthesis, conformal relief, mechanical design rules, cable routing, structural optimization, and FEM workflows. **GOSMR owns** optical and thermal feature semantics, raster and micro-relief synthesis, and printer-specific adapters and workflows. Neither application should become a dependency of the shared layer; the layer should not absorb application workflows or AI orchestration.
+
+Implementation status must remain distinct from domain ownership. Cable routing belongs to CRADL's domain, but its current implementation is on the separate `automation` branch, not `main`: main commit `87eb38c` removed connector-face resolution, cable-envelope generation, route integration, and associated collision/reporting paths from `cradl_case.py`. The automation implementation and its verification work require separate reconciliation before cable routing can be described as part of the current `main` implementation. This CIVOR planning change does not merge or alter that code.
+
+The current KiCad paths are not yet a shared runtime contract: CRADL independently reads `.kicad_pcb` through `cradl_kicad.py`, while GOSMR produces a versioned IPC manifest that CRADL does not yet consume. The next gate is a neutral board/geometry representation and cross-consumer parity tests using the same source-board fixtures, before common-code extraction. See [GOSMR's architecture note](https://github.com/HelaFaye/GOSMR/blob/main/docs/architecture.md) for the current integration state.
+
+The working expansion is **Coordinate Interoperability, Validation, Operations, and References**, with “Operations” meaning reusable computational operations. The expansion remains provisional while we ensure geometry and topology are adequately represented. CIVOR is a coined project acronym; it is not claimed as a translation or derivation of *chivor* or *cīvara*.
+
 ## The method
 
 The name (24 December 2026) for how gbagate's touch carrier and its case
