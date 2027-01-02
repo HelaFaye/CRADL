@@ -1425,6 +1425,12 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
                 os.environ.get('CRADL_FEM_ITERATE_CHECKPOINT_METADATA', '{}'))
             if not isinstance(iterate_metadata, dict):
                 raise ValueError('iterate checkpoint identity metadata must be an object')
+            # Canonicalize the condensed matrix once, then reuse this CSR storage for
+            # fingerprinting and AMG construction rather than allocating another copy.
+            A = A.tocsr(copy=False)
+            if not getattr(A, 'has_canonical_format', False):
+                A.sum_duplicates()
+                A.sort_indices()
             iterate_system_hash = cradl_fem_iterate.system_fingerprint(A, b)
             say('    FEM: restart system fingerprint ready (%s)' % iterate_system_hash[:16])
         except (OSError, TypeError, ValueError) as error:

@@ -859,19 +859,31 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                 manifest_path = os.path.join(checkpoint_dir, cradl_fem_iterate.MANIFEST_FILE)
                 if not os.path.isfile(manifest_path):
                     return
-                manifest = cradl_fem_iterate.validate_checkpoint(
-                    checkpoint_dir, expected=metadata)
-                cycle = manifest['completed_outer_cycles']
-                if cycle <= state['uploaded_cycle']:
-                    return
-                stage_dir = os.path.join(T, 'fem-iterate-upload-%d-%d' % (level, cycle))
+                stage_dir = os.path.join(T, 'fem-iterate-upload-%d' % level)
                 if os.path.isdir(stage_dir):
                     shutil.rmtree(stage_dir)
                 os.makedirs(stage_dir)
-                shutil.copy2(manifest_path, os.path.join(stage_dir, 'checkpoint.json'))
+                # Copy the atomically replaced manifest first. Its immutable payload name
+                # makes the two-file staging pair consistent even if the child advances.
+                staged_manifest_path = os.path.join(stage_dir, 'checkpoint.json')
+                shutil.copy2(manifest_path, staged_manifest_path)
+                with open(staged_manifest_path, encoding='utf-8') as stream:
+                    manifest_hint = json.load(stream)
+                cycle_hint = manifest_hint.get('completed_outer_cycles')
+                payload_name = manifest_hint.get('checkpoint_file')
+                if (isinstance(cycle_hint, bool) or not isinstance(cycle_hint, int)
+                        or not isinstance(payload_name, str)
+                        or not cradl_fem_iterate.PAYLOAD_PATTERN.fullmatch(payload_name)):
+                    raise ValueError('FEM iterate snapshot manifest has an invalid cycle or payload')
+                if cycle_hint <= state['uploaded_cycle']:
+                    shutil.rmtree(stage_dir, ignore_errors=True)
+                    return
                 shutil.copy2(
-                    os.path.join(checkpoint_dir, manifest['checkpoint_file']),
-                    os.path.join(stage_dir, manifest['checkpoint_file']))
+                    os.path.join(checkpoint_dir, payload_name),
+                    os.path.join(stage_dir, payload_name))
+                manifest = cradl_fem_iterate.validate_checkpoint(
+                    stage_dir, expected=metadata)
+                cycle = manifest['completed_outer_cycles']
                 state['upload_number'] += 1
                 artifact_name = (
                     'cradl-fem-iterate-v1-%s-level-%d-attempt-%d-cycle-%06d-upload-%03d'
@@ -887,6 +899,8 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                 state['uploaded_cycle'] = cycle
                 print('FEM level %d LGMRES iterate artifact uploaded: outer cycle %d, %s.' %
                       (level, cycle, artifact_name), flush=True)
+                shutil.rmtree(stage_dir, ignore_errors=True)
+
             def worker():
                 while not stopped.is_set():
                     try:
@@ -911,9 +925,9 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
             if uploader is None:
                 return
             uploader['stop'].set()
-            uploader['thread'].join(timeout=330)
+            uploader['thread'].join(timeout=620)
             if uploader['thread'].is_alive():
-                print('FEM LGMRES snapshot upload thread did not finish within 330 seconds.',
+                print('FEM LGMRES snapshot upload thread did not finish within 620 seconds.',
                       flush=True)
 
         fem_levels = []

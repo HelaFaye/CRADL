@@ -7,10 +7,9 @@ fingerprint of the rebuilt condensed matrix and right-hand side is required.
 """
 import hashlib
 import json
+import math
 import os
 import re
-
-import numpy as np
 
 SCHEMA_VERSION = 1
 CHECKPOINT_TYPE = 'lgmres-iterate'
@@ -38,6 +37,7 @@ def _digest_array(digest, label, values):
 
 def system_fingerprint(matrix, rhs):
     """Hash the exact canonical CSR matrix and RHS, without copying canonical data."""
+    import numpy as np
     if not callable(getattr(matrix, 'tocsr', None)):
         raise TypeError('restart fingerprint requires a SciPy sparse matrix')
     csr = matrix.tocsr(copy=False)
@@ -121,7 +121,7 @@ def validate_checkpoint(checkpoint_dir, expected=None, attempt_before=None):
         raise ValueError('FEM iterate checkpoint vector size is invalid')
     residual = manifest.get('true_relative_residual')
     if (isinstance(residual, bool) or not isinstance(residual, (int, float))
-            or not np.isfinite(float(residual)) or residual < 0):
+            or not math.isfinite(float(residual)) or residual < 0):
         raise ValueError('FEM iterate checkpoint true residual is invalid')
     checksum = manifest.get('checkpoint_sha256')
     if not isinstance(checksum, str) or len(checksum) != 64 or any(
@@ -140,6 +140,7 @@ def validate_checkpoint(checkpoint_dir, expected=None, attempt_before=None):
 def write_checkpoint(checkpoint_dir, solution, outer_v, metadata, solver,
                      system_hash, completed_outer_cycles, true_relative_residual):
     """Atomically persist one complete outer-iteration boundary."""
+    import numpy as np
     required = ('commit_sha', 'run_id', 'attempt', 'level', 'profile',
                 'input_fingerprint', 'runtime_signature')
     if not isinstance(metadata, dict) or any(key not in metadata for key in required):
@@ -231,6 +232,7 @@ def write_checkpoint(checkpoint_dir, solution, outer_v, metadata, solver,
 
 def load_checkpoint(checkpoint_dir, expected, solver, system_hash, attempt_before=None):
     """Restore the solution and LGMRES augmentation directions after system verification."""
+    import numpy as np
     manifest = validate_checkpoint(
         checkpoint_dir, expected=expected, attempt_before=attempt_before)
     if manifest.get('solver') != solver:
