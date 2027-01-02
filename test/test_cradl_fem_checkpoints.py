@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Focused integrity tests for reusable CI FEM level checkpoints."""
+import hashlib
 import json
 import os
 import sys
@@ -56,6 +57,22 @@ with tempfile.TemporaryDirectory(prefix='cradl-fem-checkpoint-test-') as tempora
     fingerprint_again = checkpoints.input_fingerprint(
         fixture, config, source_paths, 'abc123', runtime)
     check('input fingerprint is deterministic', fingerprint == fingerprint_again)
+    legacy_entries = [
+        {'path': 'fixture/case.step',
+         'sha256': checkpoints.sha256_file(os.path.join(fixture, 'case.step'))},
+        {'path': 'fem-config/cable.cradl.json', 'sha256': checkpoints.sha256_file(config)},
+        {'path': 'source/cradl_strength.py', 'sha256': checkpoints.sha256_file(source)},
+    ]
+    legacy_payload = {
+        'schema_version': checkpoints.SCHEMA_VERSION,
+        'commit_sha': 'abc123',
+        'runtime': runtime,
+        'inputs': legacy_entries,
+    }
+    legacy_fingerprint = hashlib.sha256(json.dumps(
+        legacy_payload, sort_keys=True, separators=(',', ':')).encode('utf-8')).hexdigest()
+    check('diagnostic inventory preserves the exact prior version-1 aggregate fingerprint',
+          fingerprint == legacy_fingerprint)
     inventory = checkpoints.input_inventory(
         fixture, config, source_paths, 'abc123', runtime)
     inventory_again = checkpoints.input_inventory(

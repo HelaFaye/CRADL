@@ -64,8 +64,8 @@ def input_inventory(case_dir, config_path, source_paths, commit_sha, runtime):
     entries = []
 
     def append_entry(label, path):
-        if os.path.islink(path) or not os.path.isfile(path):
-            raise ValueError('Checkpoint input is not a regular file: %s' % path)
+        if not os.path.isfile(path):
+            raise FileNotFoundError('Missing checkpoint input: %s' % path)
         entries.append({
             'path': label,
             'size_bytes': os.path.getsize(path),
