@@ -59,36 +59,62 @@ print(json.dumps({
     return json.loads(completed.stdout)
 
 
-def input_fingerprint(case_dir, config_path, source_paths, commit_sha, runtime):
+def input_inventory(case_dir, config_path, source_paths, commit_sha, runtime):
+    """Return deterministic per-file digests plus the unchanged aggregate identity hash."""
     entries = []
+
+    def append_entry(label, path):
+        if os.path.islink(path) or not os.path.isfile(path):
+            raise ValueError('Checkpoint input is not a regular file: %s' % path)
+        entries.append({
+            'path': label,
+            'size_bytes': os.path.getsize(path),
+            'sha256': sha256_file(path),
+        })
+
     for root, dirs, files in os.walk(case_dir):
         dirs[:] = sorted(name for name in dirs if name not in ('.git', '__pycache__'))
         for name in sorted(files):
-            if name in EXCLUDED_OUTPUTS or re.fullmatch(r'strength\.level-\d+\.json', name):
+            if name in EXCLUDED_OUTPUTS or re.fullmatch(r'strength\\.level-\\d+\\.json', name):
                 continue
             path = os.path.join(root, name)
             if os.path.islink(path) or not os.path.isfile(path):
                 continue
-            entries.append({
-                'path': 'fixture/' + os.path.relpath(path, case_dir).replace(os.sep, '/'),
-                'sha256': sha256_file(path),
-            })
-    entries.append({
-        'path': 'fem-config/' + os.path.basename(config_path),
-        'sha256': sha256_file(config_path),
-    })
+            append_entry(
+                'fixture/' + os.path.relpath(path, case_dir).replace(os.sep, '/'), path)
+
+    append_entry('fem-config/' + os.path.basename(config_path), config_path)
     for label, path in sorted(source_paths.items()):
         if not os.path.isfile(path):
             raise FileNotFoundError('Missing checkpoint source input %s: %s' % (label, path))
-        entries.append({'path': 'source/' + label, 'sha256': sha256_file(path)})
+        append_entry('source/' + label, path)
+
+    entries.sort(key=lambda item: item['path'])
+    # Preserve the exact version-1 fingerprint payload. The extra file sizes belong
+    # only to the diagnostic inventory and cannot change checkpoint compatibility.
+    fingerprint_inputs = [
+        {'path': entry['path'], 'sha256': entry['sha256']} for entry in entries
+    ]
     payload = {
         'schema_version': SCHEMA_VERSION,
         'commit_sha': str(commit_sha),
         'runtime': runtime,
-        'inputs': sorted(entries, key=lambda item: item['path']),
+        'inputs': fingerprint_inputs,
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(',', ':')).encode('utf-8')
-    return hashlib.sha256(encoded).hexdigest()
+    return {
+        'schema_version': SCHEMA_VERSION,
+        'commit_sha': str(commit_sha),
+        'runtime': runtime,
+        'fingerprint': hashlib.sha256(encoded).hexdigest(),
+        'input_count': len(entries),
+        'inputs': entries,
+    }
+
+
+def input_fingerprint(case_dir, config_path, source_paths, commit_sha, runtime):
+    """Return the strict aggregate identity hash used by checkpoint restore."""
+    return input_inventory(case_dir, config_path, source_paths, commit_sha, runtime)['fingerprint']
 
 
 def validate_strength_report(report, level):

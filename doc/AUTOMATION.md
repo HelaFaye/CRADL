@@ -1023,6 +1023,56 @@ budget without changing `rtol=1e-9`, the independent `1e-8` true-residual gate, 
 1,500-inner-iteration budget, mesh sizes, loads, or physical acceptance criteria. The uploader
 also treats subprocess timeouts as retryable upload errors.
 
+
+## 2027-01-02 run #355: early checkpoints work; retry identity mismatch blocks resume
+
+Run #355 (`53272401608`, commit `3f7736ea3aeb6db00e8119c3f37ab54d75849a6d`,
+attempt 2) passed the Python suite, all planted mutation checks, package creation, and the
+KiCad 9.0 and 10.0 live-plugin jobs. The real cable-route/FEM job passed geometry preflight
+and level 0, then timed out in level 1. The only failing CI gate was the real-case FEM job.
+
+Level 0 completed in 179.3 seconds after 17 LGMRES outer cycles (at most 510 of the shared
+1,500 inner iterations), with `info=0` and independently recomputed true relative residual
+`9.696e-10`, below the unchanged `1e-8` acceptance gate. The solver's internal target
+remains `rtol=1e-9`. This does not establish refined-level or three-level convergence.
+
+The level-1 matrix had 3,454,192 free DOFs. Attempt 1 reached three outer cycles and a true
+relative residual of `1.753e+00` at its last reported progress point; attempt 2 reached four
+cycles and `4.581e-01` after 468.8 seconds of LGMRES execution. In attempt 2, 125 AMG
+V-cycles consumed 422.1 seconds (3.4 seconds mean, 3.8 seconds maximum), while 125 fine
+operator matvecs consumed 35.5 seconds. The whole-level 900-second limit expired before a
+level-1 solve passed its residual gate. Level 2 and the three-level stress/deflection
+convergence checks remain unverified.
+
+During attempt 2 the process reached 13,293.3 MiB peak RSS and the service cgroup reached
+14,874 MiB peak; swap remained zero and no cgroup OOM or OOM-kill event was recorded.
+This remains a time/convergence problem, not evidence of an out-of-memory termination.
+
+The early-cycle callback snapshots are now captured: attempt 1 produced level-0 cycles
+1, 2, 5, 10 and 15 plus level-1 cycles 1–3; attempt 2 produced level-1 cycles 1–4. Their
+payloads were separately checksum- and shape-validated. However, attempt 2 rejected the
+prior completed level-0 checkpoint and prior level-0/level-1 iterate snapshots because the
+aggregate `input_fingerprint` did not match. The attempt-1 and attempt-2 level-0 fingerprints
+were respectively
+`3536c06c39a850bdd0ded97dae5fd0e428f85b1c5060f76bb562653998cd4a17` and
+`c3525f7420ee70df8943d2e94e0141e0f64e7208848f80f058ce4a3e946f6aed`. Commit, runtime
+signature and pinned package versions matched, but the former inventory format exposed only
+the aggregate hash. The specific differing file was therefore not established, and no
+matrix/RHS equivalence claim is made.
+
+The follow-up records a deterministic per-file inventory of every fingerprint contributor:
+relative path, byte size and SHA-256 for copied case outputs, FEM configuration and each
+pinned source file. The version-1 aggregate hash is deliberately computed from the same
+path/SHA-256 pairs as before, so the diagnostic byte-size field does not change checkpoint
+identity semantics. CI uploads this JSON inventory as a separate attempt-scoped artifact;
+upload failure is diagnostic-only and never bypasses or weakens restore validation. The
+next comparison must identify the changed path(s), then separately establish whether
+differences are semantically relevant before any normalization is considered. Only after
+matching source-input identity should the rebuilt condensed matrix/RHS fingerprint be
+compared. Do not alter mesh generation, solver policy, timeouts, Krylov budgets or physical
+acceptance gates on this evidence alone.
+
+
 ## Working rules
 
 - Keep work on `automation`; do not modify `main` or rewrite unrelated branches.

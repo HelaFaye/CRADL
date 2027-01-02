@@ -51,6 +51,28 @@ with tempfile.TemporaryDirectory(prefix='cradl-fem-checkpoint-test-') as tempora
     fingerprint_again = checkpoints.input_fingerprint(
         fixture, config, source_paths, 'abc123', runtime)
     check('input fingerprint is deterministic', fingerprint == fingerprint_again)
+    inventory = checkpoints.input_inventory(
+        fixture, config, source_paths, 'abc123', runtime)
+    inventory_again = checkpoints.input_inventory(
+        fixture, config, source_paths, 'abc123', runtime)
+    inventory_by_path = {item['path']: item for item in inventory['inputs']}
+    check('per-file input inventory is deterministic and retains the aggregate identity',
+          inventory == inventory_again and inventory['fingerprint'] == fingerprint
+          and checkpoints.input_fingerprint(
+              fixture, config, source_paths, 'abc123', runtime) == fingerprint)
+    check('per-file inventory is sorted and records fixture, config and source provenance',
+          list(inventory_by_path) == sorted(inventory_by_path)
+          and set(inventory_by_path) == {
+              'fixture/case.step', 'fem-config/cable.cradl.json',
+              'source/cradl_strength.py'})
+    check('per-file inventory records exact byte sizes and SHA-256 digests',
+          inventory_by_path['fixture/case.step']['size_bytes'] == len(b'case geometry')
+          and inventory_by_path['fixture/case.step']['sha256']
+          == checkpoints.sha256_file(os.path.join(fixture, 'case.step'))
+          and inventory_by_path['fem-config/cable.cradl.json']['size_bytes']
+          == os.path.getsize(config)
+          and inventory_by_path['source/cradl_strength.py']['sha256']
+          == checkpoints.sha256_file(source))
     profile = checkpoints.level_profile(1)
     check('CI profile values remain pinned to the test mesh schedule',
           abs(profile['global_size_mm'] - 1.28) < 1e-12

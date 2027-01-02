@@ -721,7 +721,7 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
         artifact_modules = os.environ.get('CRADL_ACTIONS_ARTIFACT_NODE_MODULES')
         artifact_script = os.path.join(ROOT, 'tools', 'cradl_fem_artifacts.cjs')
         node = shutil.which('node')
-        input_fingerprint = fem_checkpoints.input_fingerprint(
+        input_inventory = fem_checkpoints.input_inventory(
             fem_out, fem_config_path,
             {
                 'test/test_cradl_cable_route.py': __file__,
@@ -734,12 +734,44 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                 'tools/cradl_fem_artifacts.cjs': artifact_script,
             },
             commit_sha, runtime_signature)
+        input_fingerprint = input_inventory['fingerprint']
         artifact_enabled = bool(
             run_id and os.environ.get('GITHUB_REPOSITORY')
             and os.environ.get('GITHUB_TOKEN') and artifact_modules
             and os.path.isdir(artifact_modules) and node and os.path.isfile(artifact_script))
         if os.environ.get('GITHUB_ACTIONS') == 'true' and not artifact_enabled:
             raise RuntimeError('GitHub Actions FEM checkpoint client is not configured.')
+
+        print('FEM input inventory: %d files; aggregate fingerprint %s.' %
+              (input_inventory['input_count'], input_fingerprint), flush=True)
+        if artifact_enabled:
+            inventory_dir = os.path.join(T, 'fem-input-inventory')
+            os.makedirs(inventory_dir, exist_ok=True)
+            inventory_payload = dict(input_inventory)
+            inventory_payload.update({'run_id': str(run_id), 'attempt': attempt})
+            inventory_path = os.path.join(inventory_dir, 'input-inventory.json')
+            temporary_inventory_path = inventory_path + '.tmp'
+            with open(temporary_inventory_path, 'w', encoding='utf-8') as stream:
+                json.dump(inventory_payload, stream, indent=2, sort_keys=True)
+                stream.write('\\n')
+            os.replace(temporary_inventory_path, inventory_path)
+            inventory_artifact = (
+                'cradl-fem-input-inventory-v1-%s-attempt-%d' % (commit_sha, attempt))
+            try:
+                uploaded = subprocess.run(
+                    [node, artifact_script, 'upload', inventory_artifact,
+                     inventory_dir, 'input-inventory.json'],
+                    capture_output=True, text=True, timeout=300)
+                if uploaded.returncode:
+                    print('FEM input inventory artifact upload failed; continuing with strict '
+                          'checkpoint identity: %s %s' %
+                          (uploaded.stdout[-800:], uploaded.stderr[-800:]), flush=True)
+                else:
+                    print('FEM input inventory artifact uploaded as %s.' %
+                          inventory_artifact, flush=True)
+            except subprocess.SubprocessError as error:
+                print('FEM input inventory artifact upload failed; continuing with strict '
+                      'checkpoint identity: %s' % error, flush=True)
 
         def restore_fem_checkpoint(level, profile):
             if not artifact_enabled:
