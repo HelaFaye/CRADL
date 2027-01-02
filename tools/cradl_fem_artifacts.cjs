@@ -36,24 +36,34 @@ async function main() {
       ', ' + response.size + ' bytes\n');
     return;
   }
-  if (command === 'download') {
+  if (command === 'download' || command === 'download-iterate') {
     const [namePrefix, currentAttemptText, destination] = args;
     const currentAttempt = Number(currentAttemptText);
     if (!namePrefix || !Number.isInteger(currentAttempt) || !destination) {
-      throw new Error('usage: download NAME_PREFIX CURRENT_ATTEMPT DESTINATION');
+      throw new Error('usage: download[-iterate] NAME_PREFIX CURRENT_ATTEMPT DESTINATION');
     }
     const lookup = findBy();
     const listed = await client.listArtifacts({ findBy: lookup });
     const candidates = listed.artifacts
       .map(item => {
-        const match = item.name.match(/-attempt-(\d+)$/);
-        return match ? { ...item, attempt: Number(match[1]) } : null;
+        const match = command === 'download-iterate'
+          ? item.name.match(/-attempt-([0-9]+)-cycle-([0-9]+)(?:-upload-([0-9]+))?$/)
+          : item.name.match(/-attempt-([0-9]+)$/);
+        return match ? {
+          ...item,
+          attempt: Number(match[1]),
+          cycle: command === 'download-iterate' ? Number(match[2]) : 0,
+          upload: command === 'download-iterate' ? Number(match[3] || 0) : 0,
+        } : null;
       })
       .filter(item => item && item.name.startsWith(namePrefix) && item.attempt < currentAttempt)
       .sort((left, right) =>
-        right.attempt - left.attempt || Number(right.id) - Number(left.id));
+        right.attempt - left.attempt ||
+        right.cycle - left.cycle ||
+        right.upload - left.upload ||
+        Number(right.id) - Number(left.id));
     if (!candidates.length) {
-      process.stdout.write('No prior-attempt artifact found for ' + namePrefix + '\n');
+      process.stdout.write('No prior-attempt artifact found for ' + namePrefix + '\\n');
       process.exitCode = 3;
       return;
     }
@@ -63,10 +73,11 @@ async function main() {
       findBy: lookup,
     });
     process.stdout.write('Downloaded ' + selected.name + ' (attempt ' +
-      selected.attempt + ') to ' + downloaded.downloadPath + '\n');
+      selected.attempt + (command === 'download-iterate' ? ', cycle ' + selected.cycle : '') +
+      ') to ' + downloaded.downloadPath + '\\n');
     return;
   }
-  throw new Error('command must be upload or download');
+  throw new Error('command must be upload, download or download-iterate');
 }
 
 main().catch(error => {

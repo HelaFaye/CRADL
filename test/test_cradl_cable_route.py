@@ -9,11 +9,13 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 import fem_checkpoints
+import cradl_fem_iterate
 from cradl_fem_memory import memory_metrics as fem_read_memory_metrics
 fails = 0
 
@@ -722,8 +724,11 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                 'test/test_cradl_cable_route.py': __file__,
                 'cradl_fem_memory.py': os.path.join(ROOT, 'cradl_fem_memory.py'),
                 'cradl_strength.py': os.path.join(ROOT, 'cradl_strength.py'),
+                'cradl_fem_iterate.py': os.path.join(ROOT, 'cradl_fem_iterate.py'),
                 'cradl_auto.py': os.path.join(ROOT, 'cradl_auto.py'),
                 'cradl_verify.py': os.path.join(ROOT, 'cradl_verify.py'),
+                'test/fem_checkpoints.py': os.path.join(ROOT, 'test', 'fem_checkpoints.py'),
+                'tools/cradl_fem_artifacts.cjs': artifact_script,
             },
             commit_sha, runtime_signature)
         artifact_modules = os.environ.get('CRADL_ACTIONS_ARTIFACT_NODE_MODULES')
@@ -802,6 +807,115 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
             print('FEM level %d checkpoint uploaded as %s.' %
                   (level, artifact_name), flush=True)
 
+        def iterate_checkpoint_identity(level, profile):
+            return {
+                'commit_sha': commit_sha,
+                'run_id': str(run_id),
+                'level': level,
+                'profile': profile,
+                'input_fingerprint': input_fingerprint,
+                'runtime_signature': runtime_signature,
+            }
+
+        def restore_fem_iterate_checkpoint(level, profile):
+            if not artifact_enabled:
+                return None
+            prefix = 'cradl-fem-iterate-v1-%s-level-%d-attempt-' % (commit_sha, level)
+            download_dir = os.path.join(T, 'fem-iterate-restore-%d' % level)
+            if os.path.isdir(download_dir):
+                shutil.rmtree(download_dir)
+            os.makedirs(download_dir)
+            downloaded = subprocess.run(
+                [node, artifact_script, 'download-iterate', prefix, str(attempt), download_dir],
+                capture_output=True, text=True, timeout=240)
+            if downloaded.returncode == 3:
+                print('FEM level %d has no earlier-attempt LGMRES iterate snapshot.' %
+                      level, flush=True)
+                return None
+            if downloaded.returncode:
+                print('FEM level %d iterate lookup failed; restarting this level: %s %s' %
+                      (level, downloaded.stdout[-800:], downloaded.stderr[-800:]), flush=True)
+                return None
+            try:
+                manifest = cradl_fem_iterate.validate_checkpoint(
+                    download_dir, expected=iterate_checkpoint_identity(level, profile),
+                    attempt_before=attempt)
+                print('FEM level %d found prior-attempt LGMRES snapshot at outer cycle %d '
+                      '(attempt %d).' %
+                      (level, manifest['completed_outer_cycles'], manifest['attempt']), flush=True)
+                return download_dir, manifest
+            except (OSError, ValueError, TypeError, KeyError) as error:
+                print('FEM level %d iterate snapshot rejected (%s); restarting from zero.' %
+                      (level, error), flush=True)
+                return None
+
+        def start_iterate_checkpoint_uploader(level, checkpoint_dir, metadata):
+            if not artifact_enabled:
+                return None
+            stopped = threading.Event()
+            state = {'uploaded_cycle': 0, 'upload_number': 0}
+
+            def upload_latest():
+                manifest_path = os.path.join(checkpoint_dir, cradl_fem_iterate.MANIFEST_FILE)
+                if not os.path.isfile(manifest_path):
+                    return
+                manifest = cradl_fem_iterate.validate_checkpoint(
+                    checkpoint_dir, expected=metadata)
+                cycle = manifest['completed_outer_cycles']
+                if cycle <= state['uploaded_cycle']:
+                    return
+                stage_dir = os.path.join(T, 'fem-iterate-upload-%d-%d' % (level, cycle))
+                if os.path.isdir(stage_dir):
+                    shutil.rmtree(stage_dir)
+                os.makedirs(stage_dir)
+                shutil.copy2(manifest_path, os.path.join(stage_dir, 'checkpoint.json'))
+                shutil.copy2(
+                    os.path.join(checkpoint_dir, manifest['checkpoint_file']),
+                    os.path.join(stage_dir, manifest['checkpoint_file']))
+                state['upload_number'] += 1
+                artifact_name = (
+                    'cradl-fem-iterate-v1-%s-level-%d-attempt-%d-cycle-%06d-upload-%03d'
+                    % (commit_sha, level, attempt, cycle, state['upload_number']))
+                uploaded = subprocess.run(
+                    [node, artifact_script, 'upload', artifact_name, stage_dir,
+                     'checkpoint.json', manifest['checkpoint_file']],
+                    capture_output=True, text=True, timeout=300)
+                if uploaded.returncode:
+                    raise RuntimeError(
+                        'FEM iterate artifact upload failed: %s %s' %
+                        (uploaded.stdout[-1000:], uploaded.stderr[-1000:]))
+                state['uploaded_cycle'] = cycle
+                print('FEM level %d LGMRES iterate artifact uploaded: outer cycle %d, %s.' %
+                      (level, cycle, artifact_name), flush=True)
+            def worker():
+                while not stopped.is_set():
+                    try:
+                        upload_latest()
+                    except (OSError, RuntimeError, ValueError, TypeError, KeyError) as error:
+                        print('FEM level %d LGMRES snapshot upload will retry: %s' %
+                              (level, error), flush=True)
+                    stopped.wait(5.0)
+                # Flush a snapshot that may have appeared just before the solver timeout.
+                try:
+                    upload_latest()
+                except (OSError, RuntimeError, ValueError, TypeError, KeyError) as error:
+                    print('FEM level %d final LGMRES snapshot upload failed: %s' %
+                          (level, error), flush=True)
+
+            thread = threading.Thread(
+                target=worker, name='cradl-fem-iterate-upload-%d' % level, daemon=True)
+            thread.start()
+            return {'stop': stopped, 'thread': thread, 'state': state}
+
+        def stop_iterate_checkpoint_uploader(uploader):
+            if uploader is None:
+                return
+            uploader['stop'].set()
+            uploader['thread'].join(timeout=330)
+            if uploader['thread'].is_alive():
+                print('FEM LGMRES snapshot upload thread did not finish within 330 seconds.',
+                      flush=True)
+
         fem_levels = []
         fem_level_details = []
         fem_failed = None
@@ -829,19 +943,41 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                 print('FEM level %d starting: global %.4f mm, patch %.4f mm, tunnel %.4f mm; '
                       'solver subprocess output follows live.' %
                       (level, global_size, patch_size, tunnel_size), flush=True)
+                iterate_checkpoint_dir = os.path.join(T, 'fem-iterate-level-%d' % level)
+                os.makedirs(iterate_checkpoint_dir, exist_ok=True)
+                iterate_metadata = dict(
+                    iterate_checkpoint_identity(level, profile),
+                    attempt=attempt,
+                )
+                iterate_restore = restore_fem_iterate_checkpoint(level, profile)
+                solver_env = dict(fem_solver_env)
+                solver_env['CRADL_FEM_ITERATE_CHECKPOINT_DIR'] = iterate_checkpoint_dir
+                solver_env['CRADL_FEM_ITERATE_CHECKPOINT_METADATA'] = json.dumps(
+                    iterate_metadata, sort_keys=True)
+                if iterate_restore:
+                    solver_env['CRADL_FEM_ITERATE_RESTORE_DIR'] = iterate_restore[0]
+                uploader = start_iterate_checkpoint_uploader(
+                    level, iterate_checkpoint_dir, iterate_metadata)
                 memory_before = report_action_cgroup_memory('before level %d solver' % level)
                 try:
-                    # Inherit stdout/stderr so each 900-second FEM subprocess exposes Gmsh,
-                    # adaptive tunnel remesh, AMG memory samples and Krylov progress live.
-                    solved = subprocess.run(args, timeout=900, env=fem_solver_env)
+                    # Parent process exports atomic callback snapshots during the solve.
+                    solved = subprocess.run(args, timeout=900, env=solver_env)
                 except subprocess.TimeoutExpired:
+                    uploaded_cycle = uploader['state']['uploaded_cycle'] if uploader else 0
                     fem_failed = {
                         'level': level, 'timeout_seconds': 900, 'timed_out': True,
                         'output': 'solver output was streamed to the live Actions log',
+                        'iterate_snapshots_uploaded': uploaded_cycle,
                     }
-                    print('FEM level %d timed out after 900 seconds.' % level, flush=True)
+                    print('FEM level %d timed out after 900 seconds; last uploaded LGMRES '
+                          'snapshot reached outer cycle %d.' % (level, uploaded_cycle), flush=True)
                     break
                 finally:
+                    stop_iterate_checkpoint_uploader(uploader)
+                    if (fem_failed is not None and fem_failed.get('level') == level
+                            and fem_failed.get('timed_out') and uploader is not None):
+                        fem_failed['iterate_snapshots_uploaded'] = (
+                            uploader['state']['uploaded_cycle'])
                     report_action_cgroup_memory('after level %d solver' % level, memory_before)
                 if solved.returncode or not os.path.isfile(strength_path):
                     fem_failed = {

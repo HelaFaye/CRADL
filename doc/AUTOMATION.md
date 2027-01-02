@@ -612,11 +612,34 @@ to establish fresh inputs; verified earlier FEM levels are reused, and execution
 the first missing or invalid level. A newly dispatched workflow run has a different run ID and
 does not import checkpoints from an unrelated run.
 
-This is **level-level recovery**, not continuation of a process killed inside Gmsh meshing,
-stiffness assembly, or a Krylov iteration. An incomplete/partial level is never checkpointed.
+This is **completed-level recovery**, not continuation of a process killed inside Gmsh meshing
+or stiffness assembly. A partial level is never represented as a completed strength report.
 The full existing mesh-edge, true-residual, half-ligament and three-level 10% stress/deflection
 convergence gates still run after the three level reports are assembled. Reusing a level report
 does not bypass final convergence or \`cradl verify\`.
+
+For an expensive LGMRES solve, the cable-route harness also writes an **iterate checkpoint** at
+completed outer-iteration boundaries (first at cycle 5, then every 10 cycles). The callback writes
+a cycle-specific NumPy payload and atomically switches a checksum-bearing manifest only after the
+payload is durable. The parent test process watches that directory and uploads each completed
+snapshot immediately to an immutable, attempt-scoped Actions artifact; the numerical solver never
+receives the Actions credentials.
+
+An iterate snapshot contains the current solution, the LGMRES augmentation directions, the
+completed outer-cycle count and independently recomputed true relative residual. The small cached `A @ v` products are omitted and safely recomputed by LGMRES after restore. Before resuming, the
+test rebuilds the mesh, condensed stiffness system and AMG hierarchy, then requires exact matches
+for the commit, workflow run, level profile, fixture/config/source fingerprint, FEM runtime,
+solver settings, and a SHA-256 fingerprint of the canonical condensed CSR matrix plus RHS. It
+also recomputes the iterate's true residual and compares it with the saved value. A mismatch or
+invalid payload is rejected and that level starts from zero; no stale iterate is applied.
+
+On a later attempt of the same workflow run, the newest valid earlier-attempt iterate is restored
+with its remaining portion of the original 1,500-inner-iteration budget. This is **Krylov-iterate
+recovery**, not process-image recovery: Gmsh meshing, stiffness assembly, condensation and AMG
+construction are repeated. The restarted solve must still satisfy the existing independent
+`1e-8` true-residual gate. The complete level report, all three refinement levels, half-
+ligament edge checks and 10% stress/deflection convergence checks remain mandatory. These
+snapshots do not count as completed FEM levels and cannot be used as strength reports.
 
 ## 2027-01-01 bounded P2 assembly and stress postprocessing
 

@@ -82,6 +82,7 @@ import time
 
 import numpy as np
 from cradl_fem_memory import memory_metrics as read_fem_memory_metrics
+import cradl_fem_iterate
 
 AXES = {'x': 0, 'y': 1, 'z': 2}
 
@@ -1414,6 +1415,25 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
         K = None
         fem_memory_snapshot('after releasing original stiffness matrix')
     sol = None
+    iterate_checkpoint_dir = os.environ.get('CRADL_FEM_ITERATE_CHECKPOINT_DIR')
+    iterate_restore_dir = os.environ.get('CRADL_FEM_ITERATE_RESTORE_DIR')
+    iterate_metadata = None
+    iterate_system_hash = None
+    if iterate_checkpoint_dir or iterate_restore_dir:
+        try:
+            iterate_metadata = json.loads(
+                os.environ.get('CRADL_FEM_ITERATE_CHECKPOINT_METADATA', '{}'))
+            if not isinstance(iterate_metadata, dict):
+                raise ValueError('iterate checkpoint identity metadata must be an object')
+            iterate_system_hash = cradl_fem_iterate.system_fingerprint(A, b)
+            say('    FEM: restart system fingerprint ready (%s)' % iterate_system_hash[:16])
+        except (OSError, TypeError, ValueError) as error:
+            say('    FEM: iterate checkpoint disabled; could not fingerprint the condensed system: %s'
+                % error)
+            iterate_checkpoint_dir = None
+            iterate_restore_dir = None
+            iterate_metadata = None
+            iterate_system_hash = None
     if pyamg is not None:
         block_profile = fem_vector_free_dof_profile(I, ib)
         say('    FEM: condensed vector DOFs: %d complete 3-component groups; '
@@ -1493,6 +1513,49 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
 
         krylov_method = cache.get('krylov_method', 'cg')
         lgmres_outer_v = []
+        lgmres_resume_solution = None
+        lgmres_resume_cycles = 0
+        lgmres_checkpoint_solver = {
+            'method': 'lgmres',
+            'rtol': float(FEM_KRYLOV_RTOL),
+            'atol': 0.0,
+            'inner_m': FEM_LGMRES_INNER_M,
+            'outer_k': FEM_LGMRES_OUTER_K,
+            'max_inner_iterations': FEM_KRYLOV_MAX_ITERATIONS,
+        }
+        if krylov_method == 'lgmres' and iterate_restore_dir and iterate_metadata:
+            try:
+                restore_identity = {
+                    key: value for key, value in iterate_metadata.items() if key != 'attempt'
+                }
+                restored_iterate = cradl_fem_iterate.load_checkpoint(
+                    iterate_restore_dir, restore_identity, lgmres_checkpoint_solver,
+                    iterate_system_hash, attempt_before=int(iterate_metadata['attempt']))
+                restored_cycles = int(restored_iterate['completed_outer_cycles'])
+                if not 0 < restored_cycles < FEM_LGMRES_MAX_OUTER:
+                    raise ValueError('saved LGMRES iteration count leaves no remaining budget')
+                restored_residual = fem_relative_residual(A, b, restored_iterate['solution'])
+                saved_residual = float(restored_iterate['true_relative_residual'])
+                if (not np.isfinite(restored_residual)
+                        or abs(restored_residual - saved_residual)
+                        > max(1e-12, abs(saved_residual) * 1e-5)):
+                    raise ValueError('saved iterate true residual does not match the rebuilt system')
+                lgmres_resume_solution = restored_iterate['solution']
+                lgmres_outer_v = restored_iterate['outer_v']
+                lgmres_resume_cycles = restored_cycles
+                say('    FEM: restored LGMRES iterate after %d outer cycles '
+                    '(inner work %d/%d; true relative residual %.3e; %d augmentation directions); '
+                    'the rebuilt condensed matrix and RHS fingerprint match.' % (
+                        lgmres_resume_cycles, lgmres_resume_cycles * FEM_LGMRES_INNER_M,
+                        FEM_KRYLOV_MAX_ITERATIONS, restored_residual, len(lgmres_outer_v)))
+            except (OSError, ValueError, TypeError, KeyError) as error:
+                say('    FEM: prior LGMRES iterate rejected (%s); restarting this level from zero.'
+                    % error)
+                lgmres_resume_solution = None
+                lgmres_resume_cycles = 0
+                lgmres_outer_v = []
+        elif iterate_restore_dir:
+            say('    FEM: prior LGMRES iterate not eligible for the selected solver; starting fresh.')
 
         def report_krylov_progress(xk):
             phase_iteration[0] += 1
@@ -1500,19 +1563,41 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
             if krylov_method == 'lgmres':
                 # SciPy invokes this callback before each outer cycle, not after each
                 # inner GMRES step. xk is the complete current solution (including x0).
-                completed_cycles = max(0, current_iteration - 1)
+                if solver_phase[0] == 'initial':
+                    completed_cycles = lgmres_resume_cycles + max(0, current_iteration - 1)
+                    displayed_limit = FEM_LGMRES_MAX_OUTER
+                else:
+                    completed_cycles = max(0, current_iteration - 1)
+                    displayed_limit = lgmres_phase_max_outer[0]
                 if current_iteration == 1 or completed_cycles % 5 == 0:
                     work = min(FEM_KRYLOV_MAX_ITERATIONS,
                                completed_cycles * FEM_LGMRES_INNER_M)
                     true_residual = fem_relative_residual(A, b, np.asarray(xk))
                     say('    FEM: LGMRES %s outer cycles %d/%d; inner Krylov work <= %d/%d; '
                         'true relative residual %.3e; elapsed %.1f s' %
-                        (solver_phase[0], completed_cycles, lgmres_phase_max_outer[0],
+                        (solver_phase[0], completed_cycles, displayed_limit,
                          work, FEM_KRYLOV_MAX_ITERATIONS, true_residual,
                          time.monotonic() - solve_started))
                     fem_memory_snapshot(
                         'LGMRES %s outer cycles %d/%d' %
-                        (solver_phase[0], completed_cycles, lgmres_phase_max_outer[0]))
+                        (solver_phase[0], completed_cycles, displayed_limit))
+                    if (solver_phase[0] == 'initial' and iterate_checkpoint_dir
+                            and iterate_metadata and completed_cycles > lgmres_resume_cycles
+                            and completed_cycles < FEM_LGMRES_MAX_OUTER
+                            and (completed_cycles == 5 or completed_cycles % 10 == 0)
+                            and np.isfinite(true_residual)
+                            and true_residual > FEM_KRYLOV_RTOL):
+                        try:
+                            manifest = cradl_fem_iterate.write_checkpoint(
+                                iterate_checkpoint_dir, np.asarray(xk), lgmres_outer_v,
+                                iterate_metadata, lgmres_checkpoint_solver,
+                                iterate_system_hash, completed_cycles, true_residual)
+                            say('    FEM: LGMRES iterate snapshot saved at outer cycle %d '
+                                '(%.3e residual; %d augmentation directions; payload %s).' % (
+                                    completed_cycles, true_residual,
+                                    manifest['outer_v_count'], manifest['checkpoint_file']))
+                        except (OSError, TypeError, ValueError) as error:
+                            say('    FEM: LGMRES iterate snapshot could not be saved: %s' % error)
             elif current_iteration == 1 or current_iteration % 10 == 0:
                 if np.isscalar(xk):
                     # SciPy GMRES callback_type='legacy' reports the preconditioned residual norm.
@@ -1559,22 +1644,28 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
             lgmres_matrix = fem_traced_linear_operator(A, 'A matvec', lgmres_trace)
             lgmres_preconditioner = fem_traced_linear_operator(
                 preconditioner, 'AMG V-cycle', lgmres_trace)
+            remaining_outer = FEM_LGMRES_MAX_OUTER - lgmres_resume_cycles
             say('    FEM: starting LGMRES (rtol=%.0e, true residual gate=%.0e, '
-                'inner budget=%d, inner_m=%d, outer cycles=%d, outer_k=%d)' %
+                'inner budget=%d, inner_m=%d, outer cycles remaining=%d/%d, outer_k=%d, '
+                'resume cycles=%d)' %
                 (FEM_KRYLOV_RTOL, FEM_TRUE_RESIDUAL_TOL,
                  FEM_KRYLOV_MAX_ITERATIONS, FEM_LGMRES_INNER_M,
-                 FEM_LGMRES_MAX_OUTER, FEM_LGMRES_OUTER_K))
+                 remaining_outer, FEM_LGMRES_MAX_OUTER, FEM_LGMRES_OUTER_K,
+                 lgmres_resume_cycles))
             s1, solve_info = run_fem_memory_monitored(
                 'LGMRES initial solve',
                 lambda: lgmres(
-                    lgmres_matrix, b, x0=None, M=lgmres_preconditioner,
+                    lgmres_matrix, b, x0=lgmres_resume_solution, M=lgmres_preconditioner,
                     rtol=FEM_KRYLOV_RTOL, atol=0.0,
-                    maxiter=FEM_LGMRES_MAX_OUTER,
+                    maxiter=remaining_outer,
                     inner_m=FEM_LGMRES_INNER_M, outer_k=FEM_LGMRES_OUTER_K,
                     outer_v=lgmres_outer_v, callback=report_krylov_progress),
                 activity=lgmres_activity)
-            iterations_used = fem_krylov_iterations_used(
+            additional_iterations = fem_krylov_iterations_used(
                 'lgmres', solve_info, phase_iteration[0])
+            iterations_used = min(
+                FEM_KRYLOV_MAX_ITERATIONS,
+                lgmres_resume_cycles * FEM_LGMRES_INNER_M + additional_iterations)
             say('    FEM: LGMRES initial solve returned (outer cycles=%d, inner Krylov work <= %d/%d, '
                 'info=%s, true relative residual=%.3e, required <= %.1e, elapsed %.1f s)' %
                 (iterations_used // FEM_LGMRES_INNER_M, iterations_used,
