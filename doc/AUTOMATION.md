@@ -851,13 +851,13 @@ conditions differ. The coarse operator symmetry defect was 1.314e-15, with 24 po
 minimum sampled Rayleigh quotient 7.999. The conservative selector therefore used LGMRES,
 not CG.
 
-The level-1 LGMRES solve emitted its initial outer-cycle callback at 0/50, but no callback for a
-completed outer cycle before the test harness's 900-second per-level timeout. Since SciPy calls
-the LGMRES callback at the start of each outer cycle, the first 30-inner-iteration cycle did
-not complete within the remaining level budget. The job ended without an OOM/OOM-kill event
-and without a level-1 checkpoint. Level 2 and final three-level convergence remain unverified.
-The time budget includes mesh generation, assembly, condensation and AMG; it must not be
-reported as 900 seconds spent solely inside LGMRES.
+The level-1 LGMRES solve emitted its initial outer-cycle callback at 0/50, but the run
+logged no five-cycle progress update before timeout. The progress logger intentionally emits
+LGMRES residual snapshots only at cycle 0 and every five completed outer cycles; absence of a
+five-cycle update is therefore not evidence that zero outer cycles completed. The run ended
+without an OOM/OOM-kill event and without a level-1 checkpoint. Level 2 and final three-level
+convergence remain unverified. The time budget includes mesh generation, assembly, condensation
+and AMG; it must not be reported as 900 seconds spent solely inside LGMRES.
 
 The follow-up adds a 10-second memory monitor around initial and residual-correction LGMRES
 calls. It reports whether the process is inside an `A` sparse matvec, an AMG V-cycle, or
@@ -867,8 +867,54 @@ time. The instrumentation is confined to the configured LGMRES path and does not
 operator values, Krylov parameters, the production-default solver, the 1e-9 internal target
 or independent 1e-8 true-residual acceptance gate. The stale mock assertion is corrected to
 expect `strength=None` for this CI fixture while the separate default-mode assertion remains
-in place. The next exact-head run should establish which operation consumes the first outer
-cycle's time before any solver, mesh or acceptance policy is changed.
+in place. Run #347 supplies the first measured level-1 operator cost profile; the next diagnostic
+must split the AMG V-cycle cost by hierarchy level and pre/post smoother before any
+preconditioning, mesh or acceptance policy is changed.
+
+
+## 2027-01-02 run #347: level-1 AMG V-cycle dominates the measured solve cost
+
+Run #347 (53253546443, commit `65692f0a2b54652a2d2adb0c9812cc59f71b11f6`) passed the
+Python test suite, all planted mutation checks, package creation, and the KiCad 9 and KiCad 10
+live-plugin jobs. The real-case job passed cable routing, geometry preflight, and the level-0
+FEM solve, then timed out in level 1. No level-1 checkpoint was produced; level 2 and the
+three-level stress/deflection convergence gates remain unverified.
+
+Level 0 assembled 93,367 tetrahedra and 444,690 vector DOFs. Its LGMRES solve completed in
+192.1 seconds after 17 outer cycles (at most 510 of the shared 1,500 inner iterations), with
+`info=0` and independently recomputed true relative residual `9.653e-10`, below the unchanged
+`1e-8` gate. The measured connector-tunnel maximum element edge was 0.374312 mm against the
+0.400 mm target. This is a successful level-0 solve and local mesh check, not a complete
+three-level case acceptance.
+
+Level 1 assembled 828,146 tetrahedra, 3,462,000 vector DOFs and 291,273,394 stiffness
+nonzeros; Dirichlet condensation left 3,454,192 free DOFs. The no-strength-copy hierarchy
+completed in 147.3 seconds with level sizes `[3454192, 127476, 1224, 48]` and 12
+component-local rigid-body modes. The real-case job then entered LGMRES at 05:35:14Z. During
+the 414 seconds of solver execution observed before the 900-second **whole-level** timeout,
+the trace recorded 105 AMG V-cycle applications (372.7 seconds cumulative; 3.5 seconds mean;
+3.7 seconds maximum) and 105 fine-operator matvecs (32.8 seconds cumulative; about 0.3 seconds
+mean). For comparison, level 0 recorded 383 V-cycle applications in 155.9 seconds (0.4 seconds
+mean; 0.5 seconds maximum) and 384 operator matvecs in 14.6 seconds. The large-level V-cycle,
+not the outer sparse matrix product, is the dominant measured iterative cost.
+
+At the last level-1 memory sample, process RSS was about 10.6 GiB, peak RSS 13,293.6 MiB,
+service-cgroup peak 14,876.1 MiB, swap 0 MiB and host-available memory about 4.5 GiB. No
+cgroup OOM or OOM-kill event was recorded. The level timeout is not evidence of an OOM kill.
+The LGMRES progress logger emits full residual snapshots every five outer cycles; the lack of
+a five-cycle update in this partial trace does not establish that no outer cycle completed.
+The log does not provide a level-1 true residual at timeout, so convergence is unknown.
+
+The next diagnostic instruments each hierarchy level's pre- and post-smoother separately and
+reports how many condensed vector DOF groups retain all three displacement components. This is
+needed before considering a vector-block smoother: the current `block_gauss_seidel` setup
+receives CSR matrices without an explicit block size, and PyAMG's setup resolves that to
+`blocksize=1` (pointwise Gauss-Seidel), not a physical three-component block. The boundary
+conditions include component-selective normal constraints, so simply changing the block size
+to three could combine unrelated free DOFs after condensation. No smoother, Krylov budget,
+mesh, load or acceptance setting is changed by this diagnostic. PyAMG implementation reference:
+https://github.com/pyamg/pyamg/blob/main/pyamg/relaxation/smoothing.py
+
 
 ## Working rules
 

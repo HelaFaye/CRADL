@@ -445,6 +445,9 @@ class _ProbeBasis:
     def get_dofs(self):
         return self
 
+    def split_indices(self):
+        return [np.array([0]), np.array([1]), np.array([2])]
+
     def all(self, name):
         return {'u^1': np.array([0]), 'u^2': np.array([1]), 'u^3': np.array([2])}[name]
 
@@ -579,6 +582,81 @@ check('LGMRES operator tracer preserves matvec results and records per-call timi
       str({'error': _lgmres_trace_error,
            'result': None if _lgmres_trace_result is None else _lgmres_trace_result.tolist(),
            'stats': _lgmres_trace_stats, 'messages': _lgmres_trace_messages}))
+
+
+class _ProbeBlockBasis:
+    N = 12
+
+    def split_indices(self):
+        return [
+            np.array([0, 3, 6, 9]),
+            np.array([1, 4, 7, 10]),
+            np.array([2, 5, 8, 11]),
+        ]
+
+
+_block_profile = cs.fem_vector_free_dof_profile(
+    np.array([0, 1, 2, 3, 4, 6, 8]), _ProbeBlockBasis())
+check('condensed vector DOF profile distinguishes complete, partial and constrained component groups',
+      _block_profile == {
+          'scalar_groups': 4, 'free_dofs': 7, 'complete_triplets': 1,
+          'two_component_groups': 1, 'one_component_groups': 1,
+          'fully_constrained_groups': 1,
+      },
+      str(_block_profile))
+
+_smoother_trace_messages = []
+_smoother_trace_calls = []
+_smoother_trace_state = {'operators': {}, 'active': None}
+
+
+def _probe_timed_smoother(label):
+    def smoother(A, x, b):
+        _smoother_trace_calls.append(label)
+        x[0] += b[0]
+        return label
+    return smoother
+
+
+_probe_amg_levels = [
+    SimpleNamespace(
+        presmoother=_probe_timed_smoother('pre'),
+        postsmoother=_probe_timed_smoother('post')),
+    SimpleNamespace(A=scipy_sparse.eye(1, format='csr')),
+]
+_probe_amg_hierarchy = SimpleNamespace(levels=_probe_amg_levels)
+_smoother_trace_say = cs.say
+try:
+    cs.say = lambda *words: _smoother_trace_messages.append(' '.join(str(word) for word in words))
+    cs.fem_traced_amg_smoothers(_probe_amg_hierarchy, _smoother_trace_state, log_interval=1)
+    _original_probe_pre = _probe_amg_levels[0].presmoother
+    _probe_values = np.array([0.0])
+    _probe_rhs = np.array([2.0])
+    _pre_result = _probe_amg_levels[0].presmoother(None, _probe_values, _probe_rhs)
+    cs.fem_traced_amg_smoothers(_probe_amg_hierarchy, _smoother_trace_state, log_interval=1)
+    _post_result = _probe_amg_levels[0].postsmoother(None, _probe_values, _probe_rhs)
+    _pre_calls_preserved = _probe_amg_levels[0].presmoother is _original_probe_pre
+except Exception as error:
+    _smoother_trace_error = str(error)
+else:
+    _smoother_trace_error = None
+finally:
+    cs.say = _smoother_trace_say
+_smoother_stats = _smoother_trace_state.get('smoothers', {})
+check('AMG smoother tracer preserves callbacks, times pre/post phases and avoids nested wrapping',
+      _smoother_trace_error is None
+      and _pre_result == 'pre' and _post_result == 'post'
+      and _probe_values[0] == 4.0
+      and _smoother_trace_calls == ['pre', 'post']
+      and _pre_calls_preserved
+      and _smoother_stats.get('AMG level 0 presmoother', {}).get('calls') == 1
+      and _smoother_stats.get('AMG level 0 postsmoother', {}).get('calls') == 1
+      and _smoother_trace_state.get('active') is None
+      and any('AMG level 0 presmoother call 1 took' in line for line in _smoother_trace_messages)
+      and any('AMG level 0 postsmoother call 1 took' in line for line in _smoother_trace_messages),
+      str({'error': _smoother_trace_error, 'values': _probe_values.tolist(),
+           'calls': _smoother_trace_calls, 'stats': _smoother_stats,
+           'messages': _smoother_trace_messages}))
 
 _original_condense = skfem.condense
 _original_pyamg = sys.modules.get('pyamg')

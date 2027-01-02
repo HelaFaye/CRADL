@@ -545,6 +545,97 @@ def fem_traced_linear_operator(operator, label, trace, log_interval=5):
     return LinearOperator(operator.shape, matvec=matvec, dtype=dtype)
 
 
+def fem_traced_amg_smoothers(ml, trace, log_interval=10):
+    """Time each non-coarse AMG pre/post smoother without changing its numerical action."""
+    if not isinstance(trace, dict):
+        raise TypeError('AMG smoother trace state must be a dictionary')
+    if (isinstance(log_interval, bool) or not isinstance(log_interval, int)
+            or log_interval <= 0):
+        raise ValueError('AMG smoother trace interval must be a positive integer')
+    levels = getattr(ml, 'levels', None)
+    if levels is None:
+        raise ValueError('AMG smoother tracing requires a hierarchy with levels')
+    smoothers = trace.setdefault('smoothers', {})
+    wrapped = trace.setdefault('wrapped', set())
+    if not isinstance(smoothers, dict) or not isinstance(wrapped, set):
+        raise ValueError('AMG smoother trace state has an invalid registry')
+    for level_index, level in enumerate(levels[:-1]):
+        for phase in ('presmoother', 'postsmoother'):
+            label = 'AMG level %d %s' % (level_index, phase)
+            marker = (id(level), phase)
+            original = getattr(level, phase, None)
+            if not callable(original):
+                raise ValueError('AMG level %d has no callable %s' % (level_index, phase))
+            if marker in wrapped:
+                continue
+            stats = smoothers.setdefault(label, {
+                'calls': 0, 'total_seconds': 0.0, 'last_seconds': 0.0, 'max_seconds': 0.0,
+            })
+
+            def timed_smoother(A, x, b, _original=original, _stats=stats,
+                               _label=label, _trace=trace):
+                call_number = int(_stats['calls']) + 1
+                started = time.monotonic()
+                previous = _trace.get('active')
+                _trace['active'] = {
+                    'label': _label, 'call': call_number, 'started': started,
+                }
+                try:
+                    return _original(A, x, b)
+                finally:
+                    elapsed = time.monotonic() - started
+                    _stats['calls'] = call_number
+                    _stats['total_seconds'] += elapsed
+                    _stats['last_seconds'] = elapsed
+                    _stats['max_seconds'] = max(_stats['max_seconds'], elapsed)
+                    _trace['active'] = previous
+                    if call_number == 1 or call_number % log_interval == 0:
+                        say('    FEM: %s call %d took %.1f s; total %.1f s; '
+                            'mean %.1f s; max %.1f s' %
+                            (_label, call_number, elapsed, _stats['total_seconds'],
+                             _stats['total_seconds'] / call_number, _stats['max_seconds']))
+
+            setattr(level, phase, timed_smoother)
+            wrapped.add(marker)
+    return trace
+
+
+def fem_vector_free_dof_profile(free_indices, basis):
+    """Count intact and partially constrained 3-component vector DOF groups."""
+    split = getattr(basis, 'split_indices', None)
+    if not callable(split):
+        raise ValueError('FEM vector basis cannot report component DOF indices')
+    components = [np.asarray(indices, dtype=np.int64) for indices in split()]
+    if len(components) != 3:
+        raise ValueError('FEM vector basis must expose exactly three displacement components')
+    if any(indices.ndim != 1 for indices in components):
+        raise ValueError('FEM vector component DOF maps must be one-dimensional')
+    group_count = int(components[0].size)
+    if any(indices.size != group_count for indices in components):
+        raise ValueError('FEM vector component DOF maps have different scalar-group counts')
+    if group_count * 3 != int(basis.N):
+        raise ValueError('FEM vector component DOF maps do not cover the full basis')
+    if any(indices.size and (indices.min() < 0 or indices.max() >= int(basis.N))
+           for indices in components):
+        raise ValueError('FEM vector component DOF map contains an out-of-range index')
+
+    free = np.asarray(free_indices, dtype=np.int64).reshape(-1)
+    if free.size and (free.min() < 0 or free.max() >= int(basis.N)):
+        raise ValueError('condensed FEM free-DOF index is outside the vector basis')
+    is_free = np.zeros(int(basis.N), dtype=bool)
+    is_free[free] = True
+    counts = np.zeros(group_count, dtype=np.uint8)
+    for indices in components:
+        counts += is_free[indices]
+    return {
+        'scalar_groups': group_count,
+        'free_dofs': int(free.size),
+        'complete_triplets': int(np.count_nonzero(counts == 3)),
+        'two_component_groups': int(np.count_nonzero(counts == 2)),
+        'one_component_groups': int(np.count_nonzero(counts == 1)),
+        'fully_constrained_groups': int(np.count_nonzero(counts == 0)),
+    }
+
 
 def cable_tunnel_exit_region(route, piece_bbox, margin_mm=2.5):
     """Clip the verified cable-gauge corridor to a narrow band at its selected case exit wall.
@@ -1238,6 +1329,13 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
         fem_memory_snapshot('after releasing original stiffness matrix')
     sol = None
     if pyamg is not None:
+        block_profile = fem_vector_free_dof_profile(I, ib)
+        say('    FEM: condensed vector DOFs: %d complete 3-component groups; '
+            '%d partial (%d one-component, %d two-component); %d fully constrained groups' %
+            (block_profile['complete_triplets'],
+             block_profile['one_component_groups'] + block_profile['two_component_groups'],
+             block_profile['one_component_groups'], block_profile['two_component_groups'],
+             block_profile['fully_constrained_groups']))
         # Equal numbers of constrained DOFs do not imply equal free-DOF matrices. In particular,
         # contact iterations for different loads can constrain different nodes with the same count.
         # Cache the hierarchy against the exact constrained index set, not just its cardinality.
@@ -1261,6 +1359,7 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
                     postsmoother=('block_gauss_seidel', {'sweep': 'symmetric'}),
                 ))
             cache['key'] = key
+            cache['lgmres_trace'] = None
             level_sizes = [int(level.A.shape[0])
                            for level in getattr(cache['ml'], 'levels', ())]
             say('    FEM: multigrid hierarchy ready (%.1f s; level sizes=%s; max_coarse=%d)' %
@@ -1344,7 +1443,17 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
 
         preconditioner = cache['ml'].aspreconditioner(cycle='V')
         if krylov_method == 'lgmres':
-            lgmres_trace = {'operators': {}, 'active': None}
+            lgmres_trace = cache.get('lgmres_trace')
+            if lgmres_trace is None:
+                lgmres_trace = {'operators': {}, 'smoothers': {}, 'wrapped': set(), 'active': None}
+                cache['lgmres_trace'] = lgmres_trace
+            else:
+                lgmres_trace['operators'] = {}
+                lgmres_trace['active'] = None
+                for stats in lgmres_trace['smoothers'].values():
+                    stats.update({'calls': 0, 'total_seconds': 0.0,
+                                  'last_seconds': 0.0, 'max_seconds': 0.0})
+            fem_traced_amg_smoothers(cache['ml'], lgmres_trace)
 
             def lgmres_activity():
                 active = lgmres_trace.get('active')
@@ -1380,6 +1489,11 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
             for label, stats in lgmres_trace['operators'].items():
                 if stats['calls']:
                     say('    FEM: LGMRES %s summary: %d calls; %.1f s total; %.1f s mean; %.1f s max' %
+                        (label, stats['calls'], stats['total_seconds'],
+                         stats['total_seconds'] / stats['calls'], stats['max_seconds']))
+            for label, stats in lgmres_trace['smoothers'].items():
+                if stats['calls']:
+                    say('    FEM: %s summary: %d calls; %.1f s total; %.1f s mean; %.1f s max' %
                         (label, stats['calls'], stats['total_seconds'],
                          stats['total_seconds'] / stats['calls'], stats['max_seconds']))
         else:
