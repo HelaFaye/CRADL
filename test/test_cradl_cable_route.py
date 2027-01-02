@@ -756,7 +756,7 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                 stream.write('\n')
             os.replace(temporary_inventory_path, inventory_path)
             inventory_artifact = (
-                'cradl-fem-input-inventory-v1-%s-attempt-%d' % (commit_sha, attempt))
+                'cradl-fem-input-inventory-v2-%s-attempt-%d' % (commit_sha, attempt))
             try:
                 uploaded = subprocess.run(
                     [node, artifact_script, 'upload', inventory_artifact,
@@ -776,7 +776,7 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
         def restore_fem_checkpoint(level, profile):
             if not artifact_enabled:
                 return None
-            prefix = 'cradl-fem-checkpoint-v1-%s-level-%d-attempt-' % (commit_sha, level)
+            prefix = 'cradl-fem-checkpoint-v2-%s-level-%d-attempt-' % (commit_sha, level)
             download_dir = os.path.join(T, 'fem-checkpoint-download-%d' % level)
             if os.path.isdir(download_dir):
                 shutil.rmtree(download_dir)
@@ -826,7 +826,7 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                 stream.write('\n')
             os.replace(temporary_manifest, manifest_path)
             artifact_name = (
-                'cradl-fem-checkpoint-v1-%s-level-%d-attempt-%d'
+                'cradl-fem-checkpoint-v2-%s-level-%d-attempt-%d'
                 % (commit_sha, level, attempt))
             uploaded = subprocess.run(
                 [node, artifact_script, 'upload', artifact_name, stage_dir,
@@ -852,7 +852,7 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
         def restore_fem_iterate_checkpoint(level, profile):
             if not artifact_enabled:
                 return None
-            prefix = 'cradl-fem-iterate-v1-%s-level-%d-attempt-' % (commit_sha, level)
+            prefix = 'cradl-fem-iterate-v2-%s-level-%d-attempt-' % (commit_sha, level)
             download_dir = os.path.join(T, 'fem-iterate-restore-%d' % level)
             if os.path.isdir(download_dir):
                 shutil.rmtree(download_dir)
@@ -918,7 +918,7 @@ json.dump(result, open(out + "/probe-cable.json", "w"))
                 cycle = manifest['completed_outer_cycles']
                 state['upload_number'] += 1
                 artifact_name = (
-                    'cradl-fem-iterate-v1-%s-level-%d-attempt-%d-cycle-%06d-upload-%03d'
+                    'cradl-fem-iterate-v2-%s-level-%d-attempt-%d-cycle-%06d-upload-%03d'
                     % (commit_sha, level, attempt, cycle, state['upload_number']))
                 uploaded = subprocess.run(
                     [node, artifact_script, 'upload', artifact_name, stage_dir,

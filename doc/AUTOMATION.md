@@ -1089,6 +1089,33 @@ three-level FEM pass from this test correction; compare the attempt-scoped input
 artifacts and retain the existing strict identity checks.
 
 
+## 2027-01-02 run #360 follow-up: canonicalize only generated workspace metadata
+
+The per-file comparison across runs #356–#359 identified the same eight generated fixture outputs
+changing hashes at constant byte lengths. Source inspection gives specific non-geometric causes:
+cradl_kicad.read_board_text() records the absolute temporary board path in the source/derived
+board manifests; cradl build records absolute workspace paths in auto.json; the verifier
+can include full output paths in diagnostic evidence. The main front.step/back.step files
+already replace the STEP FILE_NAME timestamp, while KiCad board export, calibration export,
+and FreeCAD cable/mating gauge exports did not.
+
+The checkpoint input identity now has a version-2 canonical digest alongside each untouched raw
+SHA-256. Fixture JSON is normalized only by replacing this run's temporary workspace root and
+sorting JSON keys. Fixture STEP files are normalized only by replacing that same workspace prefix
+and the ISO timestamp in the FILE_NAME header. The previous version-1 aggregate is preserved
+as raw_fingerprint; version-1 completed-level artifacts are not eligible for version-2 restore.
+The regression tests use two different temporary roots and STEP timestamps, then change a STEP
+geometry entity to prove that non-metadata geometry changes still invalidate identity. These
+tests prove the canonicalizer's bounded behaviour, not that a particular CI run's generated
+solids are otherwise identical.
+
+The next same-workflow retry on one commit must compare raw and identity hashes for every file.
+A path/timestamp-only raw difference with identical identity hashes is eligible for the existing
+strict restore checks; the rebuilt condensed CSR matrix/RHS hash and independently recomputed
+true residual are still mandatory for iterate resume. Do not bypass either check, alter mesh
+generation or relax any physical/numerical acceptance gate.
+
+
 ## Working rules
 
 - Keep work on `automation`; do not modify `main` or rewrite unrelated branches.
