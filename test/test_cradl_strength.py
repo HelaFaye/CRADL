@@ -596,10 +596,10 @@ class _ProbeBlockBasis:
 
 
 _block_profile = cs.fem_vector_free_dof_profile(
-    np.array([0, 1, 2, 3, 4, 6, 8]), _ProbeBlockBasis())
+    np.array([0, 1, 2, 3, 4, 6]), _ProbeBlockBasis())
 check('condensed vector DOF profile distinguishes complete, partial and constrained component groups',
       _block_profile == {
-          'scalar_groups': 4, 'free_dofs': 7, 'complete_triplets': 1,
+          'scalar_groups': 4, 'free_dofs': 6, 'complete_triplets': 1,
           'two_component_groups': 1, 'one_component_groups': 1,
           'fully_constrained_groups': 1,
       },
