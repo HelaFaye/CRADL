@@ -168,6 +168,7 @@ jobs:
       - name: Route a real connector cable through the conformal case
         env:
           CRADL_FEM_KRYLOV_METHOD: lgmres
+          CRADL_FEM_AMG_STRENGTH: none
           GITHUB_TOKEN: ${{ github.token }}
           ACTIONS_RUNTIME_TOKEN: ${{ steps.fem-artifact-runtime.outputs.runtime_token }}
           ACTIONS_RESULTS_URL: ${{ steps.fem-artifact-runtime.outputs.results_url }}

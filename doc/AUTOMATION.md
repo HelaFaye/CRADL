@@ -794,6 +794,35 @@ The follow-up adds process/host/cgroup memory snapshots to LGMRES progress callb
 now uses the actual remaining outer-cycle allowance rather than the original 50-cycle maximum.
 This is diagnostic only: it does not alter solver settings, iteration limits, or acceptance gates.
 
+## 2027-01-02 run #344: AMG hierarchy memory and no-strength-copy experiment
+
+Run #344 (53246019898, commit b170d3d) passed the Python suite including mutation tests and
+both KiCad jobs. Its real level-1 case entered PyAMG hierarchy construction but was cancelled
+before that stage completed or before any level-1 Krylov solve. At 84-114 seconds into hierarchy
+construction, process RSS rose from 13,071.8 to 13,637.8 MiB, process peak RSS was 14,484.0 MiB,
+swap remained about 2.1-2.5 GiB, and host-available memory fell from 380.5 to 264.3 MiB. The
+cgroup recorded one `sock_throttled` event; visible OOM and OOM-kill counters remained zero.
+This is severe host-memory pressure, not evidence of a cgroup OOM kill. Level 0 passed; level 1
+and level 2 remain unverified.
+
+The memory-focused change targets the explicit PyAMG strength graph. PyAMG 5.4.1's
+`symmetric_strength_of_connection` allocates new CSR `indptr`, `indices`, and data arrays with
+the same shape as the fine operator. At the previously measured level-1 scale of 291,273,394
+nonzeros, a float64/int32 CSR copy alone is about 3.5 GiB, before temporary arrays. PyAMG's
+`strength=None` mode is documented to treat all nonzero matrix entries as strong, and its
+5.4.1 implementation sets the strength graph to `A.tocsr()` rather than constructing a separate
+strength matrix. The existing symmetric strength threshold is zero, so it already retains all
+nonzero connections; this experiment removes the redundant strength-graph allocation without
+introducing a drop threshold.
+
+`CRADL_FEM_AMG_STRENGTH=none` is enabled only on the real-case CI step. The application default
+remains `symmetric`; invalid values fail explicitly. The near-nullspace, candidate improvement,
+prolongation smoothing, pre/post-smoothers, coarse solver, Krylov method/budget, load, mesh and
+independent true-residual gate are otherwise unchanged. The solver logs the selected strength
+mode, and tests check option validation and that `strength=None` reaches PyAMG. The next run must
+establish whether AMG setup completes, record hierarchy level sizes and memory peak, and then
+verify level-1 solve residual/stress. This remains an experiment, not a default change.
+
 ## Working rules
 
 - Keep work on `automation`; do not modify `main` or rewrite unrelated branches.

@@ -86,6 +86,18 @@ from cradl_fem_memory import memory_metrics as read_fem_memory_metrics
 AXES = {'x': 0, 'y': 1, 'z': 2}
 
 AMG_MAX_COARSE = 100
+
+
+def fem_amg_strength_option(mode):
+    """Map the supported AMG strength mode to PyAMG's API value."""
+    selected = str(mode).strip().lower()
+    if selected not in ('symmetric', 'none'):
+        raise ValueError('CRADL_FEM_AMG_STRENGTH must be symmetric or none')
+    return None if selected == 'none' else 'symmetric'
+
+
+FEM_AMG_STRENGTH = fem_amg_strength_option(
+    os.environ.get('CRADL_FEM_AMG_STRENGTH', 'symmetric'))
 FEM_TRUE_RESIDUAL_TOL = 1e-8
 FEM_KRYLOV_RTOL = 1e-9
 FEM_CORRECTION_RTOL = 1e-2
@@ -1183,13 +1195,16 @@ def solve_once(K, f, D, xfix, ib, cache, on_condensed=None):
             B = np.asarray(cache.get('near_nullspace'), dtype=float)
             if B.ndim != 2 or B.shape[0] != ib.N or B.shape[1] < 6:
                 raise ValueError('FEM AMG requires component-local rigid-body near-nullspace modes')
-            say('    FEM: building algebraic multigrid hierarchy for %d free DOFs (%d near-nullspace modes)' %
-                (A.shape[0], B.shape[1]))
+            strength_label = ('all nonzero entries strong (no strength graph allocation)'
+                              if FEM_AMG_STRENGTH is None else FEM_AMG_STRENGTH)
+            say('    FEM: building algebraic multigrid hierarchy for %d free DOFs '
+                '(%d near-nullspace modes; strength=%s)' %
+                (A.shape[0], B.shape[1], strength_label))
             amg_started = time.monotonic()
             cache['ml'] = run_fem_memory_monitored(
                 'AMG hierarchy construction',
                 lambda: pyamg.smoothed_aggregation_solver(
-                    A.tocsr(), B=B[I], symmetry='symmetric', strength='symmetric',
+                    A.tocsr(), B=B[I], symmetry='symmetric', strength=FEM_AMG_STRENGTH,
                     max_coarse=AMG_MAX_COARSE, coarse_solver='pinv',
                     presmoother=('block_gauss_seidel', {'sweep': 'symmetric'}),
                     postsmoother=('block_gauss_seidel', {'sweep': 'symmetric'}),

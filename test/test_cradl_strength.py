@@ -524,6 +524,18 @@ check('CG selection requires full-rank candidates and SPD coarse/V-cycle probes'
                                        fallback_method='lgmres') == 'lgmres',
       'CG only for measured SPD-compatible preconditioner; configurable GMRES/LGMRES fallback')
 
+check('PyAMG strength mode defaults to symmetric and supports the no-copy all-nonzero graph',
+      cs.fem_amg_strength_option('symmetric') == 'symmetric'
+      and cs.fem_amg_strength_option('none') is None
+      and cs.FEM_AMG_STRENGTH == cs.fem_amg_strength_option('symmetric'),
+      'normal application default stays symmetric; CI can opt into PyAMG strength=None')
+try:
+    cs.fem_amg_strength_option('unsupported')
+    _bad_amg_strength_rejected = False
+except ValueError:
+    _bad_amg_strength_rejected = True
+check('invalid PyAMG strength mode is rejected', _bad_amg_strength_rejected)
+
 check('LGMRES outer-cycle accounting never exceeds the shared inner iteration budget',
       cs.fem_krylov_iterations_used('lgmres', 0, 1) == 0
       and cs.fem_krylov_iterations_used('lgmres', 0, 4) == 90
@@ -544,6 +556,7 @@ _original_condense = skfem.condense
 _original_pyamg = sys.modules.get('pyamg')
 _original_say = cs.say
 _original_fem_memory_snapshot = cs.fem_memory_snapshot
+_original_amg_strength = cs.FEM_AMG_STRENGTH
 _original_gmres = scipy_linalg.gmres
 _original_lgmres = scipy_linalg.lgmres
 _original_spsolve = scipy_linalg.spsolve
@@ -570,6 +583,7 @@ def _probe_amg_builder(*args, **kwargs):
     return _ProbeAMG()
 
 sys.modules['pyamg'] = SimpleNamespace(smoothed_aggregation_solver=_probe_amg_builder)
+cs.FEM_AMG_STRENGTH = None
 cs.say = lambda *words: _progress_messages.append(' '.join(str(word) for word in words))
 try:
     _probe_solution = cs.solve_once(
@@ -652,6 +666,7 @@ finally:
         sys.modules['pyamg'] = _original_pyamg
     cs.say = _original_say
     cs.fem_memory_snapshot = _original_fem_memory_snapshot
+    cs.FEM_AMG_STRENGTH = _original_amg_strength
     scipy_linalg.gmres = _original_gmres
     scipy_linalg.lgmres = _original_lgmres
     scipy_linalg.spsolve = _original_spsolve
@@ -693,7 +708,8 @@ check('condensed global stiffness matrix is freed before AMG allocation',
       str({'events': _release_events[:3], 'freed_before_amg': _release_was_freed_before_amg}))
 
 check('AMG hierarchy is rebuilt when equal-count constrained DOF sets differ',
-      len(_amg_builds) == 2,
+      len(_amg_builds) == 2
+      and all(build.get('strength', 'missing') is None for build in _amg_builds),
       'hierarchy builds=%d for constrained sets [0] and [1]' % len(_amg_builds))
 check('SciPy GMRES result with a misleading success status is rejected without a costly direct fallback',
       _probe_bad_solver_error is not None
